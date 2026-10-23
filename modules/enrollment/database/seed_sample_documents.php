@@ -141,7 +141,6 @@ function docSeedMakePng(string $documentName, string $applicantName, string $ref
     ob_start();
     imagepng($image);
     $binary = (string) ob_get_clean();
-    imagedestroy($image);
 
     return $binary;
 }

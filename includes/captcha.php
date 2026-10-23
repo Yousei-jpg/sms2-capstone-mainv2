@@ -160,7 +160,6 @@ function smsCaptchaVerifyTurnstile(string $token): array
         ]);
         $raw = (string) curl_exec($ch);
         $curlErr = (string) curl_error($ch);
-        curl_close($ch);
         if ($raw === '' && $curlErr !== '') {
             return ['ok' => false, 'error' => 'Could not reach Cloudflare CAPTCHA service. Check internet / PHP curl SSL.'];
         }

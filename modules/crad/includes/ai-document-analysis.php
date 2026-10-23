@@ -485,7 +485,6 @@ function rpCursorHttpJson(string $method, string $url, string $apiKey, ?array $p
     $raw = curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
     if (!is_string($raw)) {
         return ['ok' => false, 'status' => $status, 'message' => $err !== '' ? $err : 'Empty Cursor API response.'];
     }
@@ -680,7 +679,6 @@ function rpLanguageToolMatches(string $text): array
         CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'],
     ]);
     $raw = curl_exec($ch);
-    curl_close($ch);
     if (!is_string($raw)) {
         return [];
     }
