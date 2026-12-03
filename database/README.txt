@@ -29,11 +29,15 @@ For web/database deployment, run both SQL dumps with:
 
 This runner calls:
   - database/sms2_db.sql
-  - database/scheduling-v2-schema.sql
-  - database/room-availability-workflow.sql
-  - database/time-block-generator-workflow.sql
-  - database/calendar-integration-workflow.sql
+  - database/2026-12-03-drop-scheduling-v1.sql   (removes Class Schedule v1 tables)
+  - database/2026-12-03-scheduling-schema.sql    (Class Schedule schema, 37 tables)
+  - database/2026-12-03-scheduling-roles.sql     (scheduling roles and module access)
   - modules/crad/database/crad_db.sql
+  - database/scheduling-demo-seed.sql            (only with SMS2_SEED_DEMO=1, once it exists)
+
+Seeded accounts have no passwords in the repository. Put them in
+storage/keys/account-passwords.php (git-ignored), or let the seed scripts
+print a temporary password that must be changed at first sign-in.
 
 HostForge:
   - Choose MySQL in the database step. HostForge's MySQL option is MariaDB,
@@ -56,9 +60,9 @@ Useful options:
 Docker startup option:
   Set SMS2_RUN_MIGRATIONS=1 to run database/migrate.php before Apache starts.
   The Docker image also sets SMS2_SEED_DEMO=1, so the first migration loads the
-  Class Schedule demo data (database/demo-scheduling-seed*.sql). Set
-  SMS2_SEED_DEMO=0 in the host's environment variables to skip it.
-  /up.php?db=1 reports demo=loaded, partial or none.
+  Class Schedule sample data (database/scheduling-demo-seed.sql) once that file
+  exists. Set SMS2_SEED_DEMO=0 in the host's environment variables to skip it.
+  /up.php?db=1 reports demo=loaded or none.
 
 InfinityFree (free hosting)
 ---------------------------

@@ -173,12 +173,15 @@ function smsDefaultModulesForRole(string $roleKey): array
 {
     $roleKey = smsNormalizeRoleKey($roleKey);
     $defaults = [
-        'superadmin'       => ['user-management'],
+        'superadmin'       => ['user-management', 'scheduling'],
         'sms_admin'        => ['enrollment', 'registrar', 'curriculum', 'accreditation', 'payment', 'faculty', 'scheduling', 'cocurricular', 'lms', 'crad'],
         'admin'            => ['user-management'],
         'admission'        => ['enrollment'],
         'student'      => ['student_portal'],
         'registrar'    => ['registrar', 'curriculum', 'scheduling'],
+        'academic_officer' => ['enrollment', 'curriculum', 'scheduling'],
+        'staff'        => ['scheduling'],
+        'faculty'      => ['scheduling'],
         'crad_officer' => ['crad'],
         'research_coordinator' => ['crad'],
         'department_chair' => ['crad'],

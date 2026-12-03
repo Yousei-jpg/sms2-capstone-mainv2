@@ -27,13 +27,13 @@ try {
     exit;
 }
 
-// Runtime logs are not available on the host, so report whether the demo seed ran.
+// Runtime logs are not available on the host, so report whether the Class Schedule sample data ran.
 try {
     $seeded = (int) $pdo->query(
         "SELECT COUNT(*) FROM `schema_migrations`
-         WHERE `migration_key` IN ('2026_09_27_demo_scheduling_seed', '2026_09_27_demo_scheduling_seed_extra')"
+         WHERE `migration_key` = '2026_12_scheduling_demo_seed'"
     )->fetchColumn();
 } catch (Throwable $e) {
     $seeded = 0;
 }
-echo ' demo=' . ($seeded === 2 ? 'loaded' : ($seeded === 1 ? 'partial' : 'none'));
+echo ' demo=' . ($seeded === 1 ? 'loaded' : 'none');

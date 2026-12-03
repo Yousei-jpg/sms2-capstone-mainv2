@@ -295,65 +295,20 @@ function sms2RunMigrations(array $options = []): array
             'charset' => DB_CHARSET,
             'sql_file' => __DIR__ . '/sms2_db.sql',
         ],
-        [
-            'label' => 'SMS2 scheduling v2 schema',
-            'migration_key' => '2026_08_19_sms2_scheduling_v2_schema',
-            'host' => DB_HOST,
-            'port' => DB_PORT,
-            'database' => DB_NAME,
-            'user' => DB_USER,
-            'pass' => DB_PASS,
-            'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/scheduling-v2-schema.sql',
-        ],
-        [
-            'label' => 'SMS2 room availability workflow',
-            'migration_key' => '2026_09_26_sms2_room_availability_workflow',
-            'host' => DB_HOST,
-            'port' => DB_PORT,
-            'database' => DB_NAME,
-            'user' => DB_USER,
-            'pass' => DB_PASS,
-            'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/room-availability-workflow.sql',
-        ],
-        [
-            'label' => 'SMS2 time block generator workflow',
-            'migration_key' => '2026_09_26_sms2_time_block_generator_workflow',
-            'host' => DB_HOST,
-            'port' => DB_PORT,
-            'database' => DB_NAME,
-            'user' => DB_USER,
-            'pass' => DB_PASS,
-            'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/time-block-generator-workflow.sql',
-        ],
-        [
-            'label' => 'SMS2 calendar integration workflow',
-            'migration_key' => '2026_09_26_sms2_calendar_integration_workflow',
-            'host' => DB_HOST,
-            'port' => DB_PORT,
-            'database' => DB_NAME,
-            'user' => DB_USER,
-            'pass' => DB_PASS,
-            'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/calendar-integration-workflow.sql',
-        ],
     ];
 
-    // Workflow files add tables and columns the Class Schedule pages need (cloning,
-    // substitute history, notifications). Every statement in them is idempotent.
+    // Class Schedule (rebuild, December 2026). The first file removes the v1
+    // tables on databases that still have them; the second creates the new
+    // schema; the third adds the scheduling roles. Never edit an applied file:
+    // add a new one to this list instead.
     foreach ([
-        'conflict-checker-workflow' => 'Conflict checker workflow',
-        'exam-timetable-workflow' => 'Exam timetable workflow',
-        'special-class-scheduler-workflow' => 'Special class scheduler workflow',
-        'teacher-schedule-mapping' => 'Teacher schedule mapping',
-        'substitute-assignment-workflow' => 'Substitute assignment workflow',
-        'schedule-cloning-workflow' => 'Schedule cloning workflow',
+        '2026-12-03-drop-scheduling-v1' => 'Remove Class Schedule v1 tables',
+        '2026-12-03-scheduling-schema' => 'Class Schedule schema',
+        '2026-12-03-scheduling-roles' => 'Class Schedule roles and module access',
     ] as $file => $label) {
         $targets[] = [
-            'label' => 'SMS2 ' . strtolower($label),
-            'migration_key' => '2026_09_27_sms2_' . str_replace('-', '_', $file),
+            'label' => 'SMS2 ' . $label,
+            'migration_key' => str_replace('-', '_', $file),
             'host' => DB_HOST,
             'port' => DB_PORT,
             'database' => DB_NAME,
@@ -376,29 +331,19 @@ function sms2RunMigrations(array $options = []): array
         'sql_file' => dirname(__DIR__) . '/modules/crad/database/crad_db.sql',
     ];
 
-    if (sms2_env('SMS2_SEED_DEMO') === '1') {
+    // Class Schedule sample data, loaded only when SMS2_SEED_DEMO=1 and the file exists.
+    $demoSeed = __DIR__ . '/scheduling-demo-seed.sql';
+    if (sms2_env('SMS2_SEED_DEMO') === '1' && is_file($demoSeed)) {
         $targets[] = [
-            'label' => 'Class Schedule demo data',
-            'migration_key' => '2026_09_27_demo_scheduling_seed',
+            'label' => 'Class Schedule sample data',
+            'migration_key' => '2026_12_scheduling_demo_seed',
             'host' => DB_HOST,
             'port' => DB_PORT,
             'database' => DB_NAME,
             'user' => DB_USER,
             'pass' => DB_PASS,
             'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/demo-scheduling-seed.sql',
-            'atomic' => true,
-        ];
-        $targets[] = [
-            'label' => 'Class Schedule demo data (histories and cloning)',
-            'migration_key' => '2026_09_27_demo_scheduling_seed_extra',
-            'host' => DB_HOST,
-            'port' => DB_PORT,
-            'database' => DB_NAME,
-            'user' => DB_USER,
-            'pass' => DB_PASS,
-            'charset' => DB_CHARSET,
-            'sql_file' => __DIR__ . '/demo-scheduling-seed-extra.sql',
+            'sql_file' => $demoSeed,
             'atomic' => true,
         ];
     }

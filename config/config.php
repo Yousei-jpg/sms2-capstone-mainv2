@@ -450,36 +450,11 @@ $MODULES = [
     'scheduling' => [
         'label' => 'Class Schedule',
         'icon'  => 'fa-calendar-alt',
-        'groups' => [
-            'Schedule Setup' => [
-                'section-assignment-tool',
-                'teacher-schedule-mapping',
-                'special-class-scheduler',
-                'exam-timetable-generator',
-            ],
-            'Conflict & Rooms' => [
-                'conflict-checker',
-                'room-availability-checker',
-                'substitute-assignment-tracker',
-            ],
-            'Tools & Integration' => [
-                'schedule-cloning-tool',
-                'time-block-generator',
-                'calendar-integration',
-            ],
-        ],
-        'pages' => [
-            ['slug' => 'section-assignment-tool', 'title' => 'Section Assignment Tool'],
-            ['slug' => 'teacher-schedule-mapping', 'title' => 'Teacher Schedule Mapping'],
-            ['slug' => 'conflict-checker', 'title' => 'Conflict Checker'],
-            ['slug' => 'exam-timetable-generator', 'title' => 'Exam Timetable Generator'],
-            ['slug' => 'substitute-assignment-tracker', 'title' => 'Substitute Assignment Tracker'],
-            ['slug' => 'special-class-scheduler', 'title' => 'Special Class Scheduler'],
-            ['slug' => 'room-availability-checker', 'title' => 'Room Availability Checker'],
-            ['slug' => 'schedule-cloning-tool', 'title' => 'Schedule Cloning Tool'],
-            ['slug' => 'time-block-generator', 'title' => 'Time Block Generator'],
-            ['slug' => 'calendar-integration', 'title' => 'Calendar Integration'],
-        ],
+        // Being rebuilt (December 2026). Add each page here when it is built:
+        // its slug in a group below and its slug + title in 'pages'.
+        // The v1 pages are on the archive/scheduling-v1 branch.
+        'groups' => [],
+        'pages' => [],
     ],
     'cocurricular' => [
         'label' => 'Co-Curricular',

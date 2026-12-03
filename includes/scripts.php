@@ -69,8 +69,5 @@ if ($loadGrantOutputsSidebarLive):
 <script src="<?= BASE_URL ?>/assets/js/grant-outputs-sidebar-live.js?v=1"></script>
 <?php endif; ?>
 <script src="<?= BASE_URL ?>/assets/js/password-strength.js?v=2"></script>
-<?php if (($activeModule ?? '') === 'scheduling'): ?>
-<script src="<?= BASE_URL ?>/modules/scheduling/assets/js/workspace-navigation.js?v=1"></script>
-<?php endif; ?>
 </body>
 </html>

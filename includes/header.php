@@ -99,9 +99,6 @@ if ($isCradPage && strpos(' ' . $bodyClass . ' ', ' crad-app ') === false) {
     <link href="<?= BASE_URL ?>/assets/css/sms-security-ui.css?v=20" rel="stylesheet">
     <link href="<?= BASE_URL ?>/assets/css/password-strength.css?v=2" rel="stylesheet">
     <link href="<?= BASE_URL ?>/assets/css/research-monitoring.css?v=2" rel="stylesheet">
-    <?php if (($activeModule ?? '') === 'scheduling'): ?>
-    <link href="<?= BASE_URL ?>/modules/scheduling/assets/css/workspace-navigation.css?v=1" rel="stylesheet">
-    <?php endif; ?>
     <?php else: ?>
     <link href="<?= BASE_URL ?>/assets/css/welcome.css?v=8" rel="stylesheet">
     <link href="<?= BASE_URL ?>/assets/css/auth-transition.css?v=8" rel="stylesheet">
