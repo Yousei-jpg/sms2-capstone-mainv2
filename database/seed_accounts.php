@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../config/config.php';
 require_once ROOT_PATH . '/config/database.php';
+require_once __DIR__ . '/account-passwords.php';
 
 $pdo = getDatabaseConnection();
 
@@ -22,6 +23,10 @@ echo "Ensuring roles..." . PHP_EOL;
 $roles = [
     ['superadmin', 'Super Admin', 'Full system access'],
     ['admin', 'Super Admin', 'Legacy super admin access'],
+    ['sms_admin', 'Admin', 'Operational administrator access'],
+    ['academic_officer', 'Academic Officer', 'Reviews, approves and publishes class schedules'],
+    ['staff', 'Staff', 'Encodes class schedule drafts'],
+    ['faculty', 'Faculty Member', 'Own teaching schedule and availability'],
     ['admission', 'Admission', 'Admission office access'],
     ['registrar', 'Registrar', 'Enrollment, records, scheduling'],
     ['finance', 'Finance', 'Payments and receivables'],
@@ -54,7 +59,13 @@ echo "Updating role permissions…" . PHP_EOL;
 $pdo->exec('DELETE FROM role_permissions');
 
 $perms = [
-    'superadmin'   => ['user-management'],
+    'superadmin'   => ['user-management', 'scheduling'],
+    'sms_admin'    => ['enrollment', 'registrar', 'curriculum', 'accreditation', 'payment', 'faculty', 'scheduling', 'cocurricular', 'lms', 'crad', 'user-management'],
+    'academic_officer' => ['enrollment', 'curriculum', 'scheduling'],
+    'staff'        => ['scheduling'],
+    'faculty'      => ['scheduling'],
+    'adviser'      => ['faculty'],
+    'research_grant' => ['crad_grant'],
     'admission'    => ['enrollment'],
     'registrar'    => ['registrar', 'curriculum', 'scheduling'],
     'crad_officer' => ['crad'],
@@ -88,9 +99,36 @@ echo "Creating / updating accounts…" . PHP_EOL;
 
 $accounts = [
     [
+        'username' => 'smsadmin',
+        'email' => 'smsadmin@bestlink.edu.ph',
+        'full_name' => 'Admin',
+        'role_key' => 'sms_admin',
+        'student_id' => null,
+    ],
+    [
+        'username' => 'academicofficer',
+        'email' => 'academicofficer@bestlink.edu.ph',
+        'full_name' => 'Academic Officer',
+        'role_key' => 'academic_officer',
+        'student_id' => null,
+    ],
+    [
+        'username' => 'staff',
+        'email' => 'staff@bestlink.edu.ph',
+        'full_name' => 'Staff',
+        'role_key' => 'staff',
+        'student_id' => null,
+    ],
+    [
+        'username' => 'faculty',
+        'email' => 'faculty@bestlink.edu.ph',
+        'full_name' => 'Faculty Member',
+        'role_key' => 'faculty',
+        'student_id' => null,
+    ],
+    [
         'username' => 'deptchair',
         'email' => 'deptchair@bestlink.edu.ph',
-        'password' => '@Department123',
         'full_name' => 'Department Chair',
         'role_key' => 'department_chair',
         'student_id' => null,
@@ -98,7 +136,6 @@ $accounts = [
     [
         'username' => 'researchoffice',
         'email' => 'researchoffice@bestlink.edu.ph',
-        'password' => '@Research123',
         'full_name' => 'Research Office',
         'role_key' => 'research_office',
         'student_id' => null,
@@ -106,7 +143,6 @@ $accounts = [
     [
         'username' => 'vpaa',
         'email' => 'vpaa@bestlink.edu.ph',
-        'password' => '@Vpaa123',
         'full_name' => 'VPAA',
         'role_key' => 'vpaa',
         'student_id' => null,
@@ -114,7 +150,6 @@ $accounts = [
     [
         'username' => 'superadmin',
         'email' => 'superadmin@bestlink.edu.ph',
-        'password' => '@Superadmin123',
         'full_name' => 'Super Admin',
         'role_key' => 'superadmin',
         'student_id' => null,
@@ -122,7 +157,6 @@ $accounts = [
     [
         'username' => 'admission',
         'email' => 'admission@bestlink.edu.ph',
-        'password' => '@admission123',
         'full_name' => 'Admission',
         'role_key' => 'admission',
         'student_id' => null,
@@ -130,7 +164,6 @@ $accounts = [
     [
         'username' => 'registrar',
         'email' => 'registrar@bestlink.edu.ph',
-        'password' => '@registrar123',
         'full_name' => 'Registrar',
         'role_key' => 'registrar',
         'student_id' => null,
@@ -138,7 +171,6 @@ $accounts = [
     [
         'username' => 'cradofficer',
         'email' => 'cradofficer@bestlink.ph',
-        'password' => '@Cradofficer123',
         'full_name' => 'CRAD Officer',
         'role_key' => 'crad_officer',
         'student_id' => null,
@@ -146,7 +178,6 @@ $accounts = [
     [
         'username' => 'researchcoordinator',
         'email' => 'researchcoordinator@bestlink.edu.ph',
-        'password' => '@Coordinator123',
         'full_name' => 'Mrs. Kris Guevarra',
         'role_key' => 'research_coordinator',
         'student_id' => null,
@@ -154,7 +185,6 @@ $accounts = [
     [
         'username' => 'researchdirector',
         'email' => 'researchdirector@bestlink.edu.ph',
-        'password' => '@Director123',
         'full_name' => 'Research Director',
         'role_key' => 'research_director',
         'student_id' => null,
@@ -162,7 +192,6 @@ $accounts = [
     [
         'username' => 'grammarian',
         'email' => 'grammarian@bestlink.edu.ph',
-        'password' => '@Grammarian123',
         'full_name' => 'Grammarian',
         'role_key' => 'grammarian',
         'student_id' => null,
@@ -170,7 +199,6 @@ $accounts = [
     [
         'username' => 'reviewcommittee',
         'email' => 'reviewcommittee@bestlink.edu.ph',
-        'password' => '@Committee123',
         'full_name' => 'Review Committee Member',
         'role_key' => 'review_committee',
         'student_id' => null,
@@ -178,7 +206,6 @@ $accounts = [
     [
         'username' => 'researchgrant',
         'email' => 'researchgrant@bestlink.edu.ph',
-        'password' => '@Grant123',
         'full_name' => 'Research Grant',
         'role_key' => 'research_grant',
         'student_id' => null,
@@ -186,7 +213,6 @@ $accounts = [
     [
         'username' => 'rsantos',
         'email' => 'rsantos@bestlink.edu.ph',
-        'password' => '@Adviser123',
         'full_name' => 'Dr. Roberto M. Santos',
         'role_key' => 'adviser',
         'student_id' => null,
@@ -194,7 +220,6 @@ $accounts = [
     [
         'username' => 'jobertvalentino',
         'email' => 'jobertvalentino@bestlink.edu.ph',
-        'password' => '@Adviser123',
         'full_name' => 'Dr. Jobert Valentino',
         'role_key' => 'panel',
         'student_id' => null,
@@ -202,7 +227,6 @@ $accounts = [
     [
         'username' => 'jonathanestrada',
         'email' => 'jonathanestrada@bestlink.edu.ph',
-        'password' => '@Adviser123',
         'full_name' => 'Dr. Jonathan Estrada',
         'role_key' => 'panel',
         'student_id' => null,
@@ -210,7 +234,6 @@ $accounts = [
     [
         'username' => 'michelleguevarra',
         'email' => 'michelleguevarra@bestlink.edu.ph',
-        'password' => '@Adviser123',
         'full_name' => 'Dr. Michelle Guevarra',
         'role_key' => 'panel',
         'student_id' => null,
@@ -218,7 +241,6 @@ $accounts = [
     [
         'username' => 'finance',
         'email' => 'finance@bestlink.edu.ph',
-        'password' => '@finance123',
         'full_name' => 'Finance',
         'role_key' => 'finance',
         'student_id' => null,
@@ -226,7 +248,6 @@ $accounts = [
     [
         'username' => 'studentaffairs',
         'email' => 'studentaffairs@bestlink.edu.ph',
-        'password' => '@studentaffairs123',
         'full_name' => 'Student Affairs',
         'role_key' => 'osa',
         'student_id' => null,
@@ -234,7 +255,6 @@ $accounts = [
     [
         'username' => 'itofficer',
         'email' => 'itofficer@bestlink.edu.ph',
-        'password' => '@itofficer123',
         'full_name' => 'IT Officer',
         'role_key' => 'it_office',
         'student_id' => null,
@@ -242,7 +262,6 @@ $accounts = [
     [
         'username' => 'qualityassurance',
         'email' => 'qualityassurance@bestlink.edu.ph',
-        'password' => '@qualityassurance123',
         'full_name' => 'Quality Assurance',
         'role_key' => 'qa',
         'student_id' => null,
@@ -250,7 +269,6 @@ $accounts = [
     [
         'username' => 'dean',
         'email' => 'dean@bestlink.edu.ph',
-        'password' => '@Dean123',
         'full_name' => 'Dean',
         'role_key' => 'hr',
         'student_id' => null,
@@ -258,7 +276,6 @@ $accounts = [
     [
         'username' => 's230000001',
         'email' => 's230000001@bestlink.edu.ph',
-        'password' => '@Kenneth8080',
         'full_name' => 'Student User',
         'role_key' => 'student',
         'student_id' => 'S230000001',
@@ -268,28 +285,43 @@ $accounts = [
 $upsert = $pdo->prepare(
     'INSERT INTO users
         (username, email, password_hash, full_name, role_key, student_id, status, password_changed_at, must_change_password, failed_login_attempts, locked_until)
-     VALUES (?, ?, ?, ?, ?, ?, \'active\', NOW(), 0, 0, NULL)
+     VALUES (?, ?, ?, ?, ?, ?, \'active\', NOW(), ?, 0, NULL)
      ON DUPLICATE KEY UPDATE
         email = VALUES(email),
         full_name = VALUES(full_name),
         role_key = VALUES(role_key),
         student_id = VALUES(student_id),
         status = \'active\',
-        must_change_password = 0,
         failed_login_attempts = 0,
         locked_until = NULL'
 );
 
+// An existing account keeps its password. A new account gets the password from
+// storage/keys/account-passwords.php, or a temporary one printed below.
+$temporary = [];
 foreach ($accounts as $a) {
+    [$password, $isTemporary] = smsSeedPassword($a['username']);
     $upsert->execute([
         $a['username'],
         $a['email'],
-        password_hash($a['password'], PASSWORD_DEFAULT),
+        password_hash($password, PASSWORD_DEFAULT),
         $a['full_name'],
         $a['role_key'],
         $a['student_id'],
+        $isTemporary ? 1 : 0,
     ]);
-    echo "  ✓ {$a['username']} ({$a['role_key']})" . PHP_EOL;
+    $created = $upsert->rowCount() === 1;
+    if ($created && $isTemporary) {
+        $temporary[$a['username']] = $password;
+    }
+    echo "  ✓ {$a['username']} ({$a['role_key']})" . ($created ? ' created' : '') . PHP_EOL;
+}
+
+if ($temporary !== []) {
+    echo PHP_EOL . 'Temporary passwords (shown once; each must be changed at first sign-in):' . PHP_EOL;
+    foreach ($temporary as $username => $password) {
+        echo "  {$username}: {$password}" . PHP_EOL;
+    }
 }
 
 // Clear legacy JSON overrides so DB is source of truth

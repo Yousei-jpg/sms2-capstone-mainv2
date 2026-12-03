@@ -32,3 +32,6 @@ desktop.ini
 .git-sync.lock
 .git-sync.log
 .git-sync.pending
+
+# Local notes and briefs
+morning-brief-*.html

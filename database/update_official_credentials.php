@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../config/config.php';
 require_once ROOT_PATH . '/config/database.php';
 require_once __DIR__ . '/official_accounts.php';
+require_once __DIR__ . '/account-passwords.php';
 
 $pdo = getDatabaseConnection();
 $accounts = smsOfficialAccounts();
@@ -80,17 +81,24 @@ $update = $pdo->prepare(
     'UPDATE users
         SET username = :username,
             email = :email,
-            password_hash = :hash,
             full_name = :full_name,
             role_key = :role_key,
             student_id = :student_id,
             status = \'active\',
-            password_changed_at = NOW(),
-            must_change_password = 0,
             failed_login_attempts = 0,
             locked_until = NULL
       WHERE id = :id'
 );
+
+// Passwords change only when storage/keys/account-passwords.php has one for the account.
+$updatePassword = $pdo->prepare(
+    'UPDATE users
+        SET password_hash = :hash,
+            password_changed_at = NOW(),
+            must_change_password = 0
+      WHERE id = :id'
+);
+$temporary = [];
 
 $emailPairs = [];
 $updated = 0;
@@ -113,7 +121,8 @@ foreach ($accounts as $account) {
         }
     }
 
-    $hash = password_hash($account['password'], PASSWORD_DEFAULT);
+    [$password, $isTemporary] = smsSeedPassword($account['username']);
+    $hash = password_hash($password, PASSWORD_DEFAULT);
 
     if ($row) {
         $oldEmail = strtolower(trim((string) ($row['email'] ?? '')));
@@ -125,12 +134,14 @@ foreach ($accounts as $account) {
         $update->execute([
             ':username' => $account['username'],
             ':email' => $account['email'],
-            ':hash' => $hash,
             ':full_name' => $account['full_name'],
             ':role_key' => $account['role_key'],
             ':student_id' => $account['student_id'],
             ':id' => (int) $row['id'],
         ]);
+        if (!$isTemporary) {
+            $updatePassword->execute([':hash' => $hash, ':id' => (int) $row['id']]);
+        }
         echo "  ✓ updated {$account['username']} ({$account['email']})" . PHP_EOL;
         $updated++;
         continue;
@@ -139,7 +150,7 @@ foreach ($accounts as $account) {
     $pdo->prepare(
         'INSERT INTO users
             (username, email, password_hash, full_name, role_key, student_id, status, password_changed_at, must_change_password, failed_login_attempts, locked_until)
-         VALUES (?, ?, ?, ?, ?, ?, \'active\', NOW(), 0, 0, NULL)'
+         VALUES (?, ?, ?, ?, ?, ?, \'active\', NOW(), ?, 0, NULL)'
     )->execute([
         $account['username'],
         $account['email'],
@@ -147,7 +158,11 @@ foreach ($accounts as $account) {
         $account['full_name'],
         $account['role_key'],
         $account['student_id'],
+        $isTemporary ? 1 : 0,
     ]);
+    if ($isTemporary) {
+        $temporary[$account['username']] = $password;
+    }
     echo "  + created {$account['username']} ({$account['email']})" . PHP_EOL;
     $created++;
 }
@@ -160,6 +175,13 @@ if ($emailPairs !== []) {
         echo '  ✓ synced CRAD email references' . PHP_EOL;
     } catch (Throwable $e) {
         echo '  ! CRAD email sync failed: ' . $e->getMessage() . PHP_EOL;
+    }
+}
+
+if ($temporary !== []) {
+    echo PHP_EOL . 'Temporary passwords (shown once; each must be changed at first sign-in):' . PHP_EOL;
+    foreach ($temporary as $username => $password) {
+        echo "  {$username}: {$password}" . PHP_EOL;
     }
 }
 
