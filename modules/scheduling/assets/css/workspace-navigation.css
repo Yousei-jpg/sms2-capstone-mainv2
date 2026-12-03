@@ -194,6 +194,197 @@
     font-size: .9rem;
 }
 
+/* Scheduling workspace dashboard */
+.scheduling-dashboard {
+    padding-bottom: 1.5rem;
+}
+
+.scheduling-dashboard-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    min-height: 170px;
+    margin-bottom: 1.35rem;
+    padding: 2rem 2.25rem;
+    border-radius: 18px;
+    background: linear-gradient(115deg, #082d5d 0%, #105eb0 100%);
+    box-shadow: 0 18px 45px rgba(8, 45, 93, .18);
+    color: #fff;
+}
+
+.scheduling-dashboard-hero::after {
+    content: '';
+    position: absolute;
+    width: 260px;
+    height: 260px;
+    right: -70px;
+    top: -145px;
+    border-radius: 50%;
+    border: 48px solid rgba(255,255,255,.055);
+}
+
+.scheduling-dashboard-kicker {
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .13em;
+    color: #bcdcff;
+}
+
+.scheduling-dashboard-hero h1 {
+    margin: .35rem 0 .35rem;
+    color: #fff;
+    font-size: clamp(1.65rem, 3vw, 2.2rem);
+    font-weight: 800;
+}
+
+.scheduling-dashboard-hero h1 i { margin-right: .45rem; }
+.scheduling-dashboard-hero p { margin: 0; color: #dcecff; }
+
+.scheduling-dashboard-summary {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    flex: 0 0 auto;
+    padding: .9rem 1.1rem;
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 14px;
+    background: rgba(255,255,255,.09);
+    backdrop-filter: blur(10px);
+}
+
+.scheduling-dashboard-summary strong {
+    font-size: 2.15rem;
+    line-height: 1;
+    font-weight: 800;
+}
+
+.scheduling-dashboard-summary span {
+    color: #dcecff;
+    font-size: .72rem;
+    line-height: 1.25;
+}
+
+.scheduling-dashboard-group {
+    margin-top: 1.15rem;
+}
+
+.scheduling-dashboard-group-heading {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: .75rem;
+}
+
+.scheduling-dashboard-group-icon {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 38px;
+    border-radius: 10px;
+    background: #eaf3fc;
+    color: #1768ba;
+    font-size: 1.05rem;
+}
+
+.scheduling-dashboard-group-heading h2 {
+    margin: 0;
+    color: var(--sms-heading, #173d68);
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+.scheduling-dashboard-group-heading p {
+    margin: .15rem 0 0;
+    color: var(--sms-text-muted, #71839a);
+    font-size: .76rem;
+}
+
+.scheduling-dashboard-card {
+    min-height: 92px;
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr) 20px;
+    align-items: center;
+    gap: .85rem;
+    padding: 1rem;
+    border: 1px solid var(--sms-border, #dde6f0);
+    border-radius: 13px;
+    background: var(--sms-surface, #fff);
+    box-shadow: 0 6px 18px rgba(32, 69, 112, .055);
+    color: var(--sms-heading, #183d66);
+    text-decoration: none;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.scheduling-dashboard-card:hover {
+    transform: translateY(-2px);
+    border-color: #83b4e6;
+    box-shadow: 0 12px 28px rgba(32, 69, 112, .12);
+    color: #075dbd;
+}
+
+.scheduling-dashboard-card-icon {
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #edf5ff, #dcecff);
+    color: #1769bd;
+    font-size: 1.25rem;
+}
+
+.scheduling-dashboard-card-copy { min-width: 0; }
+.scheduling-dashboard-card-copy strong,
+.scheduling-dashboard-card-copy small { display: block; }
+.scheduling-dashboard-card-copy strong { font-size: .84rem; line-height: 1.25; }
+.scheduling-dashboard-card-copy small { margin-top: .22rem; color: #778ba2; font-size: .68rem; }
+.scheduling-dashboard-card-arrow { color: #98aac0; }
+.scheduling-dashboard-card:hover .scheduling-dashboard-card-arrow { color: #1769bd; }
+
+/* Cohesive subsystem surfaces (does not affect business logic). */
+body:has(.scheduling-workspace-bar) .card {
+    border-color: var(--sms-border, #dce6f1);
+    border-radius: 13px;
+    box-shadow: 0 8px 24px rgba(27, 61, 99, .055);
+}
+
+body:has(.scheduling-workspace-bar) .table thead th {
+    border-bottom-width: 1px;
+    background: #f5f8fc;
+    color: #536b86;
+    font-size: .72rem;
+    letter-spacing: .025em;
+    text-transform: uppercase;
+}
+
+body:has(.scheduling-workspace-bar) .btn-primary {
+    border-color: #1769bd;
+    background: #1769bd;
+}
+
+@media (max-width: 767.98px) {
+    .scheduling-dashboard-hero {
+        align-items: flex-start;
+        flex-direction: column;
+        min-height: 0;
+        padding: 1.35rem;
+    }
+
+    .scheduling-dashboard-summary {
+        width: 100%;
+    }
+
+    .scheduling-dashboard-card {
+        min-height: 84px;
+    }
+}
+
 /* Remove numbered page ornaments left over from the former wizard layout. */
 .tsm-page-title > span,
 .rac-page-title > span,

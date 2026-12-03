@@ -22,6 +22,9 @@ echo "Ensuring roles..." . PHP_EOL;
 $roles = [
     ['superadmin', 'Super Admin', 'Full system access'],
     ['admin', 'Super Admin', 'Legacy super admin access'],
+    ['sms_admin', 'Admin', 'Operational administrator access'],
+    ['academic_officer', 'Academic Officer', 'Academic records and scheduling access'],
+    ['staff', 'Staff', 'General staff account'],
     ['admission', 'Admission', 'Admission office access'],
     ['registrar', 'Registrar', 'Enrollment, records, scheduling'],
     ['finance', 'Finance', 'Payments and receivables'],
@@ -55,6 +58,8 @@ $pdo->exec('DELETE FROM role_permissions');
 
 $perms = [
     'superadmin'   => ['user-management'],
+    'sms_admin'    => ['enrollment', 'registrar', 'curriculum', 'accreditation', 'payment', 'faculty', 'scheduling', 'cocurricular', 'lms', 'crad', 'user-management'],
+    'academic_officer' => ['enrollment', 'curriculum', 'scheduling'],
     'admission'    => ['enrollment'],
     'registrar'    => ['registrar', 'curriculum', 'scheduling'],
     'crad_officer' => ['crad'],
@@ -90,7 +95,7 @@ $accounts = [
     [
         'username' => 'deptchair',
         'email' => 'deptchair@bestlink.edu.ph',
-        'password' => '@Department123',
+        'password' => '',
         'full_name' => 'Department Chair',
         'role_key' => 'department_chair',
         'student_id' => null,
@@ -98,7 +103,7 @@ $accounts = [
     [
         'username' => 'researchoffice',
         'email' => 'researchoffice@bestlink.edu.ph',
-        'password' => '@Research123',
+        'password' => '',
         'full_name' => 'Research Office',
         'role_key' => 'research_office',
         'student_id' => null,
@@ -106,7 +111,7 @@ $accounts = [
     [
         'username' => 'vpaa',
         'email' => 'vpaa@bestlink.edu.ph',
-        'password' => '@Vpaa123',
+        'password' => '',
         'full_name' => 'VPAA',
         'role_key' => 'vpaa',
         'student_id' => null,
@@ -114,15 +119,39 @@ $accounts = [
     [
         'username' => 'superadmin',
         'email' => 'superadmin@bestlink.edu.ph',
-        'password' => '@Superadmin123',
+        'password' => '',
         'full_name' => 'Super Admin',
         'role_key' => 'superadmin',
         'student_id' => null,
     ],
     [
+        'username' => 'academicofficer',
+        'email' => 'academicofficer@bestlink.edu.ph',
+        'password' => '',
+        'full_name' => 'Academic Officer',
+        'role_key' => 'academic_officer',
+        'student_id' => null,
+    ],
+    [
+        'username' => 'staff',
+        'email' => 'staff@bestlink.edu.ph',
+        'password' => '',
+        'full_name' => 'Staff',
+        'role_key' => 'staff',
+        'student_id' => null,
+    ],
+    [
+        'username' => 'smsadmin',
+        'email' => 'smsadmin@bestlink.edu.ph',
+        'password' => '',
+        'full_name' => 'Admin',
+        'role_key' => 'sms_admin',
+        'student_id' => null,
+    ],
+    [
         'username' => 'admission',
         'email' => 'admission@bestlink.edu.ph',
-        'password' => '@admission123',
+        'password' => '',
         'full_name' => 'Admission',
         'role_key' => 'admission',
         'student_id' => null,
@@ -130,7 +159,7 @@ $accounts = [
     [
         'username' => 'registrar',
         'email' => 'registrar@bestlink.edu.ph',
-        'password' => '@registrar123',
+        'password' => '',
         'full_name' => 'Registrar',
         'role_key' => 'registrar',
         'student_id' => null,
@@ -138,7 +167,7 @@ $accounts = [
     [
         'username' => 'cradofficer',
         'email' => 'cradofficer@bestlink.ph',
-        'password' => '@Cradofficer123',
+        'password' => '',
         'full_name' => 'CRAD Officer',
         'role_key' => 'crad_officer',
         'student_id' => null,
@@ -146,7 +175,7 @@ $accounts = [
     [
         'username' => 'researchcoordinator',
         'email' => 'researchcoordinator@bestlink.edu.ph',
-        'password' => '@Coordinator123',
+        'password' => '',
         'full_name' => 'Mrs. Kris Guevarra',
         'role_key' => 'research_coordinator',
         'student_id' => null,
@@ -154,7 +183,7 @@ $accounts = [
     [
         'username' => 'researchdirector',
         'email' => 'researchdirector@bestlink.edu.ph',
-        'password' => '@Director123',
+        'password' => '',
         'full_name' => 'Research Director',
         'role_key' => 'research_director',
         'student_id' => null,
@@ -162,7 +191,7 @@ $accounts = [
     [
         'username' => 'grammarian',
         'email' => 'grammarian@bestlink.edu.ph',
-        'password' => '@Grammarian123',
+        'password' => '',
         'full_name' => 'Grammarian',
         'role_key' => 'grammarian',
         'student_id' => null,
@@ -170,7 +199,7 @@ $accounts = [
     [
         'username' => 'reviewcommittee',
         'email' => 'reviewcommittee@bestlink.edu.ph',
-        'password' => '@Committee123',
+        'password' => '',
         'full_name' => 'Review Committee Member',
         'role_key' => 'review_committee',
         'student_id' => null,
@@ -178,7 +207,7 @@ $accounts = [
     [
         'username' => 'researchgrant',
         'email' => 'researchgrant@bestlink.edu.ph',
-        'password' => '@Grant123',
+        'password' => '',
         'full_name' => 'Research Grant',
         'role_key' => 'research_grant',
         'student_id' => null,
@@ -186,7 +215,7 @@ $accounts = [
     [
         'username' => 'rsantos',
         'email' => 'rsantos@bestlink.edu.ph',
-        'password' => '@Adviser123',
+        'password' => '',
         'full_name' => 'Dr. Roberto M. Santos',
         'role_key' => 'adviser',
         'student_id' => null,
@@ -194,7 +223,7 @@ $accounts = [
     [
         'username' => 'jobertvalentino',
         'email' => 'jobertvalentino@bestlink.edu.ph',
-        'password' => '@Adviser123',
+        'password' => '',
         'full_name' => 'Dr. Jobert Valentino',
         'role_key' => 'panel',
         'student_id' => null,
@@ -202,7 +231,7 @@ $accounts = [
     [
         'username' => 'jonathanestrada',
         'email' => 'jonathanestrada@bestlink.edu.ph',
-        'password' => '@Adviser123',
+        'password' => '',
         'full_name' => 'Dr. Jonathan Estrada',
         'role_key' => 'panel',
         'student_id' => null,
@@ -210,7 +239,7 @@ $accounts = [
     [
         'username' => 'michelleguevarra',
         'email' => 'michelleguevarra@bestlink.edu.ph',
-        'password' => '@Adviser123',
+        'password' => '',
         'full_name' => 'Dr. Michelle Guevarra',
         'role_key' => 'panel',
         'student_id' => null,
@@ -218,7 +247,7 @@ $accounts = [
     [
         'username' => 'finance',
         'email' => 'finance@bestlink.edu.ph',
-        'password' => '@finance123',
+        'password' => '',
         'full_name' => 'Finance',
         'role_key' => 'finance',
         'student_id' => null,
@@ -226,7 +255,7 @@ $accounts = [
     [
         'username' => 'studentaffairs',
         'email' => 'studentaffairs@bestlink.edu.ph',
-        'password' => '@studentaffairs123',
+        'password' => '',
         'full_name' => 'Student Affairs',
         'role_key' => 'osa',
         'student_id' => null,
@@ -234,7 +263,7 @@ $accounts = [
     [
         'username' => 'itofficer',
         'email' => 'itofficer@bestlink.edu.ph',
-        'password' => '@itofficer123',
+        'password' => '',
         'full_name' => 'IT Officer',
         'role_key' => 'it_office',
         'student_id' => null,
@@ -242,7 +271,7 @@ $accounts = [
     [
         'username' => 'qualityassurance',
         'email' => 'qualityassurance@bestlink.edu.ph',
-        'password' => '@qualityassurance123',
+        'password' => '',
         'full_name' => 'Quality Assurance',
         'role_key' => 'qa',
         'student_id' => null,
@@ -250,7 +279,7 @@ $accounts = [
     [
         'username' => 'dean',
         'email' => 'dean@bestlink.edu.ph',
-        'password' => '@Dean123',
+        'password' => '',
         'full_name' => 'Dean',
         'role_key' => 'hr',
         'student_id' => null,
@@ -258,7 +287,7 @@ $accounts = [
     [
         'username' => 's230000001',
         'email' => 's230000001@bestlink.edu.ph',
-        'password' => '@Kenneth8080',
+        'password' => '',
         'full_name' => 'Student User',
         'role_key' => 'student',
         'student_id' => 'S230000001',

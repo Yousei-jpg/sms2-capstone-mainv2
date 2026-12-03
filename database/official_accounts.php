@@ -22,7 +22,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'jobertvalentino',
             'email' => 'jobertvalentino@bestlink.edu.ph',
-            'password' => '@Adviser123',
+            'password' => '',
             'full_name' => 'Dr. Jobert Valentino',
             'role_key' => 'panel',
             'student_id' => null,
@@ -31,7 +31,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'jonathanestrada',
             'email' => 'jonathanestrada@bestlink.edu.ph',
-            'password' => '@Adviser123',
+            'password' => '',
             'full_name' => 'Dr. Jonathan Estrada',
             'role_key' => 'panel',
             'student_id' => null,
@@ -40,7 +40,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'michelleguevarra',
             'email' => 'michelleguevarra@bestlink.edu.ph',
-            'password' => '@Adviser123',
+            'password' => '',
             'full_name' => 'Dr. Michelle Guevarra',
             'role_key' => 'panel',
             'student_id' => null,
@@ -49,7 +49,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'rsantos',
             'email' => 'rsantos@bestlink.edu.ph',
-            'password' => '@Adviser123',
+            'password' => '',
             'full_name' => 'Dr. Roberto M. Santos',
             'role_key' => 'adviser',
             'student_id' => null,
@@ -58,7 +58,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'grammarian',
             'email' => 'grammarian@bestlink.edu.ph',
-            'password' => '@Grammarian123',
+            'password' => '',
             'full_name' => 'Grammarian',
             'role_key' => 'grammarian',
             'student_id' => null,
@@ -67,7 +67,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'researchgrant',
             'email' => 'researchgrant@bestlink.edu.ph',
-            'password' => '@Grant123',
+            'password' => '',
             'full_name' => 'Research Grant',
             'role_key' => 'research_grant',
             'student_id' => null,
@@ -76,7 +76,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'cradofficer',
             'email' => 'cradofficer@bestlink.ph',
-            'password' => '@Cradofficer123',
+            'password' => '',
             'full_name' => 'CRAD Officer',
             'role_key' => 'crad_officer',
             'student_id' => null,
@@ -85,7 +85,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'researchcoordinator',
             'email' => 'researchcoordinator@bestlink.edu.ph',
-            'password' => '@Coordinator123',
+            'password' => '',
             'full_name' => 'Mrs. Kris Guevarra',
             'role_key' => 'research_coordinator',
             'student_id' => null,
@@ -94,7 +94,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 's230000001',
             'email' => 's230000001@bestlink.edu.ph',
-            'password' => '@Kenneth8080',
+            'password' => '',
             'full_name' => 'Student User',
             'role_key' => 'student',
             'student_id' => 'S230000001',
@@ -103,7 +103,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'researchdirector',
             'email' => 'researchdirector@bestlink.edu.ph',
-            'password' => '@Director123',
+            'password' => '',
             'full_name' => 'Research Director',
             'role_key' => 'research_director',
             'student_id' => null,
@@ -112,7 +112,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'reviewcommittee',
             'email' => 'reviewcommittee@bestlink.edu.ph',
-            'password' => '@Committee123',
+            'password' => '',
             'full_name' => 'Review Committee Member',
             'role_key' => 'review_committee',
             'student_id' => null,
@@ -121,7 +121,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'deptchair',
             'email' => 'deptchair@bestlink.edu.ph',
-            'password' => '@Department123',
+            'password' => '',
             'full_name' => 'Department Chair',
             'role_key' => 'department_chair',
             'student_id' => null,
@@ -130,7 +130,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'researchoffice',
             'email' => 'researchoffice@bestlink.edu.ph',
-            'password' => '@Research123',
+            'password' => '',
             'full_name' => 'Research Office',
             'role_key' => 'research_office',
             'student_id' => null,
@@ -139,7 +139,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'vpaa',
             'email' => 'vpaa@bestlink.edu.ph',
-            'password' => '@Vpaa123',
+            'password' => '',
             'full_name' => 'VPAA',
             'role_key' => 'vpaa',
             'student_id' => null,
@@ -148,7 +148,7 @@ function smsOfficialAccounts(): array
         [
             'username' => 'dean',
             'email' => 'dean@bestlink.edu.ph',
-            'password' => '@Dean123',
+            'password' => '',
             'full_name' => 'Dean',
             'role_key' => 'hr',
             'student_id' => null,
@@ -157,11 +157,38 @@ function smsOfficialAccounts(): array
         [
             'username' => 'superadmin',
             'email' => 'superadmin@bestlink.edu.ph',
-            'password' => '@Superadmin123',
+            'password' => '',
             'full_name' => 'Super Admin',
             'role_key' => 'superadmin',
             'student_id' => null,
             'lookup' => [],
+        ],
+        [
+            'username' => 'academicofficer',
+            'email' => 'academicofficer@bestlink.edu.ph',
+            'password' => '',
+            'full_name' => 'Academic Officer',
+            'role_key' => 'academic_officer',
+            'student_id' => null,
+            'lookup' => ['academic_officer', 'academicofficer@bestlink.edu.ph'],
+        ],
+        [
+            'username' => 'staff',
+            'email' => 'staff@bestlink.edu.ph',
+            'password' => '',
+            'full_name' => 'Staff',
+            'role_key' => 'staff',
+            'student_id' => null,
+            'lookup' => ['staff', 'staff@bestlink.edu.ph'],
+        ],
+        [
+            'username' => 'smsadmin',
+            'email' => 'smsadmin@bestlink.edu.ph',
+            'password' => '',
+            'full_name' => 'Admin',
+            'role_key' => 'sms_admin',
+            'student_id' => null,
+            'lookup' => ['admin', 'smsadmin@bestlink.edu.ph'],
         ],
     ];
 }

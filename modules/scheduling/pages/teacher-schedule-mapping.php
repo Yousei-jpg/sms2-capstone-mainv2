@@ -6,6 +6,11 @@ $breadcrumbs=[['label'=>'Class Scheduling','url'=>BASE_URL.'/modules/scheduling/
 require_once __DIR__.'/../../../includes/breadcrumbs.php';
 require_once __DIR__.'/../../../includes/layout-start.php';
 renderBreadcrumbs($breadcrumbs);
+if (!isset($_GET['workflow']) && !isset($_GET['section_id']) && !isset($_GET['record_id']) && !isset($_GET['section']) && !isset($_GET['section_code'])) {
+    require __DIR__.'/../includes/teacher-mapping-dashboard.php';
+    require_once __DIR__.'/../../../includes/layout-end.php';
+    return;
+}
 ?>
 <link rel="stylesheet" href="<?= BASE_URL ?>/modules/scheduling/assets/css/teacher-mapping.css">
 <div id="teacherMapping" class="tm" data-base="<?= htmlspecialchars(BASE_URL,ENT_QUOTES) ?>" data-section-id="<?= (int)($_GET['section_id']??0) ?>" data-record-id="<?= (int)($_GET['record_id']??0) ?>" data-section="<?= htmlspecialchars((string)($_GET['section']??$_GET['section_code']??''),ENT_QUOTES) ?>">

@@ -17,17 +17,45 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $sections = scheduling_provider('enrollment')->getSections();
         $assigned = $pdo->query("SELECT ss.section_id, s.code FROM section_subjects ss JOIN subjects s ON s.id=ss.subject_id WHERE ss.status='Assigned'")->fetchAll(PDO::FETCH_ASSOC);
-        $usage = $pdo->query("SELECT section_id, subject_id, teacher_id, room_id, day_of_week, start_time, end_time, status FROM schedule_entries WHERE status<>'Cancelled'")->fetchAll(PDO::FETCH_ASSOC);
+        $usage = $pdo->query(
+            "SELECT se.id, se.section_id, se.subject_id, se.teacher_id, se.room_id, se.time_block_id,
+                    se.day_of_week, se.start_time, se.end_time, se.class_type, se.status,
+                    sub.code AS subject_code, sub.name AS subject_name,
+                    t.full_name AS teacher_name, r.room_code
+             FROM schedule_entries se
+             INNER JOIN subjects sub ON sub.id = se.subject_id
+             LEFT JOIN teachers t ON t.id = se.teacher_id
+             LEFT JOIN rooms r ON r.id = se.room_id
+             WHERE se.status <> 'Cancelled'
+             ORDER BY se.section_id ASC, se.start_time ASC, se.id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
         foreach ($sections as &$section) {
             $section['subjects']=array_values(array_column(array_filter($assigned, fn($a)=>(int)$a['section_id']===(int)$section['id']),'code'));
             $section['requirements']=array_values(array_filter($usage,fn($a)=>(int)$a['section_id']===(int)$section['id']));
-            // Readiness is derived from persisted assignments, separate from the official section status.
-            $section['scheduling_status']=sectionAssignmentStatus($section['subjects'], (bool)$section['requirements']);
+            $subjectCount = count($section['subjects']);
+            $scheduleCount = count($section['requirements']);
+            $statuses = array_unique(array_column($section['requirements'], 'status'));
+            // This is a display state for the Section Assignment list. It does
+            // not change the source section record or individual schedule state.
+            $section['scheduling_status'] = 'Draft';
+            if ($subjectCount > 0 && $scheduleCount >= $subjectCount && $statuses === ['Published']) {
+                $section['scheduling_status'] = 'Published';
+            } elseif ($subjectCount > 0 && $scheduleCount >= $subjectCount
+                && in_array($statuses[0] ?? '', ['Validated', 'Ready to Publish'], true)
+                && count($statuses) === 1) {
+                // A completed validated schedule is ready for the publishing step.
+                // Keep an already-marked "Ready to Publish" entry in that state too.
+                $section['scheduling_status'] = 'Ready to Publish';
+            }
             $section['revision']=sectionAssignmentRevision($section, $section['subjects']);
         }
         unset($section);
         $history=$pdo->query("SELECT created_at, user_name, action, detail FROM activity_logs WHERE module_key='scheduling' AND (action IN ('Save section','Update section','Create section') OR detail LIKE 'Section assignment:%') ORDER BY id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
-        satReply(['ok'=>true,'sections'=>$sections,'subjects'=>scheduling_provider('curriculum')->getSubjects(),'max_units'=>scheduling_provider('curriculum')->getMaxUnitsPerSection(),'history'=>$history]);
+        $teachers=$pdo->query("SELECT id, full_name, status FROM teachers WHERE status='Active' ORDER BY full_name ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $rooms=$pdo->query("SELECT id, room_code, status FROM rooms WHERE status='Available' ORDER BY room_code ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $timeBlocks=$pdo->query("SELECT id, label, start_time, end_time FROM time_blocks WHERE is_active=1 AND block_type='Class' ORDER BY start_time ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $teacherAvailability=$pdo->query("SELECT teacher_id, day_of_week, start_time, end_time, availability, academic_year, semester FROM teacher_availability")->fetchAll(PDO::FETCH_ASSOC);
+        satReply(['ok'=>true,'sections'=>$sections,'subjects'=>scheduling_provider('curriculum')->getSubjects(),'schedule_entries'=>$usage,'teachers'=>$teachers,'rooms'=>$rooms,'time_blocks'=>$timeBlocks,'teacher_availability'=>$teacherAvailability,'max_units'=>scheduling_provider('curriculum')->getMaxUnitsPerSection(),'history'=>$history]);
     }
     if ($_SERVER['REQUEST_METHOD']!=='POST') satReply(['ok'=>false,'error'=>'Method not allowed.'],405);
     $raw=file_get_contents('php://input');

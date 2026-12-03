@@ -179,6 +179,8 @@ function smsDefaultModulesForRole(string $roleKey): array
         'admission'        => ['enrollment'],
         'student'      => ['student_portal'],
         'registrar'    => ['registrar', 'curriculum', 'scheduling'],
+        'academic_officer' => ['enrollment', 'curriculum', 'scheduling'],
+        'staff'        => [],
         'crad_officer' => ['crad'],
         'research_coordinator' => ['crad'],
         'department_chair' => ['crad'],
