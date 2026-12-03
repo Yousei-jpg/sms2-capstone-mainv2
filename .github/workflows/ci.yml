@@ -2,14 +2,18 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev, 'rebuild/**']
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 jobs:
   php-lint:
-    name: PHP syntax check
+    name: PHP syntax check (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 8.2 = XAMPP 8.2.12 on the laptops; 8.5 = the Docker image.
+        php: ['8.2', '8.5']
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -17,7 +21,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
+          php-version: ${{ matrix.php }}
           coverage: none
 
       - name: Lint PHP files
