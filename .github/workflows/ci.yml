@@ -36,3 +36,6 @@ jobs:
             -not -path './storage/uploads/*' \
             -not -path './storage/backups/*' \
             -print0)
+
+      - name: Class Schedule sample data is consistent
+        run: php modules/scheduling/tools/check-sample-data.php

@@ -459,19 +459,36 @@ $MODULES = [
             ['slug' => 'academic-term-setup', 'title' => 'Academic Term Setup'],
             ['slug' => 'time-block-customizer', 'title' => 'Time Block Customizer'],
             ['slug' => 'room-management', 'title' => 'Room Management'],
+            ['slug' => 'section-assignment-tool', 'title' => 'Section Assignment Tool'],
+            ['slug' => 'teacher-schedule-mapping', 'title' => 'Teacher Schedule Mapping'],
+            ['slug' => 'conflict-checker', 'title' => 'Conflict Checker'],
+            ['slug' => 'room-availability-checker', 'title' => 'Room Availability Checker'],
         ],
         // Sidebar menu per role ('*' = every other role). Overview is always shown.
         'role_groups' => [
             'superadmin' => [
                 'Term Setup' => ['academic-term-setup'],
                 'Setup Data' => ['time-block-customizer', 'room-management'],
+                'Class Schedule (monitoring)' => ['section-assignment-tool', 'teacher-schedule-mapping'],
+                'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
             ],
             'sms_admin' => [
                 'Setup Data' => ['time-block-customizer', 'room-management'],
+                'Schedule (view only)' => ['section-assignment-tool', 'teacher-schedule-mapping'],
+                'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
                 'Term Setup (view)' => ['academic-term-setup'],
             ],
+            'staff' => [
+                'Schedule Setup' => ['section-assignment-tool'],
+                'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
+            ],
             'academic_officer' => [
+                'Schedule Setup' => ['section-assignment-tool', 'teacher-schedule-mapping'],
+                'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
                 'Setup Data (view)' => ['time-block-customizer', 'room-management'],
+            ],
+            'faculty' => [
+                'Lookup' => ['room-availability-checker'],
             ],
             '*' => [],
         ],

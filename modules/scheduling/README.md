@@ -4,6 +4,15 @@ Order of work: **front end → back end → API connections**.
 The front end is built in groups of pages. Each page reads its data from
 `includes/page-data.php`, which returns sample values for now.
 
+| Group | Pages | State |
+|---|---|---|
+| 1 | P07 Overview, P03 Academic Term Setup, P08 Time Block Customizer, P09 Room Management | built |
+| 2 | P11 Section Assignment Tool, P12 Teacher Schedule Mapping, P15 Conflict Checker, P16 Room Availability Checker | built |
+| 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | next |
+| 4 | P21–P24 faculty pages | |
+| 5 | P13, P17, P10, P14, P25 | |
+| 6 | dashboards | |
+
 ## Files
 
 | File | What it does |
@@ -12,15 +21,25 @@ The front end is built in groups of pages. Each page reads its data from
 | `pages/academic-term-setup.php` | P03 Academic Term Setup |
 | `pages/time-block-customizer.php` | P08 Time Block Customizer |
 | `pages/room-management.php` | P09 Room Management |
-| `includes/scheduling.php` | Who can open each page (full / view), links, badges, date and time formats |
-| `includes/page-data.php` | **The only place with sample data.** One function per data set |
+| `pages/section-assignment-tool.php` | P11 Section Assignment Tool (Staff view, officer view, edit / submit / return / Auto-Assign proposal modals) |
+| `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping (load bars, weekly grid over availability, unassigned rows) |
+| `pages/conflict-checker.php` | P15 Conflict Checker (counters, filters, Resolve and Accept modals, Export CSV) |
+| `pages/room-availability-checker.php` | P16 Room Availability Checker (search, free rooms, room day view) |
+| `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, date and time formats, live-check data |
+| `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
-| `assets/css/scheduling.css`, `assets/js/scheduling.js` | Styles; filters, search, overlap check, room drawer, "not saved yet" message |
+| `assets/css/scheduling.css` | Styles for every scheduling page |
+| `assets/js/scheduling.js` | Shared: preview forms, filters, search, CSV export, time-block overlap check, room drawer |
+| `assets/js/section-assignment.js` | P11: live conflict check, edit row, subject ticks, submit for review, lock, Auto-Assign selection |
+| `assets/js/conflict-checker.js` | P15: Resolve and Accept modals |
+| `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
 (read by `getVisibleModules()` in `includes/authentication.php`).
 
-## Who can open what (Group 1)
+## Who can open what
+
+`full` = every action · `draft` = Staff: own sections, only while Draft or Returned · `view` = read only · – = no access (HTTP 403 and an "Access denied" card).
 
 | Page | Super Admin | Admin | Staff | Academic Officer | Faculty | Registrar |
 |---|---|---|---|---|---|---|
@@ -28,18 +47,35 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 | P03 Academic Term Setup | full | view | – | – | – | – |
 | P08 Time Block Customizer | full | full | – | view | – | – |
 | P09 Room Management | full | full | – | view | – | – |
-
-A role with no access gets HTTP 403 and an "Access denied" card.
+| P11 Section Assignment Tool | view | view | draft | full | – | – |
+| P12 Teacher Schedule Mapping | view | view | – | full | – | – |
+| P15 Conflict Checker | view | view | view (Open own rows) | full | – | – |
+| P16 Room Availability Checker | full (Edit room) | full (Edit room) | view | full | view | – |
 
 ## Front-end rules
 
-* Forms carry `csrfField()` and `data-sched-preview`. Submitting shows "Preview only: … not saved yet".
-  In the back-end phase, remove `data-sched-preview` and handle the POST.
-* Links to pages that are not built yet are plain grey text (`schedPageLink()`); they turn into
-  links when the slug is added to `SCHED_BUILT_PAGES` in `includes/scheduling.php`.
-* "Today" is `schedToday()` (20 Jul 2026, the mockups' date). The back end returns `date('Y-m-d')`.
+* Forms carry `csrfField()`. Submitting shows "Preview only: … not saved yet". In the back-end phase,
+  remove `data-sched-preview` (or the page script's preventDefault) and handle the POST.
+* Modal forms that never leave the page carry `data-no-loader` so the site loader does not appear.
+* On P11 a saved row changes **on the page only** (table, chips, Submit button) so the whole flow can be
+  tried; nothing is stored.
+* Links to pages that are not built yet are plain grey text (`schedPageLink()`); they become links when
+  the slug is added to `SCHED_BUILT_PAGES` in `includes/scheduling.php`.
+* "Today" is `schedToday()` (20 Jul 2026, the mockups' date); the signed-in Staff member is
+  `schedCurrentStaffName()` (Ana Cruz). The back end returns the real date and user.
 
-## Back-end phase: replace each function in `page-data.php`
+## The sample data
+
+One small, consistent slice of the term: 19 sections, 50 schedule rows, 13 teachers, 11 rooms, 17 time
+blocks. Every row uses a real block, room and qualified teacher. The 6 hard conflicts and 4 soft warnings
+in `schedConflictRows()` are real clashes between those rows, every "suggested fix" and every Auto-Assign
+proposal row passes the same rules, and no clash is missing. `php modules/scheduling/tools/check-sample-data.php`
+checks all of that; CI runs it on every push.
+
+Term-wide totals (140 sections, progress by program, publish readiness) are separate numbers, the way
+the back end will count them with SQL, so they are larger than the 19-section sample.
+
+## Back-end phase: replace each "source" function in `page-data.php`
 
 Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 
@@ -47,12 +83,25 @@ Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 |---|---|
 | `schedCurrentTerm()`, `schedTerms()` | `scheduling_academic_terms` |
 | `schedTermDeadlines()` | `scheduling_term_deadlines` (+ phase label, owner, status worked out from the date) |
-| `schedTimeBlocks()` | `scheduling_time_blocks` + `scheduling_time_block_days`; `in_use` = used by any schedule row |
-| `schedRooms()`, `schedRoomTypes()`, `schedBuildings()` | `scheduling_rooms`, `scheduling_room_types`, `scheduling_buildings`; `draft_rows` = draft sections using the room |
-| `schedSectionCounts()`, `schedProgramProgress()`, `schedMySections()` | sections and their schedule status |
-| `schedReturnedToMe()` | review actions with status "returned" |
-| `schedConflictCounts()`, `schedPublishReadiness()`, `schedSetupFlags()` | conflict and publish checks |
+| `schedTimeBlockRows()` | `scheduling_time_blocks` + `scheduling_time_block_days` |
+| `schedRoomRows()`, `schedRoomTypes()`, `schedBuildings()` | `scheduling_rooms`, `scheduling_room_types`, `scheduling_buildings` |
+| `schedPrograms()`, `schedSubjects()`, `schedCurriculum()` | `scheduling_programs`, `scheduling_subjects`, Curriculum module |
+| `schedSectionRows()` | `scheduling_sections` + `scheduling_section_submissions` (+ assigned Staff) |
+| `schedTeacherRows()` | `scheduling_faculty`, `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
+| `schedScheduleRowsSource()` | `scheduling_schedule_entries` + `scheduling_schedule_entry_meetings` |
+| `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types` |
+| `schedAutoAssignProposal()` | `scheduling_solver_jobs` (+ the job's proposal) |
+| `schedSectionCounts()`, `schedProgramProgress()`, `schedPublishReadiness()` | counts over sections and publish checks |
 | `schedSpecialClassesWaiting()`, `schedOpenAbsenceRequests()` | special class and absence tables |
+| `schedToday()`, `schedCurrentStaffName()` | `date('Y-m-d')`, the signed-in user |
+
+The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedFreeRooms()`,
+`schedUnassignedRows()`, `schedConflictCounts()` …) only work on those arrays and can stay, or be
+replaced by SQL where that is faster.
+
+In the API phase, the P11 live check (`section-assignment.js`, function `check`) becomes a call to the
+server, which runs the same rules inside a transaction (`SELECT … FOR UPDATE`) so two people cannot book
+one slot.
 
 ### Database changes the mockups need (new migration in the back-end phase)
 
@@ -62,3 +111,7 @@ Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied); add 
 2. `scheduling_academic_terms`: add `campus VARCHAR(100)`.
 3. `scheduling_time_blocks.block_type`: add `'pe_nstp'` (PE / NSTP blocks).
 4. `scheduling_rooms`: add `note VARCHAR(255) NULL` (e.g. "Aircon repair").
+5. `scheduling_availability_slots.kind`: add `'prefer_not'`. The "Outside preferred hours" soft warning
+   is raised for meetings in a teacher's *prefer not* hours; times outside every slot count as not available.
+6. `scheduling_conflicts`: add `staff_reason VARCHAR(500) NULL` (the reason Staff give for a soft warning
+   when they submit; `resolution_note` stays the officer's reason when accepting).

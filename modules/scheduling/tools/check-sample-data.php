@@ -1,0 +1,241 @@
+<?php
+/**
+ * Checks that the front-end sample data in includes/page-data.php is consistent:
+ * every conflict it lists is a real clash between its rows, and no clash is
+ * missing from the list. Run from the project folder:
+ *
+ *     php modules/scheduling/tools/check-sample-data.php
+ *
+ * Exit code 0 = consistent. Not used by any page; delete it in the back-end phase.
+ */
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+require __DIR__ . '/../includes/page-data.php';
+
+$errors = [];
+$found = [];   // detected conflicts: "type|key" => description
+$err = static function (string $m) use (&$errors): void { $errors[] = $m; };
+
+$rows = schedScheduleRows();
+$sections = schedSectionRows();
+$subjects = schedSubjects();
+$teachers = schedTeachers();
+$curriculum = schedCurriculum();
+$blocks = schedTimeBlocks();
+
+// 1. Time blocks: no two active blocks overlap on a shared day.
+foreach ($blocks as $i => $x) {
+    foreach (array_slice($blocks, $i + 1) as $y) {
+        if (!$x['is_active'] || !$y['is_active'] || !array_intersect($x['days'], $y['days'])) {
+            continue;
+        }
+        if (schedMinutes($x['start_time']) < schedMinutes($y['end_time']) && schedMinutes($y['start_time']) < schedMinutes($x['end_time'])) {
+            $err("Time blocks {$x['label']} and {$y['label']} overlap");
+        }
+    }
+}
+
+// 2. Each row is well formed.
+foreach ($rows as $id => $r) {
+    $b = schedTimeBlockByLabel($r['block']);
+    $room = schedRoomByCode($r['room']);
+    $s = $sections[$r['section']] ?? null;
+    $t = $teachers[$r['teacher_id']] ?? null;
+    $sub = $subjects[$r['subject']] ?? null;
+    if (!$b || !$b['is_active']) { $err("Row $id: block {$r['block']} missing or inactive"); continue; }
+    if (!$room) { $err("Row $id: room {$r['room']} missing"); continue; }
+    if (!$s) { $err("Row $id: section {$r['section']} missing"); continue; }
+    if (!$t) { $err("Row $id: teacher missing"); continue; }
+    if (!$sub) { $err("Row $id: subject missing"); continue; }
+    if (!in_array($r['subject'], $curriculum[$s['program']][$s['year_level']] ?? [], true)) {
+        $err("Row $id: {$r['subject']} is not in the {$s['program']} year {$s['year_level']} curriculum");
+    }
+    if (!in_array($r['subject'], $t['subjects'], true)) {
+        $err("Row $id: {$t['name']} is not qualified for {$r['subject']}");
+    }
+    if ($room['room_type'] !== $sub['room_type']) {
+        $found["room_type_mismatch|$id"] = "Row $id room type";
+    }
+    if ($room['capacity'] < $s['max_students']) {
+        $found["room_capacity|$id"] = "Row $id over capacity";
+    }
+    if ($room['status'] !== 'available') {
+        $found["room_unavailable|$id"] = "Row $id uses closed room {$room['code']}";
+    }
+    $hours = count($b['days']) * (schedMinutes($b['end_time']) - schedMinutes($b['start_time'])) / 60;
+    if (abs($hours - $sub['hours']) > 0.01) {
+        $err("Row $id: block {$r['block']} gives {$hours} h a week, {$r['subject']} needs {$sub['hours']} h");
+    }
+    $isPe = $sub['kind'] === 'PE';
+    if ($isPe !== ($b['block_type'] === 'pe_nstp')) {
+        $err("Row $id: PE subject / PE block mismatch");
+    }
+    if (in_array($s['status'], ['submitted', 'approved', 'returned'], true)) {
+        // checked per section below
+    }
+}
+
+// 3. Overlaps between rows.
+$ids = array_keys($rows);
+foreach ($ids as $i => $a) {
+    foreach (array_slice($ids, $i + 1) as $bId) {
+        $x = $rows[$a];
+        $y = $rows[$bId];
+        if (!array_intersect($x['days'], $y['days'])) { continue; }
+        if (!(schedMinutes($x['start']) < schedMinutes($y['end']) && schedMinutes($y['start']) < schedMinutes($x['end']))) { continue; }
+        $pair = min($a, $bId) . '-' . max($a, $bId);
+        if ($x['teacher_id'] === $y['teacher_id']) { $found["teacher_overlap|$pair"] = "Teacher overlap rows $pair"; }
+        if ($x['room'] === $y['room']) { $found["room_overlap|$pair"] = "Room overlap rows $pair"; }
+        if ($x['section'] === $y['section']) { $found["section_overlap|$pair"] = "Section overlap rows $pair"; }
+    }
+}
+
+// 4. Availability and load.
+$coverKind = static function (array $teacher, int $day, int $s, int $e): array {
+    // Returns the kinds met by each 15-minute step of the meeting ('none' = outside every slot).
+    $kinds = [];
+    for ($m = $s; $m < $e; $m += 15) {
+        $k = 'none';
+        foreach ($teacher['availability'] as [$days, $from, $to, $kind]) {
+            if (in_array($day, $days, true) && schedMinutes($from) <= $m && $m < schedMinutes($to)) {
+                $k = $kind;
+            }
+        }
+        $kinds[$k] = true;
+    }
+    return array_keys($kinds);
+};
+foreach ($rows as $id => $r) {
+    $t = $teachers[$r['teacher_id']];
+    if (!$t['availability']) { continue; }
+    foreach ($r['days'] as $d) {
+        $kinds = $coverKind($t, $d, schedMinutes($r['start']), schedMinutes($r['end']));
+        if (in_array('none', $kinds, true) || in_array('unavailable', $kinds, true)) {
+            $found["faculty_unavailable|$id"] = "Row $id outside {$t['name']}'s availability";
+        }
+        if (in_array('prefer_not', $kinds, true)) {
+            $found["outside_preferred_hours|$id"] = "Row $id in {$t['name']}'s 'prefer not' hours";
+        }
+    }
+}
+foreach ($teachers as $tid => $t) {
+    $sampleUnits = 0;
+    foreach ($rows as $r) { if ($r['teacher_id'] === $tid) { $sampleUnits += $r['units']; } }
+    if ($sampleUnits > $t['load_units']) {
+        $err("{$t['name']}: sample rows hold $sampleUnits units, more than the load of {$t['load_units']}");
+    }
+    if ($t['load_units'] > $t['max_units']) {
+        $found["load_limit|t$tid"] = "{$t['name']} over the unit limit";
+    }
+}
+
+// 5. Long gaps within a section's day.
+foreach (array_keys($sections) as $code) {
+    for ($d = 1; $d <= 6; $d++) {
+        $day = schedRowsOn($d, null, null, $code);
+        for ($k = 1; $k < count($day); $k++) {
+            $gap = (schedMinutes($day[$k]['start']) - schedMinutes($day[$k - 1]['end'])) / 60;
+            if ($gap >= SCHED_LONG_GAP_HOURS) {
+                $found["long_section_gap|$code"] = "$code waits {$gap} h on day $d";
+            }
+        }
+    }
+}
+
+// 6. Compare with the listed conflicts.
+$listed = [];
+foreach (schedConflicts() as $c) {
+    $key = match ($c['type']) {
+        'teacher_overlap', 'room_overlap', 'section_overlap' => $c['type'] . '|' . min($c['entry_id'], $c['other_entry_id']) . '-' . max($c['entry_id'], $c['other_entry_id']),
+        'load_limit' => 'load_limit|t' . $c['teacher_id'],
+        'long_section_gap' => 'long_section_gap|' . $c['row']['section'],
+        default => $c['type'] . '|' . $c['entry_id'],
+    };
+    $listed[$key] = true;
+    if (!isset($found[$key])) { $err("Listed conflict #{$c['id']} ({$c['type']}) is not a real clash"); }
+    if ($c['type'] === 'load_limit' && $rows[$c['entry_id']]['teacher_id'] !== $c['teacher_id']) {
+        $err("Conflict #{$c['id']}: entry row belongs to another teacher");
+    }
+}
+foreach ($found as $key => $desc) {
+    if (!isset($listed[$key])) { $err("Clash not listed in schedConflictRows(): $desc"); }
+}
+
+// 7. Sections that were submitted, returned or approved have every subject scheduled.
+foreach (schedSections() as $s) {
+    if (in_array($s['status'], ['submitted', 'returned', 'approved'], true) && $s['stats']['filled'] !== $s['stats']['total']) {
+        $err("{$s['code']} is {$s['status']} but has {$s['stats']['filled']} of {$s['stats']['total']} subjects scheduled");
+    }
+    if ($s['status'] === 'approved' && $s['stats']['hard'] > 0) { $err("{$s['code']} is approved with hard conflicts"); }
+    if ($s['status'] === 'not_started' && $s['stats']['filled'] > 0) { $err("{$s['code']} is not started but has rows"); }
+}
+
+// 8. Suggested fixes and the Auto-Assign proposal do not clash with other rows.
+$clashes = static function (array $cand, array $skipIds) use ($rows, $teachers, $coverKind): array {
+    $out = [];
+    foreach ($rows as $id => $r) {
+        if (in_array($id, $skipIds, true) || !array_intersect($r['days'], $cand['days'])) { continue; }
+        if (!(schedMinutes($r['start']) < schedMinutes($cand['end']) && schedMinutes($cand['start']) < schedMinutes($r['end']))) { continue; }
+        if ($r['teacher_id'] === $cand['teacher_id']) { $out[] = "teacher with row $id"; }
+        if ($r['room'] === $cand['room']) { $out[] = "room with row $id"; }
+        if ($r['section'] === $cand['section']) { $out[] = "section with row $id"; }
+    }
+    $t = $teachers[$cand['teacher_id']];
+    if ($t['availability']) {
+        foreach ($cand['days'] as $d) {
+            $k = $coverKind($t, $d, schedMinutes($cand['start']), schedMinutes($cand['end']));
+            if (in_array('none', $k, true) || in_array('unavailable', $k, true)) { $out[] = 'teacher not available'; }
+            if (in_array('prefer_not', $k, true)) { $out[] = 'soft:prefer not'; }
+        }
+    }
+    if (schedRoomByCode($cand['room'])['status'] !== 'available') { $out[] = 'room closed'; }
+    return $out;
+};
+foreach (schedConflicts() as $c) {
+    foreach ($c['fixes'] as $f) {
+        $cand = $rows[$f['entry_id']];
+        if ($f['change'] === 'teacher') { $cand['teacher_id'] = $f['to']; }
+        if ($f['change'] === 'room') { $cand['room'] = $f['to']; }
+        if ($f['change'] === 'block') { $b = schedTimeBlockByLabel($f['to']); $cand['days'] = $b['days']; $cand['start'] = $b['start_time']; $cand['end'] = $b['end_time']; }
+        $problems = $clashes($cand, [$f['entry_id']]);
+        $over = $f['change'] === 'teacher' && $teachers[$cand['teacher_id']]['load_units'] + $cand['units'] > $teachers[$cand['teacher_id']]['max_units'];
+        if ($f['result'] === 'ok' && ($problems || $over)) { $err("Fix for conflict #{$c['id']} ({$f['label']}) is not clean: " . implode(', ', $problems) . ($over ? ' over limit' : '')); }
+        if ($f['result'] === 'warn' && !$over) { $err("Fix for conflict #{$c['id']} is marked over limit but is not"); }
+    }
+}
+$proposal = schedAutoAssignProposal();
+$extra = [];
+foreach ($proposal['rows'] as [$sec, $sub, $tid, $room, $block, $result]) {
+    $b = schedTimeBlockByLabel($block);
+    $cand = ['section' => $sec, 'teacher_id' => $tid, 'room' => $room, 'days' => $b['days'], 'start' => $b['start_time'], 'end' => $b['end_time']];
+    if ($result === 'locked') {
+        $match = array_filter($rows, static fn(array $r): bool => $r['section'] === $sec && $r['subject'] === $sub && $r['is_locked']);
+        if (!$match) { $err("Proposal: $sec $sub is shown as locked but no locked row exists"); }
+        continue;
+    }
+    $problems = $clashes($cand, []);
+    foreach ($extra as $e) {
+        if (array_intersect($e['days'], $cand['days']) && schedMinutes($e['start']) < schedMinutes($cand['end']) && schedMinutes($cand['start']) < schedMinutes($e['end'])
+            && ($e['teacher_id'] === $tid || $e['room'] === $room || $e['section'] === $sec)) {
+            $problems[] = 'clash inside the proposal';
+        }
+    }
+    $hard = array_filter($problems, static fn(string $p): bool => !str_starts_with($p, 'soft:'));
+    $soft = count($problems) - count($hard);
+    if ($hard) { $err("Proposal $sec $sub: " . implode(', ', $hard)); }
+    if (($result === 'soft') !== ($soft > 0)) { $err("Proposal $sec $sub: marked '$result' but soft check says " . ($soft ? 'soft' : 'clean')); }
+    $extra[] = $cand;
+}
+
+if ($errors) {
+    echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
+    exit(1);
+}
+$n = schedConflictCounts();
+printf("Sample data is consistent: %d rows, %d sections, %d hard / %d soft open conflicts, %d accepted.\n",
+    count($rows), count($sections), $n['hard'], $n['soft'], $n['accepted']);

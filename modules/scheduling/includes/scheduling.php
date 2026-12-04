@@ -13,7 +13,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/authentication.php';
 require_once __DIR__ . '/page-data.php';
 
-/** Page slug => role => access ('full' or 'view'). A role not listed has no access. */
+/**
+ * Page slug => role => access. A role not listed has no access.
+ *   full  = every action on the page
+ *   draft = Staff: own sections only, and only while Draft or Returned
+ *   view  = read only
+ */
 const SCHED_PAGE_ACCESS = [
     'overview' => [
         'superadmin' => 'view', 'sms_admin' => 'full', 'staff' => 'full',
@@ -22,10 +27,20 @@ const SCHED_PAGE_ACCESS = [
     'academic-term-setup' => ['superadmin' => 'full', 'sms_admin' => 'view'],
     'time-block-customizer' => ['superadmin' => 'full', 'sms_admin' => 'full', 'academic_officer' => 'view'],
     'room-management' => ['superadmin' => 'full', 'sms_admin' => 'full', 'academic_officer' => 'view'],
+    'section-assignment-tool' => ['superadmin' => 'view', 'sms_admin' => 'view', 'staff' => 'draft', 'academic_officer' => 'full'],
+    'teacher-schedule-mapping' => ['superadmin' => 'view', 'sms_admin' => 'view', 'academic_officer' => 'full'],
+    'conflict-checker' => ['superadmin' => 'view', 'sms_admin' => 'view', 'staff' => 'view', 'academic_officer' => 'full'],
+    'room-availability-checker' => [
+        'superadmin' => 'full', 'sms_admin' => 'full', 'staff' => 'view',
+        'academic_officer' => 'full', 'faculty' => 'view',
+    ],
 ];
 
 /** Pages that exist so far; links to any other page are shown as plain text. */
-const SCHED_BUILT_PAGES = ['academic-term-setup', 'time-block-customizer', 'room-management'];
+const SCHED_BUILT_PAGES = [
+    'academic-term-setup', 'time-block-customizer', 'room-management',
+    'section-assignment-tool', 'teacher-schedule-mapping', 'conflict-checker', 'room-availability-checker',
+];
 
 function schedRole(): string
 {
@@ -92,19 +107,20 @@ function schedRequirePage(string $slug): void
     exit;
 }
 
-/** URL of a scheduling page, or null when the page is not built yet. */
-function schedPageUrl(string $slug): ?string
+/** URL of a scheduling page (with optional query values), or null when the page is not built or not allowed. */
+function schedPageUrl(string $slug, array $query = []): ?string
 {
     if (!in_array($slug, SCHED_BUILT_PAGES, true) || schedAccess($slug) === null) {
         return null;
     }
-    return BASE_URL . '/modules/scheduling/pages/' . $slug . '.php';
+    $query = array_filter($query, static fn($v): bool => $v !== null && $v !== '');
+    return BASE_URL . '/modules/scheduling/pages/' . $slug . '.php' . ($query ? '?' . http_build_query($query) : '');
 }
 
 /** A link to a scheduling page, or its name as plain text while the page is not built. */
-function schedPageLink(string $slug, string $label, string $class = 'sched-link'): string
+function schedPageLink(string $slug, string $label, string $class = 'sched-link', array $query = []): string
 {
-    $url = schedPageUrl($slug);
+    $url = schedPageUrl($slug, $query);
     if ($url === null) {
         return '<span class="sched-link sched-link--soon" title="This page is not built yet">' . e($label) . '</span>';
     }
@@ -174,8 +190,87 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=1" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=1" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=4" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=3" defer></script>' . "\n";
+}
+
+/** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
+function schedPageScript(string $name): void
+{
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=3" defer></script>' . "\n";
+}
+
+/** Data for a page script, printed as a JSON script tag the page script reads by id. */
+function schedJsonData(string $id, array $data): void
+{
+    echo '<script type="application/json" id="' . e($id) . '">'
+        . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE)
+        . '</script>' . "\n";
+}
+
+/** Data for the live conflict check: every booked row plus teachers, blocks and rooms. */
+function schedLiveCheckData(): array
+{
+    $bookings = [];
+    foreach (schedScheduleRows() as $r) {
+        $bookings[] = ['id' => $r['id'], 'section' => $r['section'], 'subject' => $r['subject'], 'teacher_id' => $r['teacher_id'],
+                       'room' => $r['room'], 'block' => $r['block'], 'days' => $r['days'], 'start' => $r['start'], 'end' => $r['end']];
+    }
+    $teachers = [];
+    foreach (schedTeachers() as $t) {
+        $teachers[] = ['id' => $t['id'], 'name' => $t['name'], 'load' => $t['load_units'], 'max' => $t['max_units'],
+                       'subjects' => $t['subjects'], 'availability' => $t['availability'], 'note' => $t['availability_note']];
+    }
+    $blocks = [];
+    foreach (schedTimeBlocks() as $b) {
+        $blocks[] = ['label' => $b['label'], 'days' => $b['days'], 'start' => $b['start_time'], 'end' => $b['end_time'],
+                     'type' => $b['block_type'], 'active' => (int) $b['is_active'] === 1];
+    }
+    $rooms = [];
+    foreach (schedRooms() as $r) {
+        $rooms[] = ['code' => $r['code'], 'type' => $r['room_type'], 'capacity' => $r['capacity'], 'status' => $r['status'],
+                    'where' => $r['building'] . ' ' . schedFloor((int) $r['floor'])];
+    }
+    return ['bookings' => $bookings, 'teachers' => $teachers, 'blocks' => $blocks, 'rooms' => $rooms,
+            'freeRoomUrl' => schedPageUrl('room-availability-checker')];
+}
+
+/** Badge for a live-check result: ok, soft, hard or empty (not scheduled). */
+function schedCheckBadge(?array $check, bool $short = false): string
+{
+    if ($check === null) {
+        return '<span class="badge-sms badge-sms--muted">Not scheduled</span>';
+    }
+    return match ($check['status']) {
+        'hard' => '<span class="sched-check-badge is-hard">' . smsIcon('ti-circle-x', ['aria-hidden' => 'true']) . ($short ? 'Hard' : 'Hard conflict') . '</span>',
+        'soft' => '<span class="sched-check-badge is-soft">' . smsIcon('ti-alert-triangle', ['aria-hidden' => 'true'])
+            . ($check['reason'] !== null ? ($short ? 'Soft · reason' : 'Soft · reason given') : ($short ? 'Soft' : 'Soft warning')) . '</span>',
+        default => '<span class="sched-check-badge is-ok">' . smsIcon('ti-circle-check', ['aria-hidden' => 'true']) . ($short ? 'OK' : 'No conflict') . '</span>',
+    };
+}
+
+/** 'MWF', 'TTh', 'Sat' … short day pattern of a row or block. */
+function schedDaysShort(array $days): string
+{
+    sort($days);
+    return match ($days) {
+        [1, 3, 5] => 'MWF',
+        [2, 4] => 'TTh',
+        default => implode('/', array_map(static fn(int $d): string => SCHED_DAY_SHORT[$d] ?? '?', $days)),
+    };
+}
+
+/** 'Today 8:24 AM', or 'Sat, 18 Jul 4:10 PM'. */
+function schedWhen(?string $datetime): string
+{
+    if ($datetime === null || $datetime === '') {
+        return '';
+    }
+    $ts = strtotime($datetime);
+    if ($ts === false) {
+        return $datetime;
+    }
+    return (date('Y-m-d', $ts) === schedToday() ? 'today ' : date('D, j M ', $ts)) . date('g:i A', $ts);
 }
 
 /** Read-only notice for 'view' access. */

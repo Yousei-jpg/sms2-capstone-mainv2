@@ -183,7 +183,7 @@ $statusLabel = static fn(string $s): string => SCHED_ROOM_STATUSES[$s] ?? ucfirs
                 <?= smsIcon('ti-alert-triangle', ['aria-hidden' => 'true']) ?>
                 <div>
                     <span data-room-warning-text></span>
-                    <div class="mt-1"><?= schedPageLink('conflict-checker', 'View affected drafts') ?></div>
+                    <div class="mt-1" data-room-affected-link><?= schedPageLink('conflict-checker', 'View affected drafts') ?></div>
                 </div>
             </div>
         </div>

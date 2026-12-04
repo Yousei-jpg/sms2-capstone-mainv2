@@ -84,10 +84,86 @@
         });
     });
 
+    // Select filters: <div data-sched-list-filters="#table"> with <select data-filter-key="program">
+    // and chip buttons <button data-filter-chip="severity" data-value="hard">; rows carry
+    // data-row-filter and data-<key>="value". A row shows when every filter matches.
+    document.querySelectorAll('[data-sched-list-filters]').forEach(function (bar) {
+        var table = document.querySelector(bar.getAttribute('data-sched-list-filters'));
+        if (!table) { return; }
+        var apply = function () {
+            var want = {};
+            bar.querySelectorAll('select[data-filter-key]').forEach(function (sel) {
+                if (sel.value !== '') { want[sel.getAttribute('data-filter-key')] = sel.value; }
+            });
+            bar.querySelectorAll('[data-filter-chip][aria-pressed="true"]').forEach(function (chip) {
+                var v = chip.getAttribute('data-value');
+                if (v !== '') { want[chip.getAttribute('data-filter-chip')] = v; }
+            });
+            document.querySelectorAll('[data-filter-fixed]').forEach(function (fixed) {
+                if (fixed.getAttribute('data-for') === '#' + table.id) {
+                    want[fixed.getAttribute('data-filter-fixed')] = fixed.getAttribute('data-value');
+                }
+            });
+            table.querySelectorAll('tbody tr[data-row-filter]').forEach(function (row) {
+                var ok = Object.keys(want).every(function (k) {
+                    var have = (row.getAttribute('data-' + k) || '').split(' ');
+                    return have.indexOf(want[k]) !== -1;
+                });
+                row.hidden = !ok;
+            });
+            updateCount(table);
+        };
+        bar.querySelectorAll('select[data-filter-key]').forEach(function (sel) { sel.addEventListener('change', apply); });
+        var chips = bar.querySelectorAll('[data-filter-chip]');
+        chips.forEach(function (chip) {
+            chip.addEventListener('click', function () {
+                var key = chip.getAttribute('data-filter-chip');
+                chips.forEach(function (c) {
+                    if (c.getAttribute('data-filter-chip') === key) { c.setAttribute('aria-pressed', c === chip ? 'true' : 'false'); }
+                });
+                apply();
+            });
+        });
+        table.schedApplyFilters = apply;
+        apply();
+    });
+
+    // Export the visible rows of a table: rows carry data-csv='["a","b",…]'.
+    document.querySelectorAll('[data-export-csv]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var table = document.querySelector(btn.getAttribute('data-export-csv'));
+            if (!table) { return; }
+            var head = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return th.textContent.trim(); });
+            var lines = [];
+            table.querySelectorAll('tbody tr[data-csv]').forEach(function (row) {
+                if (row.hidden) { return; }
+                try { lines.push(JSON.parse(row.getAttribute('data-csv'))); } catch (e) { /* skip */ }
+            });
+            var cols = (btn.getAttribute('data-columns') || '').split('|').filter(Boolean);
+            var out = [cols.length ? cols : head].concat(lines).map(function (cells) {
+                return cells.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+            }).join('\r\n');
+            var blob = new Blob(['\ufeff' + out], { type: 'text/csv;charset=utf-8' });
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = btn.getAttribute('data-filename') || 'export.csv';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+        });
+    });
+
+    // A select that opens another page: <select data-sched-nav="url?section=">.
+    document.querySelectorAll('select[data-sched-nav]').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            window.location.href = sel.getAttribute('data-sched-nav') + encodeURIComponent(sel.value);
+        });
+    });
+
     function updateCount(table) {
         var out = document.querySelector('[data-sched-count="#' + table.id + '"]');
         if (!out) { return; }
-        var rows = table.querySelectorAll('tbody tr[data-group], tbody tr[data-search]');
+        var rows = table.querySelectorAll('tbody tr[data-group], tbody tr[data-search], tbody tr[data-row-filter]');
         var shown = 0;
         rows.forEach(function (r) { if (!r.hidden) { shown++; } });
         out.textContent = 'Showing ' + shown + ' of ' + out.getAttribute('data-total');
@@ -147,8 +223,9 @@
                 if (s < be && bs < e) { clash.push(text); } else { same.push(text); }
             });
             var editing = (blockForm.dataset.editing || '').toUpperCase();
-            if (label !== editing && blocks.some(function (b) { return b.label.toUpperCase() === label && label !== ''; })) {
-                set('danger', 'alert-triangle', 'Block code <strong>' + escapeHtml(label) + '</strong> is already used this term.');
+            var dup = label === editing ? null : blocks.filter(function (b) { return b.label.toUpperCase() === label && label !== ''; })[0];
+            if (dup) {
+                set('danger', 'alert-triangle', 'Block code <strong>' + escapeHtml(dup.label) + '</strong> is already used this term.');
                 return;
             }
             var dayText = days.length === 1 ? dayNames[days[0]] : 'the chosen days';
@@ -233,6 +310,12 @@
             form.querySelector('[data-room-submit]').textContent = isNew ? 'Add room' : 'Save room';
             form.setAttribute('data-sched-preview', isNew ? 'Preview only: the room is not added yet.' : 'Preview only: room changes are not saved yet.');
             form.dataset.draftRows = JSON.stringify(data.draft_rows || []);
+            var affected = roomDrawer.querySelector('[data-room-affected-link] a');
+            if (affected) {
+                var base = affected.getAttribute('data-base') || affected.getAttribute('href');
+                affected.setAttribute('data-base', base);
+                affected.setAttribute('href', base + (base.indexOf('?') === -1 ? '?' : '&') + 'room=' + encodeURIComponent(data.code || ''));
+            }
             roomStatusChanged(form);
         });
         roomDrawer.querySelector('[name="status"]').addEventListener('change', function () {
@@ -250,7 +333,7 @@
         if (status !== 'available' && rows.length) {
             warn.hidden = false;
             warn.querySelector('[data-room-warning-text]').textContent =
-                rows.length + ' draft row' + (rows.length === 1 ? '' : 's') + ' use this room (' + rows.join(', ') + '). ' +
+                rows.length + ' section' + (rows.length === 1 ? '' : 's') + ' with draft rows use this room (' + rows.join(', ') + '). ' +
                 'Saving flags ' + (rows.length === 1 ? 'it' : 'them') + ' as "Unavailable room" for the Academic Officer.';
         } else {
             warn.hidden = true;

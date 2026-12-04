@@ -51,7 +51,8 @@ if ($view === 'faculty') {
     <div class="sched-page">
         <div class="alert alert-info sched-alert d-flex gap-2" role="status">
             <?= smsIcon('ti-info-circle', ['aria-hidden' => 'true']) ?>
-            <span>Your teaching schedule, availability and absence pages are being built. They will appear in this menu when ready.</span>
+            <span>Your teaching schedule, availability and absence pages are being built. They will appear in this menu when ready.
+                Meanwhile you can look up free rooms in <?= schedPageLink('room-availability-checker', 'Room Availability Checker') ?>.</span>
         </div>
     </div>
     <?php
@@ -224,7 +225,7 @@ $daysLeft = static fn(string $ymd): int => (int) floor((strtotime($ymd) - strtot
                                         <td><?= e($s['year_level']) ?></td>
                                         <td><?= (int) $s['rows_done'] ?> / <?= (int) $s['rows_total'] ?></td>
                                         <td><?= schedStatusBadge($s['status']) ?></td>
-                                        <td class="text-end"><?= schedPageLink('section-assignment-tool', 'Open') ?></td>
+                                        <td class="text-end"><?= schedPageLink('section-assignment-tool', 'Open', 'sched-link', ['section' => $s['code']]) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                                 <tr class="sched-empty" hidden><td colspan="5" class="text-center text-muted py-3">No sections with this status.</td></tr>
