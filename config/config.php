@@ -451,10 +451,30 @@ $MODULES = [
         'label' => 'Class Schedule',
         'icon'  => 'fa-calendar-alt',
         // Being rebuilt (December 2026). Add each page here when it is built:
-        // its slug in a group below and its slug + title in 'pages'.
-        // The v1 pages are on the archive/scheduling-v1 branch.
+        // its slug + title in 'pages' and its slug in 'role_groups' for every
+        // role that may open it (modules/scheduling/includes/scheduling.php has
+        // the full/view access per page). The v1 pages are on archive/scheduling-v1.
         'groups' => [],
-        'pages' => [],
+        'pages' => [
+            ['slug' => 'academic-term-setup', 'title' => 'Academic Term Setup'],
+            ['slug' => 'time-block-customizer', 'title' => 'Time Block Customizer'],
+            ['slug' => 'room-management', 'title' => 'Room Management'],
+        ],
+        // Sidebar menu per role ('*' = every other role). Overview is always shown.
+        'role_groups' => [
+            'superadmin' => [
+                'Term Setup' => ['academic-term-setup'],
+                'Setup Data' => ['time-block-customizer', 'room-management'],
+            ],
+            'sms_admin' => [
+                'Setup Data' => ['time-block-customizer', 'room-management'],
+                'Term Setup (view)' => ['academic-term-setup'],
+            ],
+            'academic_officer' => [
+                'Setup Data (view)' => ['time-block-customizer', 'room-management'],
+            ],
+            '*' => [],
+        ],
     ],
     'cocurricular' => [
         'label' => 'Co-Curricular',

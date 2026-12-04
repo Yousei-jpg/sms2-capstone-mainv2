@@ -6,6 +6,9 @@ if (!function_exists('smsNavPageIcon')) {
     function smsNavPageIcon(string $slug): string
     {
         static $map = [
+            'academic-term-setup' => 'ti-calendar-cog',
+            'time-block-customizer' => 'ti-clock',
+            'room-management' => 'ti-door',
             'user-accounts' => 'fa-user-cog',
             'role-permissions' => 'fa-shield-alt',
             'module-security' => 'fa-lock',

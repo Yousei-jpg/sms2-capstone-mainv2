@@ -1,0 +1,265 @@
+/* SMS 2 - Class Schedule pages (front-end phase).
+ * Forms are previews: submitting shows a "not saved yet" message.
+ * In the back-end phase, remove data-sched-preview from a form to let it post. */
+(function () {
+    'use strict';
+
+    function toast(message) {
+        var wrap = document.querySelector('.sched-toast-wrap');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.className = 'sched-toast-wrap';
+            wrap.setAttribute('aria-live', 'polite');
+            document.body.appendChild(wrap);
+        }
+        var el = document.createElement('div');
+        el.className = 'sched-toast';
+        el.setAttribute('role', 'status');
+        var icon = document.createElement('i');
+        icon.className = 'ti ti-info-circle';
+        icon.setAttribute('aria-hidden', 'true');
+        var text = document.createElement('span');
+        text.textContent = message;
+        el.appendChild(icon);
+        el.appendChild(text);
+        wrap.appendChild(el);
+        setTimeout(function () { el.remove(); }, 4500);
+    }
+    window.schedToast = toast;
+
+    // Preview forms: nothing is saved yet.
+    document.querySelectorAll('form[data-sched-preview]').forEach(function (form) {
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+            var ask = form.getAttribute('data-sched-confirm');
+            if (ask && !window.confirm(ask)) {
+                return;
+            }
+            toast(form.getAttribute('data-sched-preview') || 'Preview only: nothing is saved yet.');
+            var off = form.closest('.offcanvas');
+            if (off && window.bootstrap) {
+                window.bootstrap.Offcanvas.getOrCreateInstance(off).hide();
+            }
+        });
+    });
+
+    // Buttons that would change data.
+    document.querySelectorAll('[data-sched-action]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            toast(btn.getAttribute('data-sched-action'));
+        });
+    });
+
+    // Filter chips: <div data-sched-filter="#table"> <button data-filter="tth"> ... rows have data-group.
+    document.querySelectorAll('[data-sched-filter]').forEach(function (bar) {
+        var table = document.querySelector(bar.getAttribute('data-sched-filter'));
+        if (!table) { return; }
+        var chips = bar.querySelectorAll('[data-filter]');
+        chips.forEach(function (chip) {
+            chip.addEventListener('click', function () {
+                var want = chip.getAttribute('data-filter');
+                chips.forEach(function (c) { c.setAttribute('aria-pressed', c === chip ? 'true' : 'false'); });
+                table.querySelectorAll('tbody tr[data-group]').forEach(function (row) {
+                    row.hidden = want !== 'all' && row.getAttribute('data-group') !== want;
+                });
+                updateCount(table);
+            });
+        });
+    });
+
+    // Search box: <input data-sched-search="#table">; rows have data-search text.
+    document.querySelectorAll('[data-sched-search]').forEach(function (input) {
+        var table = document.querySelector(input.getAttribute('data-sched-search'));
+        if (!table) { return; }
+        input.addEventListener('input', function () {
+            var q = input.value.trim().toLowerCase();
+            table.querySelectorAll('tbody tr[data-search]').forEach(function (row) {
+                row.hidden = q !== '' && row.getAttribute('data-search').indexOf(q) === -1;
+            });
+            updateCount(table);
+        });
+    });
+
+    function updateCount(table) {
+        var out = document.querySelector('[data-sched-count="#' + table.id + '"]');
+        if (!out) { return; }
+        var rows = table.querySelectorAll('tbody tr[data-group], tbody tr[data-search]');
+        var shown = 0;
+        rows.forEach(function (r) { if (!r.hidden) { shown++; } });
+        out.textContent = 'Showing ' + shown + ' of ' + out.getAttribute('data-total');
+        var empty = table.querySelector('tbody tr.sched-empty');
+        if (empty) { empty.hidden = shown !== 0; }
+    }
+
+    // Time block form: live overlap check against the blocks in data-blocks.
+    var blockForm = document.querySelector('[data-sched-block-form]');
+    if (blockForm) {
+        var blocks = [];
+        try { blocks = JSON.parse(blockForm.getAttribute('data-blocks') || '[]'); } catch (e) { blocks = []; }
+        var dayNames = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' };
+        var out = blockForm.querySelector('[data-sched-overlap]');
+        var submit = blockForm.querySelector('[type="submit"]');
+
+        var toMin = function (hm) { var p = hm.split(':'); return parseInt(p[0], 10) * 60 + parseInt(p[1], 10); };
+        var fmt = function (m) {
+            var h = Math.floor(m / 60), mm = m % 60, ap = h >= 12 ? 'PM' : 'AM';
+            var h12 = h % 12 === 0 ? 12 : h % 12;
+            return h12 + ':' + (mm < 10 ? '0' : '') + mm + ' ' + ap;
+        };
+        var range = function (a, b) {
+            var x = fmt(a), y = fmt(b);
+            if (x.slice(-2) === y.slice(-2)) { x = x.slice(0, -3); }
+            return x + ' – ' + y;
+        };
+
+        var check = function () {
+            var start = blockForm.querySelector('[name="start_time"]').value;
+            var end = blockForm.querySelector('[name="end_time"]').value;
+            var days = Array.prototype.map.call(blockForm.querySelectorAll('[name="days[]"]:checked'), function (c) { return parseInt(c.value, 10); });
+            var label = (blockForm.querySelector('[name="label"]').value || '').trim().toUpperCase();
+            var use = blockForm.querySelector('[name="block_type"]');
+            var useText = use.options[use.selectedIndex].text.toLowerCase();
+            out.className = 'alert sched-alert sched-overlap d-flex gap-2';
+            var set = function (tone, icon, html) {
+                out.classList.add('alert-' + tone);
+                out.innerHTML = '<i class="ti ti-' + icon + '" aria-hidden="true"></i><span>' + html + '</span>';
+                submit.disabled = tone === 'danger';
+            };
+            if (!start || !end || days.length === 0) {
+                set('secondary', 'info-circle', 'Pick the days, a start time and an end time to check for overlaps.');
+                submit.disabled = true;
+                return;
+            }
+            var s = toMin(start), e = toMin(end);
+            if (e <= s) { set('danger', 'alert-triangle', 'The end time must be later than the start time.'); return; }
+            var clash = [], same = [];
+            blocks.forEach(function (b) {
+                var self = b.label.toUpperCase();
+                if (!b.active || self === label || self === (blockForm.dataset.editing || '').toUpperCase()) { return; }
+                var shared = b.days.filter(function (d) { return days.indexOf(d) !== -1; });
+                if (shared.length === 0) { return; }
+                var bs = toMin(b.start), be = toMin(b.end);
+                var text = b.label + ' ' + range(bs, be);
+                if (s < be && bs < e) { clash.push(text); } else { same.push(text); }
+            });
+            var editing = (blockForm.dataset.editing || '').toUpperCase();
+            if (label !== editing && blocks.some(function (b) { return b.label.toUpperCase() === label && label !== ''; })) {
+                set('danger', 'alert-triangle', 'Block code <strong>' + escapeHtml(label) + '</strong> is already used this term.');
+                return;
+            }
+            var dayText = days.length === 1 ? dayNames[days[0]] : 'the chosen days';
+            var hours = (e - s) / 60;
+            var hoursText = (Math.round(hours * 100) / 100) + ' h';
+            if (clash.length) {
+                set('danger', 'alert-triangle', 'Overlaps ' + escapeHtml(clash.join(', ')) + ' on ' + dayText + '. Change the time or the days.');
+                return;
+            }
+            var fit = '';
+            if (useText.indexOf('laboratory') !== -1) {
+                fit = hours === 3 ? ' Length 3 h fits a 3-unit laboratory class (1 meeting).' : ' Laboratory classes usually need a 3 h block.';
+            } else if (useText.indexOf('lecture') !== -1) {
+                fit = ' Length ' + hoursText + (days.length >= 2 ? ' × ' + days.length + ' meetings = ' + (Math.round(hours * days.length * 100) / 100) + ' h a week.' : ' a week.');
+            } else {
+                fit = ' Length ' + hoursText + '.';
+            }
+            var others = same.length ? ' (' + escapeHtml(same.join(', ')) + ')' : '';
+            set('success', 'circle-check', 'No overlap with other ' + dayText + ' blocks' + others + '.' + fit);
+        };
+
+        blockForm.addEventListener('input', check);
+        blockForm.addEventListener('change', check);
+        var setMode = function (data) {
+            var editing = !!data;
+            blockForm.dataset.editing = editing ? data.label : '';
+            blockForm.querySelector('[name="block_id"]').value = editing ? data.id : '';
+            var code = blockForm.querySelector('[name="label"]');
+            code.readOnly = editing;
+            code.classList.toggle('sched-readonly', editing);
+            var title = document.querySelector('[data-block-title]');
+            if (title) { title.textContent = editing ? 'Edit Time Block · ' + data.label : 'Add Time Block'; }
+            blockForm.querySelector('[data-block-submit]').textContent = editing ? 'Save Time Block' : 'Add Time Block';
+            blockForm.querySelector('[data-block-clear]').textContent = editing ? 'Cancel edit' : 'Clear';
+            blockForm.setAttribute('data-sched-preview', editing
+                ? 'Preview only: changes to ' + data.label + ' are not saved yet.'
+                : 'Preview only: the time block is not saved yet.');
+        };
+        blockForm.addEventListener('reset', function () { setMode(null); setTimeout(check, 0); });
+        document.querySelectorAll('[data-block-edit]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var data;
+                try { data = JSON.parse(btn.getAttribute('data-block-edit')); } catch (e) { return; }
+                blockForm.reset();
+                setMode(data);
+                blockForm.querySelector('[name="label"]').value = data.label;
+                blockForm.querySelectorAll('[name="days[]"]').forEach(function (c) { c.checked = data.days.indexOf(parseInt(c.value, 10)) !== -1; });
+                blockForm.querySelector('[name="start_time"]').value = data.start;
+                blockForm.querySelector('[name="end_time"]').value = data.end;
+                blockForm.querySelector('[name="block_type"]').value = data.type;
+                setTimeout(check, 0);
+                blockForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                blockForm.querySelector('[name="start_time"]').focus({ preventScroll: true });
+            });
+        });
+        check();
+    }
+
+    // Room drawer: fill the form from the clicked row.
+    var roomDrawer = document.getElementById('schedRoomDrawer');
+    if (roomDrawer) {
+        roomDrawer.addEventListener('show.bs.offcanvas', function (ev) {
+            var btn = ev.relatedTarget;
+            var form = roomDrawer.querySelector('form');
+            var data = {};
+            if (btn && btn.getAttribute('data-room')) {
+                try { data = JSON.parse(btn.getAttribute('data-room')); } catch (e) { data = {}; }
+            }
+            var isNew = !data.code;
+            roomDrawer.querySelector('[data-room-title]').textContent = isNew ? 'Add Room' : 'Edit Room · ' + data.code;
+            var code = form.querySelector('[name="code"]');
+            code.value = data.code || '';
+            code.readOnly = !isNew;
+            code.classList.toggle('sched-readonly', !isNew);
+            form.querySelector('[name="building_id"]').value = data.building_id || '';
+            form.querySelector('[name="floor"]').value = data.floor || '';
+            form.querySelector('[name="capacity"]').value = data.capacity || '';
+            form.querySelector('[name="room_type_id"]').value = data.room_type_id || '';
+            form.querySelector('[name="status"]').value = data.status || 'available';
+            form.querySelector('[name="unavailable_until"]').value = data.unavailable_until || '';
+            form.querySelector('[name="note"]').value = data.note || '';
+            form.querySelector('[data-room-submit]').textContent = isNew ? 'Add room' : 'Save room';
+            form.setAttribute('data-sched-preview', isNew ? 'Preview only: the room is not added yet.' : 'Preview only: room changes are not saved yet.');
+            form.dataset.draftRows = JSON.stringify(data.draft_rows || []);
+            roomStatusChanged(form);
+        });
+        roomDrawer.querySelector('[name="status"]').addEventListener('change', function () {
+            roomStatusChanged(roomDrawer.querySelector('form'));
+        });
+    }
+
+    function roomStatusChanged(form) {
+        var status = form.querySelector('[name="status"]').value;
+        var rows = [];
+        try { rows = JSON.parse(form.dataset.draftRows || '[]'); } catch (e) { rows = []; }
+        var warn = form.querySelector('[data-room-warning]');
+        var until = form.querySelector('[data-room-until]');
+        until.hidden = status === 'available';
+        if (status !== 'available' && rows.length) {
+            warn.hidden = false;
+            warn.querySelector('[data-room-warning-text]').textContent =
+                rows.length + ' draft row' + (rows.length === 1 ? '' : 's') + ' use this room (' + rows.join(', ') + '). ' +
+                'Saving flags ' + (rows.length === 1 ? 'it' : 'them') + ' as "Unavailable room" for the Academic Officer.';
+        } else {
+            warn.hidden = true;
+        }
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+})();

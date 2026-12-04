@@ -377,6 +377,27 @@ function getVisibleModules(array $modules): array
         ];
     }
 
+    // A module may define its menu per role: 'role_groups' => [role_key => [group => [slugs]]].
+    // The current role then sees only its own groups and pages ('*' = any other role).
+    $menuRole = smsNormalizeRoleKey(getCurrentUserRoleKey());
+    foreach ($visible as $menuKey => $menuModule) {
+        if (empty($menuModule['role_groups']) || !is_array($menuModule['role_groups'])) {
+            continue;
+        }
+        $roleGroups = $menuModule['role_groups'][$menuRole] ?? ($menuModule['role_groups']['*'] ?? []);
+        $roleSlugs = [];
+        foreach ($roleGroups as $groupSlugs) {
+            foreach ((array) $groupSlugs as $slug) {
+                $roleSlugs[(string) $slug] = true;
+            }
+        }
+        $visible[$menuKey]['groups'] = $roleGroups;
+        $visible[$menuKey]['pages'] = array_values(array_filter(
+            (array) ($menuModule['pages'] ?? []),
+            static fn(array $page): bool => isset($roleSlugs[(string) ($page['slug'] ?? '')])
+        ));
+    }
+
     if (isset($visible['reports-analytics'])) {
         require_once __DIR__ . '/reports-catalog.php';
         $roleReports = smsReportsForRole();
