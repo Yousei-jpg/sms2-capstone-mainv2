@@ -9,8 +9,8 @@ The front end is built in groups of pages. Each page reads its data from
 | 1 | P07 Overview, P03 Academic Term Setup, P08 Time Block Customizer, P09 Room Management | built |
 | 2 | P11 Section Assignment Tool, P12 Teacher Schedule Mapping, P15 Conflict Checker, P16 Room Availability Checker | built |
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
-| 4 | P21–P24 faculty pages | next |
-| 5 | P13, P17, P10, P14, P25 | |
+| 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
+| 5 | P13, P17, P10, P14, P25 | next |
 | 6 | dashboards | |
 
 ## Files
@@ -28,6 +28,10 @@ The front end is built in groups of pages. Each page reads its data from
 | `pages/submitted-drafts.php` | P20 Submitted Drafts (Staff: status tabs, officer comments, Returned to me) |
 | `pages/approval-queue.php` | P18 Approval Queue (tabs, waiting list, item details, Approve / Approve selected, Return to Staff modal) |
 | `pages/publish-schedule.php` | P19 Publish Schedule (5 readiness checks, timetable preview, version history, Confirm Publish modal) |
+| `pages/faculty-home.php` | P21 Faculty Home (deadline banner, this week, load, quick links, notices) |
+| `pages/my-teaching-schedule.php` | P22 My Schedule (week by week or list, dated leave changes, load, print) |
+| `pages/availability-preferences.php` | P23 Availability & Preferences (paint the week, ranked subjects, load and note) |
+| `pages/my-absences-coverage.php` | P24 My Absences & Coverage (absences from FM and Attendance, affected classes, substitutes) |
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
@@ -36,6 +40,7 @@ The front end is built in groups of pages. Each page reads its data from
 | `assets/js/section-assignment.js` | P11: live conflict check, edit row, subject ticks, submit for review, lock, Auto-Assign selection |
 | `assets/js/conflict-checker.js` | P15: Resolve and Accept modals |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff |
+| `assets/js/availability.js` | P23: paint availability (click, drag, keyboard), rank subjects |
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
@@ -47,7 +52,7 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 
 | Page | Super Admin | Admin | Staff | Academic Officer | Faculty | Registrar |
 |---|---|---|---|---|---|---|
-| P07 Overview | view (Admin view) | full (Admin view) | full (Staff view) | full (Officer view) | notice only | view (Officer view) |
+| P07 Overview | view (Admin view) | full (Admin view) | full (Staff view) | full (Officer view) | goes to Faculty Home | view (Officer view) |
 | P03 Academic Term Setup | full | view | – | – | – | – |
 | P08 Time Block Customizer | full | full | – | view | – | – |
 | P09 Room Management | full | full | – | view | – | – |
@@ -58,6 +63,7 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 | P20 Submitted Drafts | – | – | full (own work) | – | – | – |
 | P18 Approval Queue | view | – | – | full | – | – |
 | P19 Publish Schedule | view | – | – | full | – | – |
+| P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | – | – | – | – | full (own data) | – |
 
 ## Front-end rules
 
@@ -69,12 +75,18 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 * Links to pages that are not built yet are plain grey text (`schedPageLink()`); they become links when
   the slug is added to `SCHED_BUILT_PAGES` in `includes/scheduling.php`.
 * "Today" is `schedToday()` (20 Jul 2026, the mockups' date); the signed-in Staff member is
-  `schedCurrentStaffName()` (Ana Cruz). The back end returns the real date and user.
+  `schedCurrentStaffName()` (Ana Cruz) and the signed-in Faculty member is `schedCurrentTeacherId()`
+  (Prof. Mark Villanueva). The back end returns the real date and user (`scheduling_faculty.user_id`).
+* Faculty pages show **published** classes. Before publication they show the draft marked **Tentative**
+  (dashed boxes and a banner) so teachers can see their load early. To hide everything until
+  publication, set `SCHED_FACULTY_SEES_TENTATIVE` to `false` in `includes/page-data.php`.
+* Faculty file leave in Faculty Management, not here. The "File leave" button links to its Leave
+  Application page only when the account can open that module (the Faculty role can't yet).
 
 ## The sample data
 
 One small, consistent slice of the term: 19 sections, 50 schedule rows, 3 special class requests,
-13 teachers, 11 rooms, 17 time blocks. Every row uses a real block, room and qualified teacher. The 6 hard
+13 teachers, 11 rooms, 17 time blocks, 1 approved leave. Every row uses a real block, room and qualified teacher. The 6 hard
 conflicts and 4 soft warnings in `schedConflictRows()` are real clashes between those rows, every
 "suggested fix", Auto-Assign proposal row and special class passes the same rules, and no clash is
 missing. `php modules/scheduling/tools/check-sample-data.php` checks all of that; CI runs it on every push.
@@ -101,7 +113,11 @@ Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 | `schedAutoAssignProposal()` | `scheduling_solver_jobs` (+ the job's proposal) |
 | `schedSpecialClassRows()` | `scheduling_special_classes` + `scheduling_special_class_meetings` (status `pending` = submitted; `title` = subject code + kind) |
 | `schedPublishedVersions()` | `scheduling_schedules` where `status` is published or archived |
-| `schedOpenAbsenceRequests()` | absence / substitute tables |
+| `schedCurrentTeacherId()` | `scheduling_faculty` where `user_id` = the signed-in user |
+| `schedAvailabilitySubmissionRows()` | `scheduling_availability_submissions` + `scheduling_subject_preferences` (rank order) |
+| `schedFacultyDutyRows()` | Faculty Management → Schedule Assignment (non-teaching duties, read only) |
+| `schedAbsenceRows()` | `scheduling_absence_requests` (`date_from`…`date_to`; the sample uses one date) + `scheduling_substitutions` |
+| `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
 | `schedToday()`, `schedCurrentStaffName()` | `date('Y-m-d')`, the signed-in user |
 
 The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedFreeRooms()`,
@@ -127,3 +143,5 @@ Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied); add 
    when they submit; `resolution_note` stays the officer's reason when accepting).
 7. `scheduling_special_classes`: add `'returned'` to `status` and `review_comment VARCHAR(500) NULL`, so a
    request can be returned to Staff with a comment like a section (Approval Queue, Submitted Drafts).
+8. `scheduling_availability_submissions`: add `load_preference ENUM('full','regular','light') NOT NULL DEFAULT 'full'`
+   (Availability & Preferences → Load preference); `willing_overload` can stay.

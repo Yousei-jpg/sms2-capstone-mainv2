@@ -560,10 +560,83 @@ function schedPublishAudience(): array
     return ['faculty' => count(schedTeacherRows()), 'staff' => count($encoders)];
 }
 
-/** Absence requests still needing a substitute. */
-function schedOpenAbsenceRequests(): int
+// ================================================================ SOURCE: faculty self-service
+
+/** Teacher record of the signed-in Faculty member. Back end: scheduling_faculty.user_id = current user. */
+function schedCurrentTeacherId(): int
 {
-    return 0;
+    return 1;
+}
+
+/**
+ * Before the term is published, Faculty see their classes from the draft
+ * marked "Tentative". Set to false to show nothing until publication.
+ */
+const SCHED_FACULTY_SEES_TENTATIVE = true;
+
+/** Load preferences a teacher can choose (scheduling_availability_submissions.load_preference). */
+const SCHED_LOAD_PREFERENCES = [
+    'full' => 'Full load (21 – 24 units)',
+    'regular' => 'Regular load (15 – 20 units)',
+    'light' => 'Light load (9 – 14 units)',
+];
+
+/**
+ * Availability submissions (scheduling_availability_submissions): when the
+ * teacher submitted, load preference, note and ranked preferred subjects.
+ * The hours themselves are in schedTeacherRows()['availability'].
+ */
+function schedAvailabilitySubmissionRows(): array
+{
+    return [
+        1 => ['submitted_at' => '2026-07-17 16:20', 'load_preference' => 'full',
+              'note' => 'Wednesday afternoons: MIT classes at TUP.', 'preferred_subjects' => ['IT301', 'IT305', 'IT231']],
+        2 => ['submitted_at' => '2026-07-14 10:12', 'load_preference' => 'full', 'note' => '', 'preferred_subjects' => ['IT302', 'IT222']],
+        3 => ['submitted_at' => '2026-07-15 08:47', 'load_preference' => 'regular', 'note' => 'Tue/Thu: industry training.', 'preferred_subjects' => ['IT303', 'IT311']],
+        4 => ['submitted_at' => '2026-07-13 14:30', 'load_preference' => 'full', 'note' => '', 'preferred_subjects' => ['GE301', 'GE303']],
+        5 => ['submitted_at' => '2026-07-16 09:05', 'load_preference' => 'regular', 'note' => '', 'preferred_subjects' => ['GE302', 'GE305']],
+        6 => ['submitted_at' => '2026-07-10 17:40', 'load_preference' => 'full', 'note' => '', 'preferred_subjects' => ['IT221', 'IT231']],
+        7 => ['submitted_at' => '2026-07-18 11:25', 'load_preference' => 'full', 'note' => '', 'preferred_subjects' => ['IT222', 'IT311']],
+        8 => ['submitted_at' => '2026-07-12 13:00', 'load_preference' => 'regular', 'note' => '', 'preferred_subjects' => ['PE301', 'PE302']],
+    ];
+}
+
+/**
+ * Non-teaching duties from Faculty Management (Schedule Assignment). They are
+ * locked on the availability grid and no class may be placed on them.
+ * teacher id => [[days, start, end, label]]
+ */
+function schedFacultyDutyRows(): array
+{
+    return [
+        1 => [[[5], '15:00', '17:00', 'Consultation']],
+    ];
+}
+
+/**
+ * Absences received from other modules (scheduling_absence_requests): approved
+ * leave (leave.approved from Faculty Management) and missed classes
+ * (attendance.no_show). substitutes = schedule row id => substitute teacher id.
+ * status: pending (a class still needs cover) or covered.
+ */
+function schedAbsenceRows(): array
+{
+    return [
+        401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'half_day' => null, 'source' => 'leave',
+                'category' => 'Official business', 'received_at' => '2026-07-20 09:02', 'substitutes' => []],
+    ];
+}
+
+/** Notices sent to each teacher (notifications), newest first. */
+function schedTeacherNoticeRows(): array
+{
+    return [
+        1 => [
+            ['icon' => 'ti-plane-departure', 'text' => 'Leave for Wed, 26 Aug approved in Faculty Management · 2 classes sent for cover', 'at' => '2026-07-20 09:02'],
+            ['icon' => 'ti-circle-check', 'text' => 'Availability received', 'at' => '2026-07-17 16:20'],
+            ['icon' => 'ti-calendar-event', 'text' => 'Submit your availability for AY 2026-2027 · 1st Semester by Wed, 22 Jul', 'at' => '2026-07-03 10:00'],
+        ],
+    ];
 }
 
 /** Admin setup checklist items. */
@@ -1091,4 +1164,116 @@ function schedPublishReadiness(): array
 {
     $checks = schedPublishChecks();
     return ['passing' => count(array_filter(array_column($checks, 'pass'))), 'total' => count($checks)];
+}
+
+// ---------------------------------------------------------------- faculty pages
+
+/** True when the open term has a published version. */
+function schedIsPublished(): bool
+{
+    $term = schedCurrentTerm();
+    foreach (schedPublishedVersions() as $v) {
+        if ($term && $v['term_id'] === $term['id']) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Mondays of every teaching week of the open term ('Y-m-d'). */
+function schedTermWeeks(): array
+{
+    $term = schedCurrentTerm();
+    if (!$term) {
+        return [];
+    }
+    $start = strtotime($term['classes_start']);
+    $monday = strtotime('-' . ((int) date('N', $start) - 1) . ' days', $start);
+    $end = strtotime($term['classes_end']);
+    $weeks = [];
+    for ($t = $monday; $t <= $end; $t = strtotime('+7 days', $t)) {
+        $weeks[] = date('Y-m-d', $t);
+    }
+    return $weeks;
+}
+
+/**
+ * Rows the teacher sees as their schedule: published rows after publication;
+ * before it, the draft rows (tentative) when SCHED_FACULTY_SEES_TENTATIVE.
+ */
+function schedTeacherScheduleRows(int $teacherId): array
+{
+    $published = schedIsPublished();
+    if (!$published && !SCHED_FACULTY_SEES_TENTATIVE) {
+        return [];
+    }
+    return array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['teacher_id'] === $teacherId));
+}
+
+/** Absences of one teacher (or all) with the classes they affect and who covers each. */
+function schedAbsences(?int $teacherId = null): array
+{
+    $teachers = schedTeacherRows();
+    $out = [];
+    foreach (schedAbsenceRows() as $id => $a) {
+        if ($teacherId !== null && $a['teacher_id'] !== $teacherId) {
+            continue;
+        }
+        $day = (int) date('N', strtotime($a['date']));
+        $classes = [];
+        foreach (schedScheduleRows() as $r) {
+            if ($r['teacher_id'] === $a['teacher_id'] && in_array($day, $r['days'], true)) {
+                $sub = $a['substitutes'][$r['id']] ?? null;
+                $classes[] = $r + ['substitute_id' => $sub, 'substitute' => $sub ? ($teachers[$sub]['name'] ?? '') : null];
+            }
+        }
+        usort($classes, static fn(array $x, array $y): int => strcmp($x['start'], $y['start']));
+        $covered = $classes && !array_filter($classes, static fn(array $c): bool => $c['substitute_id'] === null);
+        $out[$id] = $a + ['id' => $id, 'teacher' => $teachers[$a['teacher_id']]['name'] ?? '', 'classes' => $classes,
+                          'status' => $covered ? 'covered' : 'pending'];
+    }
+    return $out;
+}
+
+/** Absence requests still needing a substitute. */
+function schedOpenAbsenceRequests(): int
+{
+    return count(array_filter(schedAbsences(), static fn(array $a): bool => $a['status'] === 'pending'));
+}
+
+/**
+ * The teacher's meetings in the week starting $monday: one item per class per
+ * day, with the date. kind = class | leave (an absence on that date).
+ */
+function schedTeacherWeek(int $teacherId, string $monday): array
+{
+    $term = schedCurrentTerm();
+    $absenceByDate = [];
+    foreach (schedAbsences($teacherId) as $a) {
+        $absenceByDate[$a['date']] = $a;
+    }
+    $items = [];
+    foreach (schedTeacherScheduleRows($teacherId) as $r) {
+        foreach ($r['days'] as $d) {
+            $date = date('Y-m-d', strtotime($monday . ' +' . ($d - 1) . ' days'));
+            if ($term && ($date < $term['classes_start'] || $date > $term['classes_end'])) {
+                continue;
+            }
+            $item = $r + ['date' => $date, 'day' => $d, 'kind' => 'class', 'absence' => null, 'substitute' => null];
+            $item['days'] = [$d];
+            if (isset($absenceByDate[$date])) {
+                $a = $absenceByDate[$date];
+                $item['kind'] = 'leave';
+                $item['absence'] = $a;
+                foreach ($a['classes'] as $c) {
+                    if ($c['id'] === $r['id']) {
+                        $item['substitute'] = $c['substitute'];
+                    }
+                }
+            }
+            $items[] = $item;
+        }
+    }
+    usort($items, static fn(array $x, array $y): int => [$x['date'], $x['start']] <=> [$y['date'], $y['start']]);
+    return $items;
 }

@@ -268,6 +268,40 @@ foreach (schedReviewItems() as $it) {
     }
 }
 
+// 11. Faculty self-service data.
+$termRow = schedCurrentTerm();
+foreach (schedFacultyDutyRows() as $tid => $duties) {
+    if (!isset($teachers[$tid])) { $err("Duty for missing teacher $tid"); continue; }
+    foreach ($duties as [$days, $from, $to, $label]) {
+        $slot = ['days' => $days, 'start' => $from, 'end' => $to];
+        foreach ($rows as $id => $r) {
+            if ($r['teacher_id'] === $tid && array_intersect($r['days'], $days)
+                && schedMinutes($r['start']) < schedMinutes($to) && schedMinutes($from) < schedMinutes($r['end'])) {
+                $err("Row $id is on {$teachers[$tid]['name']}'s '$label' duty");
+            }
+        }
+    }
+}
+foreach (schedAbsenceRows() as $aid => $a) {
+    if (!isset($teachers[$a['teacher_id']])) { $err("Absence $aid: teacher missing"); }
+    if ($a['date'] < $termRow['classes_start'] || $a['date'] > $termRow['classes_end']) { $err("Absence $aid is outside the term's classes"); }
+    foreach ($a['substitutes'] as $rowId => $subId) {
+        if (!isset($rows[$rowId]) || $rows[$rowId]['teacher_id'] !== $a['teacher_id']) { $err("Absence $aid: substitute for a row that is not the teacher's"); }
+        if (!isset($teachers[$subId])) { $err("Absence $aid: substitute teacher missing"); }
+    }
+}
+foreach (schedAvailabilitySubmissionRows() as $tid => $sub) {
+    if (!isset($teachers[$tid])) { $err("Availability submission for missing teacher $tid"); continue; }
+    if (!$teachers[$tid]['availability']) { $err("{$teachers[$tid]['name']} has a submission but no availability hours"); }
+    foreach ($sub['preferred_subjects'] as $code) {
+        if (!isset($subjects[$code])) { $err("{$teachers[$tid]['name']}: preferred subject $code does not exist"); }
+    }
+    if (!isset(SCHED_LOAD_PREFERENCES[$sub['load_preference']])) { $err("{$teachers[$tid]['name']}: unknown load preference"); }
+}
+foreach ($teachers as $tid => $t) {
+    if ($t['availability'] && !isset(schedAvailabilitySubmissionRows()[$tid])) { $err("{$t['name']} has availability hours but no submission"); }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

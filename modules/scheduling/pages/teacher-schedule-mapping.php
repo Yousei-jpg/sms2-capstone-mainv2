@@ -112,7 +112,10 @@ $classes = $teacher ? array_values(array_filter(schedScheduleRows(), static fn(a
                     <?php if (!$teacher['availability']): ?>
                         <p class="small text-muted mt-n2">Availability not submitted yet: no shading.</p>
                     <?php endif; ?>
-                    <?php schedRenderWeekGrid($classes, $teacher['availability'], 'Weekly classes of ' . $teacher['name'],
+                    <?php
+                    // Faculty Management duties are drawn on top of the teacher's own hours.
+                    $duties = array_map(static fn(array $d): array => [$d[0], $d[1], $d[2], 'duty'], schedFacultyDutyRows()[$teacherId] ?? []);
+                    schedRenderWeekGrid($classes, array_merge($teacher['availability'], $duties), 'Weekly classes of ' . $teacher['name'],
                         static fn(array $c): string => substr($c['section'], strpos($c['section'], '-') + 1) . ' · ' . $c['room'],
                         static fn(array $c): string => schedRowCheck($c['id'])['status']); ?>
                     <div class="sched-legend mt-2">
@@ -120,6 +123,7 @@ $classes = $teacher ? array_values(array_filter(schedScheduleRows(), static fn(a
                         <span><i class="sched-avail-key is-available"></i>Available</span>
                         <span><i class="sched-avail-key is-prefer_not"></i>Prefer not</span>
                         <span><i class="sched-avail-key is-unavailable"></i>Not available</span>
+                        <?php if ($duties): ?><span><i class="sched-avail-key is-duty"></i>Duty (Faculty Management)</span><?php endif; ?>
                         <span><i class="sched-avail-key is-class-hard"></i>Class with a hard conflict</span>
                     </div>
                     <?php if ($classes): ?>

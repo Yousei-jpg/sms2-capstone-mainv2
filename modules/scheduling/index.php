@@ -8,7 +8,7 @@
  *   Staff            - my sections and what was returned   (p21)
  *   Academic Officer - queues waiting for a decision        (p28)
  *   Registrar        - the Academic Officer view, read only
- * Faculty members get a short notice; their own pages come later.
+ * Faculty members are sent to Faculty Home (P21).
  */
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/includes/scheduling.php';
@@ -30,6 +30,12 @@ $view = match ($role) {
     default => 'none',
 };
 
+// A Faculty member's home in this module is Faculty Home.
+if ($view === 'faculty') {
+    header('Location: ' . BASE_URL . '/modules/scheduling/pages/faculty-home.php', true, 302);
+    exit;
+}
+
 $pageBannerIcon = 'ti-chart-pie';
 $pageBannerDescription = match ($view) {
     'staff' => 'Home page of the scheduling module. Your sections and what needs attention.',
@@ -38,27 +44,11 @@ $pageBannerDescription = match ($view) {
     default => 'Home page of the scheduling module.',
 };
 
-if ($view !== 'faculty') {
-    schedPreflight('overview');
-}
+schedPreflight('overview');
 require_once __DIR__ . '/../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../includes/layout-start.php';
 schedAssets();
 renderBreadcrumbs($breadcrumbs);
-
-if ($view === 'faculty') {
-    ?>
-    <div class="sched-page">
-        <div class="alert alert-info sched-alert d-flex gap-2" role="status">
-            <?= smsIcon('ti-info-circle', ['aria-hidden' => 'true']) ?>
-            <span>Your teaching schedule, availability and absence pages are being built. They will appear in this menu when ready.
-                Meanwhile you can look up free rooms in <?= schedPageLink('room-availability-checker', 'Room Availability Checker') ?>.</span>
-        </div>
-    </div>
-    <?php
-    require_once __DIR__ . '/../../includes/layout-end.php';
-    return;
-}
 
 schedRequirePage('overview');
 

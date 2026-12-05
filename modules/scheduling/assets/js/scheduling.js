@@ -167,6 +167,23 @@
         });
     });
 
+    document.querySelectorAll('[data-sched-print]').forEach(function (btn) {
+        btn.addEventListener('click', function () { window.print(); });
+    });
+
+    // Day tiles (Faculty Home): show one day's list.
+    document.querySelectorAll('[data-day-tile]').forEach(function (tile) {
+        tile.addEventListener('click', function () {
+            var d = tile.getAttribute('data-day-tile');
+            document.querySelectorAll('[data-day-tile]').forEach(function (t) {
+                var on = t === tile;
+                t.classList.toggle('is-on', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            document.querySelectorAll('[data-day-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-day-panel') !== d; });
+        });
+    });
+
     // A select that opens another page: <select data-sched-nav="url?section=">.
     document.querySelectorAll('select[data-sched-nav]').forEach(function (sel) {
         sel.addEventListener('change', function () {

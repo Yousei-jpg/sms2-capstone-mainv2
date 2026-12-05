@@ -438,3 +438,93 @@ span.sched-chip.is-on { background: var(--sms-primary-xlight); color: var(--sms-
 .sched-dl dt.sched-dt-hard { color: #b91c1c; }
 [data-theme="dark"] .sched-dl dt.sched-dt-soft { color: #fbbf24; }
 [data-theme="dark"] .sched-dl dt.sched-dt-hard { color: #f87171; }
+
+/* ---------------------------------------------------------------- Group 4 (faculty) */
+
+.sched-big-num { font-size: 2rem; font-weight: 700; line-height: 1; margin-right: 0.35rem; }
+
+/* Day tiles (Faculty Home) */
+.sched-daytiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; }
+.sched-daytile {
+    border: 1px solid var(--sms-border); background: var(--sms-surface-muted); border-radius: 10px; padding: 0.5rem 0.25rem;
+    display: flex; flex-direction: column; align-items: center; gap: 0.1rem; color: var(--sms-text);
+}
+.sched-daytile span { font-size: 0.75rem; }
+.sched-daytile strong { font-size: 1.25rem; line-height: 1.2; }
+.sched-daytile small { font-size: 0.7rem; color: var(--sms-text-muted); }
+.sched-daytile.is-on { background: var(--sms-primary); border-color: var(--sms-primary); color: #fff; }
+.sched-daytile.is-on small { color: rgba(255, 255, 255, 0.85); }
+.sched-daytile:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: 2px; }
+@media (max-width: 575.98px) { .sched-daytiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sched-daylist { list-style: none; margin: 0; padding: 0; }
+.sched-daylist li { display: flex; gap: 1rem; align-items: flex-start; padding: 0.65rem 0; border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.9rem; }
+.sched-daylist li:last-child { border-bottom: 0; }
+.sched-daylist-time { width: 8.5rem; flex-shrink: 0; font-weight: 600; color: var(--sms-primary); }
+.sched-leave-note { color: #b45309; margin-top: 0.15rem; }
+[data-theme="dark"] .sched-leave-note { color: #fbbf24; }
+
+/* Notices */
+.sched-notices { list-style: none; margin: 0; padding: 0; }
+.sched-notices li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.55rem 0; border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.88rem; }
+.sched-notices li:last-child { border-bottom: 0; }
+.sched-notices .ti { color: var(--sms-primary); }
+
+/* Week grid: today, subject colours, tentative, dated changes */
+.sched-week-head.is-today { color: var(--sms-primary); background: var(--sms-primary-xlight); }
+.sched-week-class.is-subj-0 { border-color: #2563eb; background: rgba(37, 99, 235, 0.08); }
+.sched-week-class.is-subj-1 { border-color: #7c3aed; background: rgba(124, 58, 237, 0.08); }
+.sched-week-class.is-subj-2 { border-color: #0d9488; background: rgba(13, 148, 136, 0.08); }
+.sched-week-class.is-subj-3 { border-color: #db2777; background: rgba(219, 39, 119, 0.08); }
+.sched-week-class.is-tentative { border-style: dashed; border-left-style: solid; }
+.sched-week-class.is-leave { border-color: #f59e0b; background: rgba(245, 158, 11, 0.14); }
+.sched-subj-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.3rem; vertical-align: -1px; }
+.sched-subj-key.is-subj-0 { background: #2563eb; } .sched-subj-key.is-subj-1 { background: #7c3aed; }
+.sched-subj-key.is-subj-2 { background: #0d9488; } .sched-subj-key.is-subj-3 { background: #db2777; }
+.sched-subj-key.is-leave { background: #f59e0b; }
+.sched-subj-key.is-tentative-key { border: 1px dashed var(--sms-text-muted); }
+.sched-week-label { font-size: 1rem; }
+.sched-icon-btn.is-off { opacity: 0.35; }
+a.sched-icon-btn { text-decoration: none; }
+
+/* Print: only the timetable and load */
+.sched-print-only { display: none; }
+@media print {
+    .sched-no-print, .sched-toast-wrap, .alert { display: none !important; }
+    .sched-print-only { display: block !important; }
+    .sched-card { box-shadow: none !important; break-inside: avoid; }
+    .sched-week { break-inside: avoid; }
+}
+
+/* Availability paint grid */
+.sched-paint-grid { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; user-select: none; }
+.sched-paint-grid thead th { font-size: 0.78rem; font-weight: 600; text-align: center; padding: 0.4rem 0; border-bottom: 1px solid var(--sms-border); }
+.sched-paint-grid thead th:first-child { width: 4.2rem; }
+.sched-paint-grid tbody th { font-size: 0.66rem; font-weight: 500; color: var(--sms-text-muted); vertical-align: top; padding: 0 0.3rem 0 0; white-space: nowrap; line-height: 1; }
+.sched-paint-grid td { padding: 0; border-left: 1px solid var(--sms-border-soft, var(--sms-border)); height: 1.15rem; position: relative; }
+.sched-paint-grid tr:nth-child(odd) td { border-top: 1px solid var(--sms-border-soft, var(--sms-border)); }
+.sched-paint-cell { display: block; width: 100%; height: 100%; border: 0; padding: 0; margin: 0; background: transparent; }
+button.sched-paint-cell { cursor: crosshair; }
+button.sched-paint-cell:disabled { cursor: default; }
+button.sched-paint-cell:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: -2px; position: relative; z-index: 1; }
+.sched-paint-cell.is-preferred { background: rgba(37, 99, 235, 0.22); }
+.sched-paint-cell.is-available { background: rgba(22, 163, 74, 0.2); }
+.sched-paint-cell.is-prefer_not { background: rgba(245, 158, 11, 0.28); }
+.sched-paint-cell.is-unavailable { background: rgba(239, 68, 68, 0.24); }
+.sched-paint-grid td.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.35) 0 6px, rgba(148, 163, 184, 0.18) 6px 12px); }
+.sched-duty-label { position: absolute; top: 2px; left: 3px; right: 2px; font-size: 0.62rem; font-weight: 600; line-height: 1.15; color: var(--sms-text); z-index: 1; }
+.sched-avail-key.is-none { border: 1px solid var(--sms-border); background: transparent; }
+.sched-paint[aria-checked="true"] { border-color: var(--sms-primary); box-shadow: 0 0 0 1px var(--sms-primary); font-weight: 600; }
+.sched-paint .sched-avail-key { margin-right: 0.35rem; }
+
+/* Ranked list */
+.sched-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.sched-rank li { display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--sms-border); border-radius: 8px; padding: 0.4rem 0.5rem; font-size: 0.88rem; background: var(--sms-surface-solid); }
+.sched-rank li[draggable="true"] { cursor: grab; }
+.sched-rank li.is-dragging { opacity: 0.5; }
+.sched-rank-grip { color: var(--sms-text-muted); }
+.sched-rank-no { font-weight: 700; color: var(--sms-primary); min-width: 1rem; }
+.sched-rank .sched-icon-btn { width: 1.75rem; height: 1.75rem; }
+
+/* Faculty Management duties on the teacher grid (P12) */
+.sched-avail.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.45) 0 6px, rgba(148, 163, 184, 0.2) 6px 12px); }
+.sched-avail-key.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.8) 0 3px, rgba(148, 163, 184, 0.3) 3px 6px); }

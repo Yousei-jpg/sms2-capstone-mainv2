@@ -37,6 +37,10 @@ const SCHED_PAGE_ACCESS = [
     'submitted-drafts' => ['staff' => 'full'],
     'approval-queue' => ['superadmin' => 'view', 'academic_officer' => 'full'],
     'publish-schedule' => ['superadmin' => 'view', 'academic_officer' => 'full'],
+    'faculty-home' => ['faculty' => 'full'],
+    'my-teaching-schedule' => ['faculty' => 'full'],
+    'availability-preferences' => ['faculty' => 'full'],
+    'my-absences-coverage' => ['faculty' => 'full'],
 ];
 
 /** Pages that exist so far; links to any other page are shown as plain text. */
@@ -44,6 +48,7 @@ const SCHED_BUILT_PAGES = [
     'academic-term-setup', 'time-block-customizer', 'room-management',
     'section-assignment-tool', 'teacher-schedule-mapping', 'conflict-checker', 'room-availability-checker',
     'submitted-drafts', 'approval-queue', 'publish-schedule',
+    'faculty-home', 'my-teaching-schedule', 'availability-preferences', 'my-absences-coverage',
 ];
 
 function schedRole(): string
@@ -176,14 +181,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=7" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=4" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=8" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=5" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=4" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=5" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -204,8 +209,10 @@ function schedLiveCheckData(): array
     }
     $teachers = [];
     foreach (schedTeachers() as $t) {
+        // Faculty Management duties are added last so they win over the teacher's own hours.
+        $duties = array_map(static fn(array $d): array => [$d[0], $d[1], $d[2], 'unavailable'], schedFacultyDutyRows()[$t['id']] ?? []);
         $teachers[] = ['id' => $t['id'], 'name' => $t['name'], 'load' => $t['load_units'], 'max' => $t['max_units'],
-                       'subjects' => $t['subjects'], 'availability' => $t['availability'], 'note' => $t['availability_note']];
+                       'subjects' => $t['subjects'], 'availability' => array_merge($t['availability'], $duties), 'note' => $t['availability_note']];
     }
     $blocks = [];
     foreach (schedTimeBlocks() as $b) {
@@ -264,10 +271,11 @@ function schedViewOnlyNotice(string $slug): void
  *   $classes      schedule rows (need days, start, end, subject, section, room)
  *   $availability teacher availability slots to shade, or [] for none
  *   $caption      fn(array $row): string — second line of each class (plain text)
- *   $tone         fn(array $row): string — ok | soft | hard | published
+ *   $tone         fn(array $row): string — CSS modifier(s): ok | soft | hard | published | …
+ *   $dayHeads     optional column headings by day number (e.g. 1 => 'Mon 24')
  * Overlapping classes are drawn side by side.
  */
-function schedRenderWeekGrid(array $classes, array $availability, string $ariaLabel, callable $caption, callable $tone): void
+function schedRenderWeekGrid(array $classes, array $availability, string $ariaLabel, callable $caption, callable $tone, array $dayHeads = [], ?int $highlightDay = null): void
 {
     $gridStart = 7 * 60;
     $gridEnd = 18 * 60;
@@ -295,7 +303,7 @@ function schedRenderWeekGrid(array $classes, array $availability, string $ariaLa
             }
             $laneCount = max(1, count($lanes)); ?>
             <div class="sched-week-day">
-                <div class="sched-week-head"><?= SCHED_DAY_SHORT[$d] ?></div>
+                <div class="sched-week-head<?= $highlightDay === $d ? ' is-today' : '' ?>"><?= e($dayHeads[$d] ?? SCHED_DAY_SHORT[$d]) ?></div>
                 <div class="sched-week-body">
                     <?php foreach ($availability as [$days, $s, $eTime, $kind]):
                         if (!in_array($d, $days, true)) { continue; }
@@ -319,4 +327,38 @@ function schedRenderWeekGrid(array $classes, array $availability, string $ariaLa
         <?php endfor; ?>
     </div>
     <?php
+}
+
+/** The banner shown on faculty pages while the term is not published yet. */
+function schedTentativeNotice(): void
+{
+    if (schedIsPublished()) {
+        return;
+    }
+    $due = schedDeadline('publishing');
+    $when = $due ? ' (due ' . schedShortDate($due['due_date']) . ')' : '';
+    if (!SCHED_FACULTY_SEES_TENTATIVE) {
+        echo '<div class="alert alert-secondary sched-alert d-flex gap-2" role="status">' . smsIcon('ti-info-circle', ['aria-hidden' => 'true'])
+            . '<span>Your schedule appears here when the Academic Officer publishes it' . e($when) . '.</span></div>';
+        return;
+    }
+    echo '<div class="alert alert-info sched-alert d-flex gap-2" role="status">' . smsIcon('ti-hourglass', ['aria-hidden' => 'true'])
+        . '<span><strong>Tentative.</strong> The schedule is not published yet' . e($when)
+        . '. These classes come from the draft and can still change; you get a notice when it is published.</span></div>';
+}
+
+/** Weekly contact hours of schedule rows. */
+function schedContactHours(array $rows): float
+{
+    $h = 0.0;
+    foreach ($rows as $r) {
+        $h += count($r['days']) * (schedMinutes($r['end']) - schedMinutes($r['start'])) / 60;
+    }
+    return $h;
+}
+
+/** '18' or '17.5' for hours. */
+function schedNum(float $n): string
+{
+    return rtrim(rtrim(number_format($n, 1), '0'), '.');
 }

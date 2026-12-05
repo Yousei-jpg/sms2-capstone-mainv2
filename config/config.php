@@ -466,6 +466,10 @@ $MODULES = [
             ['slug' => 'submitted-drafts', 'title' => 'Submitted Drafts'],
             ['slug' => 'approval-queue', 'title' => 'Approval Queue'],
             ['slug' => 'publish-schedule', 'title' => 'Publish Schedule'],
+            ['slug' => 'faculty-home', 'title' => 'Faculty Home'],
+            ['slug' => 'my-teaching-schedule', 'title' => 'My Schedule'],
+            ['slug' => 'availability-preferences', 'title' => 'Availability & Preferences'],
+            ['slug' => 'my-absences-coverage', 'title' => 'My Absences & Coverage'],
         ],
         // Sidebar menu per role ('*' = every other role). Overview is always shown.
         'role_groups' => [
@@ -494,6 +498,7 @@ $MODULES = [
                 'Setup Data (view)' => ['time-block-customizer', 'room-management'],
             ],
             'faculty' => [
+                'My Teaching' => ['faculty-home', 'my-teaching-schedule', 'availability-preferences', 'my-absences-coverage'],
                 'Lookup' => ['room-availability-checker'],
             ],
             '*' => [],
