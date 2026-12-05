@@ -35,3 +35,6 @@ desktop.ini
 
 # Local notes and briefs
 morning-brief-*.html
+
+# Design PDFs (large; kept locally, see CLAUDE.md)
+docs/design/

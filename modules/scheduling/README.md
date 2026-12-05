@@ -11,11 +11,11 @@ The front end is built in groups of pages. Each page reads its data from
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration | built |
-| 6 | P01 Admin Dashboard (Super Admin home) | built |
+| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — only a first P01 (from the older mockup) is built |
 
-The front end is complete. P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the
-existing **User Management** module (User Accounts, Activity Logs, Module Security); the Admin Dashboard
-links there. Next: the back end (below), then the API connections.
+P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the existing **User Management**
+module (User Accounts, Activity Logs, Module Security); the Admin Dashboard links there.
+Next: finish Group 6, then the back end (below), then the API connections.
 
 ## Files
 

@@ -1,8 +1,8 @@
 # CLAUDE.md — SMS 2 (Bestlink College of the Philippines) capstone
 
-Claude Code reads this file automatically. It carries over what was decided in the earlier
-claude.ai sessions where the Class Schedule module was rebuilt. Read it fully before changing code,
-then read `modules/scheduling/README.md` (the module's own guide).
+Claude Code reads this file automatically. It is a **summary** of the earlier claude.ai chat where the
+Class Schedule module was designed and rebuilt (not a word-for-word copy). Read it fully before changing
+code, then read `modules/scheduling/README.md` (the module's own guide) and the design documents below.
 
 ## About the user and how to work with them
 
@@ -56,9 +56,24 @@ then read `modules/scheduling/README.md` (the module's own guide).
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
   (now `scheduling.css?v=9`, `scheduling.js?v=6`, page scripts `?v=6`).
 
+## Design documents (the source of truth for the pages)
+
+Made in the earlier chat and sent to the user as PDFs. Keep them in `docs/design/` (not committed:
+large files). If they are missing, ask the user for them.
+
+| File | What it holds |
+|---|---|
+| `SMS2_Class_Scheduling_HiFi_Mockups.pdf` | Hi-fi mockup of every page, P01–P25 and G01–G06, with role variants and button states |
+| `SMS2_Class_Scheduling_Dashboards_AI.pdf` | **Group 6**: 8 dashboard screens + the 4 AI models (P01 v2, P26 ×2, P07 Admin / Staff / AO Overview + AO AI insights tab, P21 Faculty) |
+| `SMS2_Class_Scheduling_Sitemap.pdf` | Every page, what is inside, who can open it (full / draft / view), role sidebars |
+| `SMS2_Class_Scheduling_Database_Design.pdf` | ERD, 3NF, data dictionary for the 37 tables (= `database/2026-12-03-scheduling-schema.sql`) |
+| `SMS2_Class_Scheduling_Complete_Process.pdf` | Roles, use case, to-be process, integrations, step-by-step UI walkthrough per role |
+| `SMS2_Class_Scheduling_Process_Models.pdf` | Context diagram, DFD 0/1, use case, activity and sequence diagrams |
+| `SMS2_FacultyMgmt_ClassScheduling_Integration.pdf` | What flows between Faculty Management and Class Scheduling (leave, duties, teaching history) |
+
 ## Status (as of 5 Dec 2026)
 
-Front end **complete**, all pages built and tested for all six roles:
+Groups 1–5 are built and tested for all six roles. **Group 6 is NOT finished** (see below).
 
 | Group | Pages |
 |---|---|
@@ -67,7 +82,20 @@ Front end **complete**, all pages built and tested for all six roles:
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration |
-| 6 | P01 Admin Dashboard (Super Admin home) |
+| 6 | **Not finished.** Only a first P01 Admin Dashboard was built, from the older hi-fi mockup (accounts, failed sign-ins, progress by phase, recent activity) |
+
+**Group 6 = the 8 screens of `SMS2_Class_Scheduling_Dashboards_AI.pdf`** (this was missed at first):
+1. P01 Admin Dashboard v2 (Super Admin): scorecards incl. sign-ins last 7 days and AI models active,
+   scheduling progress, sign-ins per day line graph (14 days, hover + table view), actions by role,
+   AI model health (model vs the simple rule it must beat), rule-based insights, term filter, Export CSV.
+2. P26 AI Model Training (new page; Super Admin full, Academic Officer view): model detail + train,
+   and the training result. Needs a new slug, access row, sidebar entry and icon.
+3. P07 Overview as dashboards: Admin, Staff, Academic Officer (Overview tab + **AI insights** tab).
+4. P21 Faculty Home dashboard (its scenario date is Mon 24 Aug 2026, after classes start).
+The 4 AI models (sample scores in the PDF): section demand forecast, teacher match recommender,
+return-risk prediction, substitute recommender. Each must beat a simple rule before the Super Admin
+switches it on. Auto-Assign and the exam generator are OR-Tools solvers, not trained models.
+Follow the conventions above; charts need a table view and must work in dark mode.
 
 P02 Users & Roles, P04 Audit Logs, P05 Security = the existing **User Management** module (P01 links there).
 P06 Account Requests has no page (P01 lists requests and links to User Accounts).
@@ -96,7 +124,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
 - "File leave in Faculty Management" (P24) is disabled until the Faculty role can open that module.
 - Leave categories follow the schema enum: sick / official / personal / other.
 
-## Next: back-end phase
+## Next
+
+0. **Finish Group 6** (above) — still front end, sample data in `page-data.php`, checker extended.
+
+## Then: back-end phase
 
 1. One new migration (dated file in `database/`) with the **11 DB changes** listed at the end of
    `modules/scheduling/README.md` (setup_data deadline, campus, pe_nstp blocks, room note, prefer_not,
@@ -111,6 +143,21 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    Enrollment and Curriculum.
 
 Still open with the user: the defence date (never answered).
+
+## What happened in the earlier chat (short history)
+
+1. Explained the 5 roles and separation of duties (Staff encode, Academic Officer approves and
+   publishes, Admin keeps setup data, Super Admin controls access, Faculty see own data only);
+   made the UML use case diagram (Admin does **not** publish — only the Academic Officer).
+2. Made the design set listed above (process docs, process models, database design + schema,
+   sitemap, hi-fi mockups, dashboards and AI, Faculty Management integration) and a "What to Do Next"
+   doc (now outdated; this file replaces it).
+3. Explained git (main vs branches, bundles); the user chose to **reset and rebuild** the scheduling
+   module: old code archived (`archive/scheduling-v1`), new work on `rebuild/scheduling`.
+4. Applied the new schema (`database/2026-12-03-*.sql`: drop v1, roles, 37-table schema).
+5. Built the front end in groups 1–5 (+ a first P01), each tested, committed, bundled, sent with a preview image.
+6. Gave the user `sms2-scheduling.zip` + `setup-sms2-scheduling.bat` (extracts into
+   `C:\xampp\htdocs\sms2-scheduling`, copies `config\local.php` and `storage\keys`, sets the address).
 
 ## Checking your work
 
