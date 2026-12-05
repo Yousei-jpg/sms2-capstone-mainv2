@@ -158,13 +158,15 @@ $returnData = [];
                                         <?php if ($sub['check']['reason']): ?><span class="d-block text-muted">Staff reason: “<?= e($sub['check']['reason']) ?>”</span><?php endif; ?></dd>
                                 <?php endforeach; ?>
                             <?php else: $sc = $i['special']; ?>
-                                <dt>Request</dt><dd><strong><?= e($sc['title']) ?></strong> · <?= e($sc['kind']) ?></dd>
-                                <dt>For</dt><dd><?= e($sc['group']) ?></dd>
+                                <dt>Request</dt><dd><strong><?= e($sc['title']) ?></strong> · <?= e($sc['kind_label']) ?></dd>
+                                <dt>For</dt><dd><?= e($sc['group']) ?><?= str_ends_with($sc['group'], 'students') ? '' : ' · ' . (int) $sc['students'] . ' students' ?></dd>
                                 <dt>Subject</dt><dd><?= e($sc['subject'] . ' ' . $sc['subject_name']) ?></dd>
                                 <dt>Teacher</dt><dd><?= e($sc['teacher']) ?></dd>
                                 <dt>Room · time</dt><dd><?= e($sc['room']) ?> · <?= e($sc['when']) ?></dd>
                                 <dt>Reason</dt><dd>“<?= e($sc['reason']) ?>”</dd>
-                                <dt>Check</dt><dd>No conflict with the term's rows</dd>
+                                <?php if ($sc['attachment']): ?><dt>Attached</dt><dd><?= smsIcon('ti-paperclip', ['aria-hidden' => 'true']) ?> <?= e($sc['attachment']) ?></dd><?php endif; ?>
+                                <?php $issues = array_filter($i['check']['lines'], static fn(array $l): bool => in_array($l['status'], ['hard', 'soft'], true)); ?>
+                                <dt>Check</dt><dd><?= $issues ? e(implode(' · ', array_column($issues, 'text'))) : 'No conflict with the term\'s rows' ?></dd>
                             <?php endif; ?>
                             <dt>From</dt><dd><?= e((string) $i['encoder']) ?> · submitted <?= e(schedWhen($i['submitted_at'])) ?></dd>
                             <?php if ($i['status'] === 'returned'): ?>

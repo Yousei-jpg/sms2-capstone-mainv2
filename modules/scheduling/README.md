@@ -10,8 +10,12 @@ The front end is built in groups of pages. Each page reads its data from
 | 2 | P11 Section Assignment Tool, P12 Teacher Schedule Mapping, P15 Conflict Checker, P16 Room Availability Checker | built |
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
-| 5 | P13, P17, P10, P14, P25 | next |
-| 6 | dashboards | |
+| 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration | built |
+| 6 | P01 Admin Dashboard (Super Admin home) | built |
+
+The front end is complete. P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the
+existing **User Management** module (User Accounts, Activity Logs, Module Security); the Admin Dashboard
+links there. Next: the back end (below), then the API connections.
 
 ## Files
 
@@ -32,6 +36,12 @@ The front end is built in groups of pages. Each page reads its data from
 | `pages/my-teaching-schedule.php` | P22 My Schedule (week by week or list, dated leave changes, load, print) |
 | `pages/availability-preferences.php` | P23 Availability & Preferences (paint the week, ranked subjects, load and note) |
 | `pages/my-absences-coverage.php` | P24 My Absences & Coverage (absences from FM and Attendance, affected classes, substitutes) |
+| `pages/special-class-scheduling.php` | P13 Special Class Scheduling (request form with live check, requests list, request detail) |
+| `pages/substitute-assignment-tracker.php` | P17 Substitute Assignment Tracker (absence requests, affected classes, ranked substitutes, make-up link) |
+| `pages/schedule-cloning-tool.php` | P10 Schedule Cloning Tool (clone settings, preview by program, rows needing review, Clone as Draft) |
+| `pages/exam-timetable-generator.php` | P14 Exam Timetable Generator (settings, solver job, result table, Edit Slot, Publish Exams) |
+| `pages/calendar-integration.php` | P25 Calendar Integration (.ics download, Google Calendar, private link, feed contents) |
+| `pages/admin-dashboard.php` | P01 Admin Dashboard (accounts, failed sign-ins, scheduling progress by phase, recent activity) |
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
@@ -41,6 +51,8 @@ The front end is built in groups of pages. Each page reads its data from
 | `assets/js/conflict-checker.js` | P15: Resolve and Accept modals |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff |
 | `assets/js/availability.js` | P23: paint availability (click, drag, keyboard), rank subjects |
+| `assets/js/special-class.js` | P13: live check of a special class (same rules as `schedSpecialClassCheck()`) |
+| `assets/js/exam-timetable.js` | P14: Edit Slot live check (section, room, proctor, seats, exams per day) |
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
@@ -63,7 +75,12 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 | P20 Submitted Drafts | – | – | full (own work) | – | – | – |
 | P18 Approval Queue | view | – | – | full | – | – |
 | P19 Publish Schedule | view | – | – | full | – | – |
-| P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | – | – | – | – | full (own data) | – |
+| P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage, P25 Calendar Integration | – | – | – | – | full (own data) | – |
+| P13 Special Class Scheduling | view | view | draft (own requests) | full | – | – |
+| P17 Substitute Assignment Tracker | view | – | – | full | – | – |
+| P10 Schedule Cloning Tool | full | full | – | view (preview) | – | – |
+| P14 Exam Timetable Generator | view (result) | – | – | full | – | – |
+| P01 Admin Dashboard | full | – | – | – | – | – |
 
 ## Front-end rules
 
@@ -80,16 +97,23 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 * Faculty pages show **published** classes. Before publication they show the draft marked **Tentative**
   (dashed boxes and a banner) so teachers can see their load early. To hide everything until
   publication, set `SCHED_FACULTY_SEES_TENTATIVE` to `false` in `includes/page-data.php`.
+* Before publication the Exam Timetable Generator runs as a **trial on the draft** so the officer can see
+  the exam load early; Publish Exams stays locked. To lock the whole page until publication, set
+  `SCHED_EXAMS_TRIAL_ON_DRAFT` to `false`.
+* The `.ics` download (P25) is real: `schedTeacherIcs()` builds an RFC 5545 file of the published classes
+  (leave dates removed, substitute duties added). It is offered only after publication. The subscription
+  link and Google Calendar need the public feed endpoint (`ics.php?t=…`), built in the API phase.
 * Faculty file leave in Faculty Management, not here. The "File leave" button links to its Leave
   Application page only when the account can open that module (the Faculty role can't yet).
 
 ## The sample data
 
-One small, consistent slice of the term: 19 sections, 50 schedule rows, 3 special class requests,
-13 teachers, 11 rooms, 17 time blocks, 1 approved leave. Every row uses a real block, room and qualified teacher. The 6 hard
+One small, consistent slice of the term: 19 sections, 50 schedule rows, 4 special class requests
+(3 submitted, 1 draft), 13 teachers, 11 rooms, 17 time blocks, 3 approved leaves (2 pending cover, 1 covered). Every row uses a real block, room and qualified teacher. The 6 hard
 conflicts and 4 soft warnings in `schedConflictRows()` are real clashes between those rows, every
-"suggested fix", Auto-Assign proposal row and special class passes the same rules, and no clash is
-missing. `php modules/scheduling/tools/check-sample-data.php` checks all of that; CI runs it on every push.
+"suggested fix", Auto-Assign proposal row and submitted special class passes the same rules, and no clash is
+missing. Every substitute is free at that time, and the exam timetable has no section, room or proctor
+clash. `php modules/scheduling/tools/check-sample-data.php` checks all of that; CI runs it on every push.
 
 Every count on every page is worked out from that sample (section totals, progress by program, the
 Approval Queue tabs, the 5 publish checks), so the Overview, the queue and the publish checklist always
@@ -116,9 +140,14 @@ Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 | `schedCurrentTeacherId()` | `scheduling_faculty` where `user_id` = the signed-in user |
 | `schedAvailabilitySubmissionRows()` | `scheduling_availability_submissions` + `scheduling_subject_preferences` (rank order) |
 | `schedFacultyDutyRows()` | Faculty Management → Schedule Assignment (non-teaching duties, read only) |
-| `schedAbsenceRows()` | `scheduling_absence_requests` (`date_from`…`date_to`; the sample uses one date) + `scheduling_substitutions` |
+| `schedAbsenceRows()` | `scheduling_absence_requests` (`date_from` … `date_to`) + `scheduling_substitutions` (key = class date + meeting) |
+| `schedCloneSource()`, `schedLastClone()` | COUNT(*) over the source term's `scheduling_schedule_entries`; `scheduling_schedules.cloned_from_schedule_id` |
+| `schedExamPeriods()`, `schedExamJob()` | `scheduling_exam_periods`, `scheduling_solver_jobs` (job_type `exam_timetable`) |
+| `schedExamTimetable()` | `scheduling_exams` + `scheduling_exam_rooms` (the solver's result). The sample places exams first-fit from the rows |
+| `schedCalendarFeed()` | `scheduling_calendar_tokens` (see change 10) |
+| `schedAccountCounts()`, `schedRecentActivity()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, the activity log, sign-in attempts and account requests of the system (User Management) |
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
-| `schedToday()`, `schedCurrentStaffName()` | `date('Y-m-d')`, the signed-in user |
+| `schedToday()`, `schedNow()`, `schedCurrentStaffName()` | `date('Y-m-d')`, `date('Y-m-d H:i')`, the signed-in user |
 
 The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedFreeRooms()`,
 `schedUnassignedRows()`, `schedConflictCounts()`, `schedSectionCounts()`, `schedReviewItems()`,
@@ -145,3 +174,12 @@ Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied); add 
    request can be returned to Staff with a comment like a section (Approval Queue, Submitted Drafts).
 8. `scheduling_availability_submissions`: add `load_preference ENUM('full','regular','light') NOT NULL DEFAULT 'full'`
    (Availability & Preferences → Load preference); `willing_overload` can stay.
+9. `scheduling_special_classes`: add `attachment_path VARCHAR(255) NULL` (the petition or memo) and
+   `student_count SMALLINT UNSIGNED NULL` (students of a petition before their names are listed in
+   `scheduling_special_class_students`).
+10. `scheduling_calendar_tokens`: add `include_substitute`, `include_proctor`, `include_room_section`
+    (`TINYINT(1) NOT NULL DEFAULT 1`) for "What the feed includes". The table keeps only a hash of the
+    token, so P25 can show the full link only right after Make link / Reset link — or add
+    `token_encrypted VARBINARY(255)` (key in `.env`) to show it again later. Decide before the back end.
+11. `scheduling_solver_jobs`: add `settings_json JSON NULL` (exam settings: slots per day, room set,
+    class teacher proctors, max exams per day). Exam slots are 1.5 h, so set `exam_minutes` to 90.

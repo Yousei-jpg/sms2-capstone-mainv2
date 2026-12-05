@@ -41,6 +41,12 @@ const SCHED_PAGE_ACCESS = [
     'my-teaching-schedule' => ['faculty' => 'full'],
     'availability-preferences' => ['faculty' => 'full'],
     'my-absences-coverage' => ['faculty' => 'full'],
+    'calendar-integration' => ['faculty' => 'full'],
+    'admin-dashboard' => ['superadmin' => 'full'],
+    'schedule-cloning-tool' => ['superadmin' => 'full', 'sms_admin' => 'full', 'academic_officer' => 'view'],
+    'special-class-scheduling' => ['superadmin' => 'view', 'sms_admin' => 'view', 'staff' => 'draft', 'academic_officer' => 'full'],
+    'exam-timetable-generator' => ['superadmin' => 'view', 'academic_officer' => 'full'],
+    'substitute-assignment-tracker' => ['superadmin' => 'view', 'academic_officer' => 'full'],
 ];
 
 /** Pages that exist so far; links to any other page are shown as plain text. */
@@ -49,6 +55,8 @@ const SCHED_BUILT_PAGES = [
     'section-assignment-tool', 'teacher-schedule-mapping', 'conflict-checker', 'room-availability-checker',
     'submitted-drafts', 'approval-queue', 'publish-schedule',
     'faculty-home', 'my-teaching-schedule', 'availability-preferences', 'my-absences-coverage',
+    'special-class-scheduling', 'substitute-assignment-tracker', 'schedule-cloning-tool', 'exam-timetable-generator', 'calendar-integration',
+    'admin-dashboard',
 ];
 
 function schedRole(): string
@@ -119,11 +127,12 @@ function schedRequirePage(string $slug): void
 /** URL of a scheduling page (with optional query values), or null when the page is not built or not allowed. */
 function schedPageUrl(string $slug, array $query = []): ?string
 {
-    if (!in_array($slug, SCHED_BUILT_PAGES, true) || schedAccess($slug) === null) {
+    if ((!in_array($slug, SCHED_BUILT_PAGES, true) && $slug !== 'overview') || schedAccess($slug) === null) {
         return null;
     }
     $query = array_filter($query, static fn($v): bool => $v !== null && $v !== '');
-    return BASE_URL . '/modules/scheduling/pages/' . $slug . '.php' . ($query ? '?' . http_build_query($query) : '');
+    $path = $slug === 'overview' ? '/modules/scheduling/index.php' : '/modules/scheduling/pages/' . $slug . '.php';
+    return BASE_URL . $path . ($query ? '?' . http_build_query($query) : '');
 }
 
 /** A link to a scheduling page, or its name as plain text while the page is not built. */
@@ -140,7 +149,7 @@ function schedPageLink(string $slug, string $label, string $class = 'sched-link'
 function schedStatusBadge(string $status): string
 {
     $tone = [
-        'done' => 'success', 'approved' => 'success', 'available' => 'success', 'active' => 'success',
+        'done' => 'success', 'approved' => 'success', 'covered' => 'success', 'available' => 'success', 'active' => 'success',
         'open' => 'info', 'submitted' => 'info',
         'pending' => 'warning', 'returned' => 'warning', 'maintenance' => 'warning', 'under repair' => 'warning',
         'closed' => 'muted', 'draft' => 'muted', 'not started' => 'muted', 'inactive' => 'muted',
@@ -181,14 +190,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=8" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=5" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=9" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=6" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=5" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=6" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -361,4 +370,28 @@ function schedContactHours(array $rows): float
 function schedNum(float $n): string
 {
     return rtrim(rtrim(number_format($n, 1), '0'), '.');
+}
+
+/** Live-check lines as the list items of a .sched-livecheck box (same markup as the page scripts draw). */
+function schedLiveCheckItems(array $lines): string
+{
+    $icon = ['ok' => 'ti-circle-check', 'soft' => 'ti-alert-triangle', 'hard' => 'ti-circle-x', 'info' => 'ti-info-circle'];
+    $out = '';
+    foreach ($lines as $l) {
+        $out .= '<li class="is-' . e($l['status']) . '">' . smsIcon($icon[$l['status']] ?? 'ti-info-circle', ['aria-hidden' => 'true'])
+            . '<span class="sched-lc-label">' . e($l['label']) . '</span><span>' . e($l['text']) . '</span></li>';
+    }
+    return $out;
+}
+
+/** Badge for a special class request status. */
+function schedRequestBadge(string $status): string
+{
+    return match ($status) {
+        'draft' => '<span class="badge-sms badge-sms--muted">Draft</span>',
+        'submitted' => '<span class="badge-sms badge-sms--info">Submitted</span>',
+        'returned' => '<span class="badge-sms badge-sms--warning">Returned</span>',
+        'approved' => '<span class="badge-sms badge-sms--success">Approved</span>',
+        default => '<span class="badge-sms badge-sms--muted">' . e(ucfirst($status)) . '</span>',
+    };
 }

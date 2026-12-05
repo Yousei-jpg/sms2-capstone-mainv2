@@ -528,3 +528,44 @@ button.sched-paint-cell:focus-visible { outline: 2px solid var(--sms-primary); o
 /* Faculty Management duties on the teacher grid (P12) */
 .sched-avail.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.45) 0 6px, rgba(148, 163, 184, 0.2) 6px 12px); }
 .sched-avail-key.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.8) 0 3px, rgba(148, 163, 184, 0.3) 3px 6px); }
+
+/* Substitute Assignment Tracker (P17) */
+.sched-cover { border: 1px solid var(--sms-border); border-radius: 10px; padding: 0.65rem 0.85rem; font-size: 0.9rem; }
+.sched-cover.is-picked { border-color: var(--sms-primary); box-shadow: 0 0 0 1px var(--sms-primary); }
+.sched-subs { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.sched-subs li { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.9rem; }
+.sched-subs li:last-child { border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); }
+.sched-subs-rank { font-weight: 700; color: var(--sms-primary); min-width: 1rem; text-align: center; }
+
+/* Exam Timetable Generator (P14) */
+#schedExamEditModal .modal-dialog { max-width: 720px; }
+#schedExamEditModal select.form-select-sm { min-width: 8rem; }
+
+/* Calendar Integration (P25) */
+.sched-cal-icon { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border-radius: 10px; font-size: 1.35rem; flex-shrink: 0; }
+.sched-cal-icon.is-ics { background: var(--sms-primary-xlight); color: var(--sms-primary); }
+.sched-cal-icon.is-google { background: rgba(220, 38, 38, 0.08); color: var(--sms-danger); }
+.sched-check-pill { border: 1px solid var(--sms-border); border-radius: 999px; padding: 0.3rem 0.85rem 0.3rem 2.1rem; margin: 0; font-size: 0.88rem; }
+
+/* Admin Dashboard (P01) */
+.sched-dash-value { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.sched-phases { list-style: none; margin: 0; padding: 0; }
+.sched-phase {
+    display: grid; grid-template-columns: minmax(9rem, 1.3fr) minmax(5rem, 1fr) 2.8rem minmax(8rem, 1.2fr) 1rem;
+    align-items: center; gap: 0.75rem; padding: 0.6rem 0.25rem; border-top: 1px solid var(--sms-border-soft, var(--sms-border));
+    color: inherit; text-decoration: none; font-size: 0.9rem;
+}
+.sched-phases li:first-child .sched-phase { border-top: 0; }
+.sched-phase:hover, .sched-phase:focus-visible { background: var(--sms-surface-muted); color: inherit; }
+.sched-phase-name { font-weight: 600; }
+.sched-phase-pct { font-weight: 700; text-align: right; }
+.sched-phase-note { font-size: 0.8rem; color: var(--sms-text-muted); }
+.sched-phase-bar { display: block; height: 0.45rem; border-radius: 999px; background: var(--sms-surface-muted); overflow: hidden; }
+.sched-phase-bar > span { display: block; height: 100%; border-radius: 999px; }
+.sched-phase-bar.is-done > span { background: var(--sms-success); }
+.sched-phase-bar.is-on > span { background: var(--sms-primary); }
+.sched-phase-bar.is-low > span { background: var(--sms-warning); }
+@media (max-width: 575.98px) {
+    .sched-phase { grid-template-columns: 1fr 2.8rem 1rem; }
+    .sched-phase-bar, .sched-phase-note { grid-column: 1 / -1; }
+}

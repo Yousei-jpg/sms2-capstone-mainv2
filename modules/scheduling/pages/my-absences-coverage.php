@@ -58,7 +58,7 @@ $sourceLabel = static fn(array $a): string => $a['source'] === 'leave'
                             <tbody>
                                 <?php foreach ($absences as $a): ?>
                                     <tr>
-                                        <td class="sched-code"><?= e(date('D j M', strtotime($a['date']))) ?><?= $a['half_day'] ? ' · ' . e($a['half_day']) : '' ?></td>
+                                        <td class="sched-code"><?= e($a['dates_label']) ?><?= $a['half_day'] ? ' · ' . e($a['half_day']) : '' ?></td>
                                         <td><?= e($sourceLabel($a)) ?></td>
                                         <td><?= count($a['classes']) ?></td>
                                         <td><?= $a['status'] === 'covered' ? schedStatusBadge('Covered') : '<span class="badge-sms badge-sms--warning">Pending</span>' ?></td>
@@ -73,11 +73,11 @@ $sourceLabel = static fn(array $a): string => $a['source'] === 'leave'
         </section>
 
         <?php foreach ($absences as $a): ?>
-            <section class="card sched-card" aria-label="Affected classes on <?= e(date('D j M', strtotime($a['date']))) ?>">
+            <section class="card sched-card" aria-label="Affected classes on <?= e($a['dates_label']) ?>">
                 <div class="card-body">
-                    <div class="sched-card-head"><h2><?= smsIcon('ti-calendar-event', ['aria-hidden' => 'true']) ?> Affected classes · <?= e(date('D j M', strtotime($a['date']))) ?></h2></div>
+                    <div class="sched-card-head"><h2><?= smsIcon('ti-calendar-event', ['aria-hidden' => 'true']) ?> Affected classes · <?= e($a['dates_label']) ?></h2></div>
                     <?php if (!$a['classes']): ?>
-                        <p class="text-muted mb-0">You have no classes that day.</p>
+                        <p class="text-muted mb-0">You have no classes on <?= $a['date'] === $a['date_to'] ? 'that day' : 'those days' ?>.</p>
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table sched-table submodule-table">
@@ -85,7 +85,7 @@ $sourceLabel = static fn(array $a): string => $a['source'] === 'leave'
                                 <tbody>
                                     <?php foreach ($a['classes'] as $c): ?>
                                         <tr>
-                                            <td class="text-nowrap"><?= e(date('D j M', strtotime($a['date']))) ?></td>
+                                            <td class="text-nowrap"><?= e(date('D j M', strtotime($c['date']))) ?></td>
                                             <td><strong><?= e($c['subject']) ?></strong> · <?= e($c['section']) ?></td>
                                             <td class="text-nowrap"><?= e(schedTimeRange($c['start'], $c['end'])) ?></td>
                                             <td><?= e($c['room']) ?></td>

@@ -44,6 +44,26 @@
             if (off && window.bootstrap) {
                 window.bootstrap.Offcanvas.getOrCreateInstance(off).hide();
             }
+            var modal = form.hasAttribute('data-sched-close') ? form.closest('.modal') : null;
+            if (modal && window.bootstrap) {
+                window.bootstrap.Modal.getOrCreateInstance(modal).hide();
+            }
+        });
+    });
+
+    // Copy buttons: <button data-sched-copy="#input">.
+    document.querySelectorAll('[data-sched-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var field = document.querySelector(btn.getAttribute('data-sched-copy'));
+            if (!field) { return; }
+            var done = function () { toast('Copied to the clipboard.'); };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(field.value).then(done, function () { field.select(); document.execCommand('copy'); done(); });
+            } else {
+                field.select();
+                document.execCommand('copy');
+                done();
+            }
         });
     });
 

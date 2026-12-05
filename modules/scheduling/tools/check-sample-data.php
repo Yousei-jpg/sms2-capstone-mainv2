@@ -233,8 +233,20 @@ foreach ($proposal['rows'] as [$sec, $sub, $tid, $room, $block, $result]) {
 }
 
 // 9. Special class requests: no clash with weekly rows or with each other; open room; teacher available.
-$specials = array_values(schedSpecialClasses());
+// Drafts may still clash (Staff fixes them before submitting); they are checked by the form only.
+$specials = array_values(array_filter(schedSpecialClasses(), static fn(array $sc): bool => $sc['status'] !== 'draft'));
+foreach (schedSpecialClasses() as $sc) {
+    if (!isset(SCHED_SPECIAL_KINDS[$sc['kind']])) { $err("Special class {$sc['title']}: unknown kind {$sc['kind']}"); }
+    if (!isset($subjects[$sc['subject']])) { $err("Special class {$sc['title']}: subject {$sc['subject']} missing"); }
+    if ($sc['status'] !== 'draft' && !$sc['submitted_at']) { $err("Special class {$sc['title']} is {$sc['status']} without a submitted time"); }
+    if ($sc['status'] === 'draft' && $sc['submitted_at']) { $err("Special class {$sc['title']} is a draft with a submitted time"); }
+}
 foreach ($specials as $i => $sc) {
+    $live = schedSpecialClassCheck($sc, $sc['id']);
+    if ($live['hard'] > 0) {
+        $msgs = array_column(array_filter($live['lines'], static fn(array $l): bool => $l['status'] === 'hard'), 'text');
+        $err("Special class {$sc['title']} is {$sc['status']} but its live check is hard: " . implode('; ', $msgs));
+    }
     $cand = ['section' => '-sc-' . $sc['id'], 'teacher_id' => $sc['teacher_id'], 'room' => $sc['room'],
              'days' => $sc['days'], 'start' => $sc['start'], 'end' => $sc['end']];
     $b = schedTimeBlockByLabel((string) $sc['block']);
@@ -283,12 +295,88 @@ foreach (schedFacultyDutyRows() as $tid => $duties) {
     }
 }
 foreach (schedAbsenceRows() as $aid => $a) {
-    if (!isset($teachers[$a['teacher_id']])) { $err("Absence $aid: teacher missing"); }
-    if ($a['date'] < $termRow['classes_start'] || $a['date'] > $termRow['classes_end']) { $err("Absence $aid is outside the term's classes"); }
-    foreach ($a['substitutes'] as $rowId => $subId) {
-        if (!isset($rows[$rowId]) || $rows[$rowId]['teacher_id'] !== $a['teacher_id']) { $err("Absence $aid: substitute for a row that is not the teacher's"); }
-        if (!isset($teachers[$subId])) { $err("Absence $aid: substitute teacher missing"); }
+    if (!isset($teachers[$a['teacher_id']])) { $err("Absence $aid: teacher missing"); continue; }
+    if ($a['date'] > $a['date_to']) { $err("Absence $aid ends before it starts"); }
+    if ($a['date'] < $termRow['classes_start'] || $a['date_to'] > $termRow['classes_end']) { $err("Absence $aid is outside the term's classes"); }
+    foreach ($a['substitutes'] as $key => $subId) {
+        [$date, $rowId] = array_pad(explode(':', (string) $key, 2), 2, '');
+        $r = $rows[(int) $rowId] ?? null;
+        if (!$r || $r['teacher_id'] !== $a['teacher_id']) { $err("Absence $aid: substitute for a row that is not the teacher's ($key)"); continue; }
+        if ($date < $a['date'] || $date > $a['date_to'] || !in_array((int) date('N', strtotime($date)), $r['days'], true)) {
+            $err("Absence $aid: row $rowId does not meet on $date");
+        }
+        if (!isset($teachers[$subId])) { $err("Absence $aid: substitute teacher missing"); continue; }
+        [$free, $why] = schedTeacherFreeOn($subId, $date, $r['start'], $r['end'], $date . ':' . $rowId);
+        if (!$free) { $err("Absence $aid: substitute {$teachers[$subId]['name']} for $key is not free ($why)"); }
     }
+}
+foreach (schedAbsences() as $aid => $a) {
+    if (!$a['classes']) { $err("Absence $aid affects no class"); }
+    foreach ($a['classes'] as $c) {
+        foreach (schedSubstituteSuggestions($a, $c, 20) as $sug) {
+            [$free] = schedTeacherFreeOn($sug['teacher_id'], $c['date'], $c['start'], $c['end'], $c['key']);
+            if (!$free || $sug['teacher_id'] === $a['teacher_id']) { $err("Absence $aid: suggested {$sug['name']} is not free for {$c['key']}"); }
+        }
+    }
+}
+
+// 12. Exam timetable of the latest job: no section, room or proctor clash; every written class placed.
+$job = schedExamJob();
+if ($job) {
+    $tt = schedExamTimetable($job['settings']);
+    if ($tt['unplaced']) { $err('Exam timetable: not placed: ' . implode(', ', $tt['unplaced'])); }
+    $seen = [];
+    $perDay = [];
+    $expected = [];
+    foreach ($rows as $r) {
+        if (!in_array($subjects[$r['subject']]['kind'], ['PE', 'NSTP'], true)) { $expected[$r['section'] . '|' . $r['subject']] = true; }
+    }
+    $rooms = array_column(schedRooms(), null, 'code');
+    foreach ($tt['exams'] as $ex) {
+        if ($ex['date'] < $tt['period']['from'] || $ex['date'] > $tt['period']['to'] || date('N', strtotime($ex['date'])) === '7') { $err("Exam {$ex['subject']} is outside the exam days"); }
+        foreach ($ex['sittings'] as $st) {
+            $slot = $ex['date'] . '|' . $ex['slot'];
+            foreach (['section' => $st['section'], 'room' => $st['room'], 'proctor' => $st['proctor_id']] as $what => $v) {
+                if (isset($seen["$what|$v|$slot"])) { $err("Exam clash: $what $v twice at $slot"); }
+                $seen["$what|$v|$slot"] = true;
+            }
+            $perDay[$st['section'] . '|' . $ex['date']] = ($perDay[$st['section'] . '|' . $ex['date']] ?? 0) + 1;
+            if ($rooms[$st['room']]['capacity'] < $sections[$st['section']]['max_students']) { $err("Exam {$ex['subject']} {$st['section']}: room too small"); }
+            if (!schedRoomOpenOn($rooms[$st['room']], $ex['date'])) { $err("Exam {$ex['subject']} {$st['section']}: room closed"); }
+            unset($expected[$st['section'] . '|' . $ex['subject']]);
+        }
+    }
+    foreach ($perDay as $k => $n) { if ($n > $job['settings']['max_per_day']) { $err("Exam: $k has $n exams in a day"); } }
+    if ($expected) { $err('Exam timetable misses: ' . implode(', ', array_keys($expected))); }
+}
+
+// 13. Cloning: the new sections of the last clone have no rows; review rows name real programs.
+$clone = schedLastClone();
+if ($clone) {
+    foreach ($clone['new_sections'] as $code) {
+        if (!isset($sections[$code])) { $err("Clone: new section $code missing"); continue; }
+        if ($sections[$code]['status'] !== 'not_started') { $err("Clone: new section $code is {$sections[$code]['status']}, not 'not started'"); }
+    }
+    $preview = schedClonePreview($clone['from_term_id']);
+    if (!$preview) { $err('Clone: source term has no preview'); }
+}
+foreach (schedTerms() as $t) {
+    $pv = schedClonePreview($t['id']);
+    if (!$pv) { continue; }
+    foreach ($pv['review'] as $rv) {
+        if (!isset(schedPrograms()[$rv['program']])) { $err("Clone review row for unknown program {$rv['program']}"); }
+    }
+}
+
+// 14. Super Admin dashboard: activity happened before now and matches the rows it names.
+foreach (schedRecentActivity() as $act) {
+    if ($act['at'] > schedNow()) { $err("Activity '{$act['action']}' is in the future"); }
+}
+foreach (schedSectionRows() as $code => $s) {
+    if ($s['submitted_at'] && $s['submitted_at'] > schedNow()) { $err("$code submitted in the future"); }
+}
+foreach (schedFailedSignIns() as $f) {
+    if ($f['at'] > schedNow()) { $err('Failed sign-in in the future'); }
 }
 foreach (schedAvailabilitySubmissionRows() as $tid => $sub) {
     if (!isset($teachers[$tid])) { $err("Availability submission for missing teacher $tid"); continue; }
@@ -307,5 +395,5 @@ if ($errors) {
     exit(1);
 }
 $n = schedConflictCounts();
-printf("Sample data is consistent: %d rows, %d sections, %d special classes, %d hard / %d soft open conflicts, %d accepted.\n",
+printf("Sample data is consistent: %d rows, %d sections, %d submitted special classes, %d hard / %d soft open conflicts, %d accepted.\n",
     count($rows), count($sections), count($specials), $n['hard'], $n['soft'], $n['accepted']);

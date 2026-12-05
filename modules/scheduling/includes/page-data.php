@@ -227,6 +227,10 @@ function schedSubjects(): array
         'CR201' => $s('Criminal Law 1', 3, 'Major', 'Lecture'),
         'PE301' => $s('Physical Education', 2, 'PE', 'PE / Gym'),
         'PE302' => $s('Physical Education 2', 2, 'PE', 'PE / Gym'),
+        // Taken only through special classes in this sample (not in schedCurriculum()).
+        'HM205' => $s('Kitchen Essentials (lab)', 3, 'Major', 'Lecture'),
+        'CJ311' => $s('Criminal Investigation', 3, 'Major', 'Lecture'),
+        'NSTP2' => $s('National Service Training Program 2', 3, 'NSTP', 'PE / Gym'),
     ];
 }
 
@@ -326,11 +330,11 @@ function schedTeacherRows(): array
                 [[1, 3, 5], '07:00', '12:00', 'available'], [[3], '13:00', '17:00', 'available'],
                 [[5], '13:00', '17:00', 'preferred'], [[6], '08:00', '17:00', 'available']],
                 'prefers Friday afternoons'),
-        9 => $t('Ms. Ana Dizon', 'General Education', 16, ['PE301', 'PE302'], [], 'availability not submitted'),
+        9 => $t('Ms. Ana Dizon', 'General Education', 16, ['PE301', 'PE302', 'NSTP2'], [], 'availability not submitted'),
         10 => $t('Dr. Liza Manalo', 'College of Business Administration', 21, ['BA101', 'BA103', 'GE303'], [], 'availability not submitted'),
         11 => $t('Mr. Jose Rivera', 'College of Business Administration', 18, ['BA102', 'BA104'], [], 'availability not submitted'),
-        12 => $t('Ms. Grace Tan', 'College of Hospitality Management', 15, ['HM101'], [], 'availability not submitted'),
-        13 => $t('Mr. Allan Bernardo', 'College of Criminology', 18, ['CR201'], [], 'availability not submitted'),
+        12 => $t('Ms. Grace Tan', 'College of Hospitality Management', 15, ['HM101', 'HM205'], [], 'availability not submitted'),
+        13 => $t('Mr. Allan Bernardo', 'College of Criminology', 18, ['CR201', 'CJ311'], [], 'availability not submitted'),
     ];
 }
 
@@ -518,30 +522,44 @@ function schedAutoAssignProposal(): array
 /**
  * Special class requests (scheduling_special_classes + _meetings): make-up,
  * extra lab or petition classes outside the regular rows. Every request uses a
- * time block; with a date it meets once on that date, without one every week. status: submitted (DB 'pending'),
- * returned (needs a schema change), approved.
+ * time block; with a date it meets once on that date, without one every week. status: draft,
+ * submitted (DB 'pending'), returned (needs a schema change), approved.
+ * students = how many attend (a section's size, or the students named in a petition).
  */
 function schedSpecialClassRows(): array
 {
-    $sc = static fn(array $r): array => $r + ['date' => null,
+    $sc = static fn(array $r): array => $r + ['date' => null, 'attachment' => null, 'submitted_at' => null,
         'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null];
     return [
-        301 => $sc(['title' => 'HM205 lab', 'kind' => 'Extra lab', 'group' => 'BSHM-42001', 'subject' => 'HM205',
+        301 => $sc(['title' => 'HM205 lab', 'kind' => 'laboratory', 'group' => 'BSHM-42001', 'students' => 30, 'subject' => 'HM205',
             'subject_name' => 'Kitchen Essentials (lab)', 'teacher_id' => 12, 'room' => 'MB-210',
             'block' => 'SAT-L1', 'date' => '2026-08-22',
             'encoder' => 'Nina Torres', 'submitted_at' => '2026-07-20 07:25', 'status' => 'submitted',
             'reason' => 'A second lab meeting is needed before the practical exam.']),
-        302 => $sc(['title' => 'NSTP2 make-up', 'kind' => 'Make-up class', 'group' => 'BSIT-42003', 'subject' => 'NSTP2',
+        302 => $sc(['title' => 'NSTP2 make-up', 'kind' => 'makeup', 'group' => 'BSIT-42003', 'students' => 40, 'subject' => 'NSTP2',
             'subject_name' => 'National Service Training Program 2', 'teacher_id' => 9, 'room' => 'COURT',
             'block' => 'WED-PE', 'date' => '2026-08-26',
             'encoder' => 'Ana Cruz', 'submitted_at' => '2026-07-15 09:40', 'status' => 'submitted',
             'reason' => 'Replaces the Saturday meeting lost to the campus event on 22 Aug.']),
-        303 => $sc(['title' => 'CJ311 petition', 'kind' => 'Petition class', 'group' => '12 students', 'subject' => 'CJ311',
+        303 => $sc(['title' => 'CJ311 petition', 'kind' => 'petition', 'group' => '12 students', 'students' => 12, 'subject' => 'CJ311',
             'subject_name' => 'Criminal Investigation', 'teacher_id' => 13, 'room' => 'MB-210', 'block' => 'SAT-L2',
-            'encoder' => 'Carlo Santos', 'submitted_at' => '2026-07-19 14:10', 'status' => 'submitted',
-            'reason' => '12 irregular students need CJ311 to graduate this term.']),
+            'encoder' => 'Carlo Santos', 'submitted_at' => '2026-07-19 14:10', 'status' => 'submitted', 'attachment' => 'petition_CJ311.pdf',
+            'reason' => '12 irregular students need CJ311 to graduate this term (petition signed by the students and the Dean).']),
+        // Ana's draft (mockup p26): the teacher already teaches at that time, so it can't be submitted yet.
+        304 => $sc(['title' => 'IT311 petition', 'kind' => 'petition', 'group' => '9 students', 'students' => 9, 'subject' => 'IT311',
+            'subject_name' => 'Platform Technologies (lab)', 'teacher_id' => 3, 'room' => 'CL-201', 'block' => 'SAT-L2',
+            'encoder' => 'Ana Cruz', 'status' => 'draft', 'attachment' => 'petition_IT311.pdf',
+            'reason' => 'Subject not offered to these students this term; 9 graduating students need it (petition signed by the students and the Dean, attached).']),
     ];
 }
+
+/** Kinds of special class (scheduling_special_classes.class_type). */
+const SCHED_SPECIAL_KINDS = [
+    'petition' => 'Petition class',
+    'makeup' => 'Make-up class',
+    'laboratory' => 'Laboratory class',
+    'irregular' => 'Irregular class',
+];
 
 /** Published versions of the schedule (scheduling_schedules, status published/archived), newest first. */
 function schedPublishedVersions(): array
@@ -616,14 +634,21 @@ function schedFacultyDutyRows(): array
 /**
  * Absences received from other modules (scheduling_absence_requests): approved
  * leave (leave.approved from Faculty Management) and missed classes
- * (attendance.no_show). substitutes = schedule row id => substitute teacher id.
- * status: pending (a class still needs cover) or covered.
+ * (attendance.no_show). date = first day, date_to = last day (same day for one day).
+ * substitutes = 'Y-m-d:row id' => substitute teacher id (one class on one date).
+ * The status (pending until every class is covered) is worked out in schedAbsences().
  */
 function schedAbsenceRows(): array
 {
     return [
-        401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'half_day' => null, 'source' => 'leave',
-                'category' => 'Official business', 'received_at' => '2026-07-20 09:02', 'substitutes' => []],
+        401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'date_to' => '2026-08-26', 'half_day' => null, 'source' => 'leave',
+                'category' => 'Official business', 'received_at' => '2026-07-20 09:02', 'approved_at' => '2026-07-20 09:02', 'substitutes' => []],
+        402 => ['teacher_id' => 7, 'date' => '2026-08-27', 'date_to' => '2026-08-28', 'half_day' => null, 'source' => 'leave',
+                'category' => 'Personal leave', 'received_at' => '2026-07-18 15:40', 'approved_at' => '2026-07-18 15:40',
+                'substitutes' => ['2026-08-28:173' => 2]],
+        403 => ['teacher_id' => 8, 'date' => '2026-08-29', 'date_to' => '2026-08-29', 'half_day' => null, 'source' => 'leave',
+                'category' => 'Official business', 'received_at' => '2026-07-14 11:20', 'approved_at' => '2026-07-14 11:20',
+                'substitutes' => ['2026-08-29:177' => 9]],
     ];
 }
 
@@ -653,6 +678,158 @@ function schedSetupChecklist(): array
 function schedRoomClosureHistory(): array
 {
     return ['CL-204' => 3];
+}
+
+// ================================================================ SOURCE: schedule cloning
+
+/**
+ * What cloning a closed term would copy, by program (counts of the source
+ * term's sections and rows), its weekly special classes, and the rows that need review because their
+ * teacher, room or time block no longer exists. Back end: COUNT(*) over the
+ * source term's scheduling_schedule_entries joined to faculty, rooms and blocks.
+ */
+function schedCloneSource(int $termId): ?array
+{
+    $sources = [
+        1 => [
+            'programs' => ['BSIT' => [12, 70], 'BSCS' => [2, 11], 'BSBA' => [1, 8], 'BSHM' => [1, 5], 'BSCrim' => [1, 3], 'BSEd' => [0, 0]],
+            'special' => 1,
+            'review' => [
+                ['program' => 'BSIT', 'section' => 'BSIT-41004', 'subject' => 'IT303', 'reason' => 'Teacher Mr. Dan Uy is inactive (resigned)'],
+                ['program' => 'BSIT', 'section' => 'BSIT-42004', 'subject' => 'IT222', 'reason' => 'Time block TTh-D (12:00 – 1:30 PM) no longer exists'],
+                ['program' => 'BSBA', 'section' => 'BSBA-41005', 'subject' => 'BA103', 'reason' => 'Room MB-108 is inactive'],
+            ],
+        ],
+        2 => [
+            'programs' => ['BSIT' => [11, 64], 'BSCS' => [2, 10], 'BSBA' => [1, 8], 'BSHM' => [1, 5], 'BSCrim' => [1, 3], 'BSEd' => [0, 0]],
+            'special' => 2,
+            'review' => [
+                ['program' => 'BSIT', 'section' => 'BSIT-42002', 'subject' => 'IT305', 'reason' => 'Teacher Mr. Dan Uy is inactive (resigned)'],
+            ],
+        ],
+        3 => [
+            'programs' => ['BSIT' => [2, 4], 'BSCS' => [0, 0], 'BSBA' => [1, 2], 'BSHM' => [0, 0], 'BSCrim' => [0, 0], 'BSEd' => [0, 0]],
+            'special' => 0,
+            'review' => [],
+        ],
+    ];
+    return $sources[$termId] ?? null;
+}
+
+/** The last clone into the open term (scheduling_clone_jobs), or null when it was never cloned. */
+function schedLastClone(): ?array
+{
+    return ['from_term_id' => 1, 'at' => '2026-07-07 14:10', 'by' => 'Admin', 'new_sections' => ['BSIT-41008', 'BSIT-42005']];
+}
+
+// ================================================================ SOURCE: exams
+
+/** Exam periods of the open term (scheduling_exam_periods). */
+function schedExamPeriods(): array
+{
+    return [
+        'prelim' => ['name' => 'Prelim', 'from' => '2026-09-21', 'to' => '2026-09-26'],
+        'midterm' => ['name' => 'Midterm', 'from' => '2026-10-19', 'to' => '2026-10-24'],
+        'final' => ['name' => 'Final', 'from' => '2026-12-07', 'to' => '2026-12-12'],
+    ];
+}
+
+/** Exam slots of a day, in order; "slots per day" uses the first N. */
+const SCHED_EXAM_SLOTS = [['07:30', '09:00'], ['09:30', '11:00'], ['13:00', '14:30'], ['15:00', '16:30'], ['17:00', '18:30']];
+
+/** Rooms the exam solver may use. */
+const SCHED_EXAM_ROOM_SETS = [
+    'lecture_lab' => ['Lecture rooms + labs', ['Lecture', 'Computer lab', 'Science lab']],
+    'lecture' => ['Lecture rooms only', ['Lecture']],
+    'all' => ['All rooms except PE / Gym', ['Lecture', 'Computer lab', 'Science lab', 'Audio-visual']],
+];
+
+/**
+ * Before the class schedule is published the generator may run as a trial on
+ * the draft, so the officer can see the exam load early. Publish Exams stays
+ * locked until the class schedule is published. Set to false to lock the page.
+ */
+const SCHED_EXAMS_TRIAL_ON_DRAFT = true;
+
+/**
+ * The latest exam solver job (scheduling_solver_jobs, kind 'exam') with the
+ * settings it ran with, or null. on = 'draft' (trial) or 'published'.
+ */
+function schedExamJob(): ?array
+{
+    return [
+        'job_id' => 58, 'finished_at' => '2026-07-20 08:12', 'seconds' => 6, 'on' => 'draft', 'published_at' => null,
+        'settings' => ['period' => 'prelim', 'slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2],
+    ];
+}
+
+// ================================================================ SOURCE: calendar
+
+/** The teacher's private calendar feed (scheduling_calendar_tokens), or null when none was made yet. */
+function schedCalendarFeed(int $teacherId): ?array
+{
+    return [
+        1 => ['token' => 'f7c1e2d94b0a6c3e8d5f2a1b7c9e0d4f3a6b8c2e5d1f9ab4', 'created_at' => '2026-07-06 10:15', 'last_used_at' => null,
+              'include' => ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true]],
+    ][$teacherId] ?? null;
+}
+
+// ================================================================ SOURCE: Super Admin dashboard
+
+/** The time the pages treat as now. Back end: date('Y-m-d H:i'). */
+function schedNow(): string
+{
+    return schedToday() . ' 09:10';
+}
+
+/**
+ * Active accounts per role (users, is_active = 1). Back end: GROUP BY role.
+ * Staff and Faculty follow the sample's encoders and teachers so every page agrees.
+ */
+function schedAccountCounts(): array
+{
+    return [
+        'superadmin' => 1,
+        'sms_admin' => 2,
+        'academic_officer' => 1,
+        'staff' => count(array_unique(array_filter(array_column(schedSectionRows(), 'assigned_to')))),
+        'faculty' => count(schedTeacherRows()),
+    ];
+}
+
+/** Latest audit entries (activity logs), newest first. role null = the system or an unknown user. */
+function schedRecentActivity(): array
+{
+    return [
+        ['at' => '2026-07-20 09:02', 'user' => 'System', 'role' => null, 'action' => 'Leave received from Faculty Management: Prof. Mark Villanueva, Wed 26 Aug'],
+        ['at' => '2026-07-20 08:29', 'user' => 'Dr. Elena Ramos', 'role' => 'academic_officer', 'action' => 'Ran the full conflict check'],
+        ['at' => '2026-07-20 08:24', 'user' => 'Ana Cruz', 'role' => 'staff', 'action' => 'Submitted BSIT-41003 for review'],
+        ['at' => '2026-07-20 08:12', 'user' => 'System', 'role' => null, 'action' => 'Exam solver job #58 finished (Prelim trial on the draft)'],
+        ['at' => '2026-07-20 07:40', 'user' => 'System', 'role' => null, 'action' => 'Auto-Assign job #57 finished (4 sections)'],
+        ['at' => '2026-07-20 07:25', 'user' => 'Nina Torres', 'role' => 'staff', 'action' => 'Submitted special class HM205 lab'],
+        ['at' => '2026-07-19 21:14', 'user' => 'Unknown', 'role' => null, 'action' => '5 failed sign-ins for j.reyes@bcp.edu.ph'],
+        ['at' => '2026-07-19 14:10', 'user' => 'Carlo Santos', 'role' => 'staff', 'action' => 'Submitted special class CJ311 petition'],
+    ];
+}
+
+/** Failed sign-ins (login attempts), newest first: [at, account, attempts]. */
+function schedFailedSignIns(): array
+{
+    return [
+        ['at' => '2026-07-20 07:58', 'account' => 'm.villanueva@bcp.edu.ph', 'attempts' => 2],
+        ['at' => '2026-07-19 21:14', 'account' => 'j.reyes@bcp.edu.ph', 'attempts' => 5],
+        ['at' => '2026-07-17 18:30', 'account' => 'r.flores@bcp.edu.ph', 'attempts' => 1],
+    ];
+}
+
+/** Open account requests (new account, password reset, role change). forwarded = sent on by the Admin. */
+function schedAccountRequests(): array
+{
+    return [
+        ['type' => 'New account', 'for' => 'Ms. Lea Santos (Staff)', 'at' => '2026-07-18 10:20', 'forwarded' => true],
+        ['type' => 'Role change', 'for' => 'Ms. Rina Flores → Academic Officer', 'at' => '2026-07-19 09:15', 'forwarded' => true],
+        ['type' => 'Password reset', 'for' => 'j.reyes@bcp.edu.ph', 'at' => '2026-07-20 07:05', 'forwarded' => false],
+    ];
 }
 
 // ================================================================ DERIVED (keep in the back-end phase)
@@ -1049,6 +1226,7 @@ function schedSpecialClasses(): array
         $r['end'] = $b['end_time'] ?? '';
         $r['days'] = $r['date'] !== null ? [(int) date('N', strtotime($r['date']))] : ($b['days'] ?? []);
         $r['id'] = $id;
+        $r['kind_label'] = SCHED_SPECIAL_KINDS[$r['kind']] ?? $r['kind'];
         $r['teacher'] = $teachers[$r['teacher_id']]['name'] ?? '';
         $r['when'] = $r['date'] !== null
             ? date('D, j M', strtotime($r['date'])) . ' ' . schedTimeRange($r['start'], $r['end'])
@@ -1123,10 +1301,14 @@ function schedReviewItems(): array
             'section' => $s];
     }
     foreach (schedSpecialClasses() as $r) {
+        if ($r['status'] === 'draft') {
+            continue;   // a draft has not left Staff yet
+        }
+        $check = schedSpecialClassCheck($r, $r['id']);
         $items[] = ['key' => 'sc-' . $r['id'], 'kind' => 'special', 'code' => $r['group'], 'title' => $r['title'] . ' · ' . $r['group'],
             'type' => 'Special class', 'encoder' => $r['encoder'], 'submitted_at' => $r['submitted_at'], 'status' => $r['status'],
-            'hard' => 0, 'soft' => 0, 'reviewed_by' => $r['reviewed_by'], 'reviewed_at' => $r['reviewed_at'],
-            'review_comment' => $r['review_comment'], 'special' => $r];
+            'hard' => $check['hard'], 'soft' => $check['soft'], 'reviewed_by' => $r['reviewed_by'], 'reviewed_at' => $r['reviewed_at'],
+            'review_comment' => $r['review_comment'], 'special' => $r, 'check' => $check];
     }
     return $items;
 }
@@ -1210,7 +1392,30 @@ function schedTeacherScheduleRows(int $teacherId): array
     return array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['teacher_id'] === $teacherId));
 }
 
-/** Absences of one teacher (or all) with the classes they affect and who covers each. */
+/** Every date from $from to $to ('Y-m-d'), both included. */
+function schedDateRange(string $from, string $to): array
+{
+    $out = [];
+    for ($t = strtotime($from); $t <= strtotime($to); $t = strtotime('+1 day', $t)) {
+        $out[] = date('Y-m-d', $t);
+    }
+    return $out;
+}
+
+/** 'Wed 26 Aug' or 'Thu 27 – Fri 28 Aug' (month shown once when it is the same). */
+function schedDateSpan(string $from, string $to): string
+{
+    if ($from === $to) {
+        return date('D j M', strtotime($from));
+    }
+    $sameMonth = substr($from, 0, 7) === substr($to, 0, 7);
+    return date($sameMonth ? 'D j' : 'D j M', strtotime($from)) . ' – ' . date('D j M', strtotime($to));
+}
+
+/**
+ * Absences of one teacher (or all) with the classes they affect on each date
+ * and who covers each. status: pending until every class is covered.
+ */
 function schedAbsences(?int $teacherId = null): array
 {
     $teachers = schedTeacherRows();
@@ -1219,18 +1424,24 @@ function schedAbsences(?int $teacherId = null): array
         if ($teacherId !== null && $a['teacher_id'] !== $teacherId) {
             continue;
         }
-        $day = (int) date('N', strtotime($a['date']));
         $classes = [];
-        foreach (schedScheduleRows() as $r) {
-            if ($r['teacher_id'] === $a['teacher_id'] && in_array($day, $r['days'], true)) {
-                $sub = $a['substitutes'][$r['id']] ?? null;
-                $classes[] = $r + ['substitute_id' => $sub, 'substitute' => $sub ? ($teachers[$sub]['name'] ?? '') : null];
+        foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
+            $day = (int) date('N', strtotime($date));
+            foreach (schedScheduleRows() as $r) {
+                if ($r['teacher_id'] !== $a['teacher_id'] || !in_array($day, $r['days'], true)) {
+                    continue;
+                }
+                $key = $date . ':' . $r['id'];
+                $sub = $a['substitutes'][$key] ?? null;
+                $classes[] = $r + ['date' => $date, 'key' => $key, 'substitute_id' => $sub,
+                                   'substitute' => $sub ? ($teachers[$sub]['name'] ?? '') : null];
             }
         }
-        usort($classes, static fn(array $x, array $y): int => strcmp($x['start'], $y['start']));
-        $covered = $classes && !array_filter($classes, static fn(array $c): bool => $c['substitute_id'] === null);
+        usort($classes, static fn(array $x, array $y): int => [$x['date'], $x['start']] <=> [$y['date'], $y['start']]);
+        $coveredCount = count(array_filter($classes, static fn(array $c): bool => $c['substitute_id'] !== null));
         $out[$id] = $a + ['id' => $id, 'teacher' => $teachers[$a['teacher_id']]['name'] ?? '', 'classes' => $classes,
-                          'status' => $covered ? 'covered' : 'pending'];
+                          'covered_count' => $coveredCount, 'dates_label' => schedDateSpan($a['date'], $a['date_to']),
+                          'status' => $classes && $coveredCount === count($classes) ? 'covered' : 'pending'];
     }
     return $out;
 }
@@ -1250,7 +1461,9 @@ function schedTeacherWeek(int $teacherId, string $monday): array
     $term = schedCurrentTerm();
     $absenceByDate = [];
     foreach (schedAbsences($teacherId) as $a) {
-        $absenceByDate[$a['date']] = $a;
+        foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
+            $absenceByDate[$date] = $a;
+        }
     }
     $items = [];
     foreach (schedTeacherScheduleRows($teacherId) as $r) {
@@ -1266,7 +1479,7 @@ function schedTeacherWeek(int $teacherId, string $monday): array
                 $item['kind'] = 'leave';
                 $item['absence'] = $a;
                 foreach ($a['classes'] as $c) {
-                    if ($c['id'] === $r['id']) {
+                    if ($c['id'] === $r['id'] && $c['date'] === $date) {
                         $item['substitute'] = $c['substitute'];
                     }
                 }
@@ -1276,4 +1489,501 @@ function schedTeacherWeek(int $teacherId, string $monday): array
     }
     usort($items, static fn(array $x, array $y): int => [$x['date'], $x['start']] <=> [$y['date'], $y['start']]);
     return $items;
+}
+
+// ---------------------------------------------------------------- special class check (P13)
+
+/** Kinds of availability met by every 15 minutes of a meeting on $day ('none' = outside every submitted slot). */
+function schedAvailabilityKinds(array $teacher, int $day, string $start, string $end): array
+{
+    $kinds = [];
+    for ($m = schedMinutes($start); $m < schedMinutes($end); $m += 15) {
+        $k = 'none';
+        foreach ($teacher['availability'] as [$days, $from, $to, $kind]) {
+            if (in_array($day, $days, true) && schedMinutes($from) <= $m && $m < schedMinutes($to)) {
+                $k = $kind;
+            }
+        }
+        $kinds[$k] = true;
+    }
+    return array_keys($kinds);
+}
+
+/**
+ * The live check of a special class request, the same rules as the form's
+ * check in special-class.js. $req needs teacher_id, room, block, date (or
+ * null = weekly), subject, students and group. Returns lines
+ * [label, status ok|soft|hard|info, text] plus hard / soft counts.
+ */
+function schedSpecialClassCheck(array $req, ?int $ownId = null): array
+{
+    $lines = [];
+    $teacher = schedTeachers()[$req['teacher_id']] ?? null;
+    $block = schedTimeBlockByLabel((string) $req['block']);
+    $room = schedRoomByCode((string) $req['room']);
+    $subject = schedSubjects()[$req['subject']] ?? null;
+    $term = schedCurrentTerm();
+    if (!$teacher || !$block || !$room || !$subject) {
+        return ['lines' => [['label' => 'Check', 'status' => 'info', 'text' => 'Choose a subject, teacher, time block and room to run the check.']],
+                'hard' => 0, 'soft' => 0];
+    }
+    $date = $req['date'] ?? null;
+    $days = $date !== null ? [(int) date('N', strtotime($date))] : $block['days'];
+    $start = $block['start_time'];
+    $end = $block['end_time'];
+    $when = $date !== null
+        ? date('D j M', strtotime($date)) . ' ' . schedTimeRange($start, $end)
+        : schedDaysShort($days) . ' ' . schedTimeRange($start, $end) . ' every week';
+    $hits = static fn(array $x): bool => (bool) array_intersect($x['days'], $days)
+        && schedMinutes($x['start']) < schedMinutes($end) && schedMinutes($start) < schedMinutes($x['end']);
+
+    // Other bookings at that time: weekly rows, then other special classes that are not drafts.
+    $others = array_values(array_filter(schedScheduleRows(), $hits));
+    foreach (schedSpecialClasses() as $o) {
+        if ($o['id'] === $ownId || $o['status'] === 'draft' || !$hits($o)) {
+            continue;
+        }
+        if ($date !== null && $o['date'] !== null && $o['date'] !== $date) {
+            continue;
+        }
+        $others[] = ['section' => $o['group'], 'subject' => $o['subject'], 'teacher_id' => $o['teacher_id'], 'room' => $o['room'],
+                     'days' => $o['days'], 'start' => $o['start'], 'end' => $o['end'], 'special' => true];
+    }
+
+    if ($date !== null && !in_array((int) date('N', strtotime($date)), $block['days'], true)) {
+        $lines[] = ['label' => 'Date', 'status' => 'hard', 'text' => date('D j M', strtotime($date)) . ' is not a day of block ' . $block['label'] . ' (' . schedDaysShort($block['days']) . ')'];
+    } elseif ($date !== null && $term && ($date < $term['classes_start'] || $date > $term['classes_end'])) {
+        $lines[] = ['label' => 'Date', 'status' => 'hard', 'text' => 'Outside the term\'s classes (' . date('j M', strtotime($term['classes_start'])) . ' – ' . date('j M', strtotime($term['classes_end'])) . ')'];
+    }
+
+    $tClash = null;
+    foreach ($others as $o) { if ($o['teacher_id'] === $teacher['id']) { $tClash = $o; break; } }
+    $lines[] = $tClash
+        ? ['label' => 'Teacher', 'status' => 'hard', 'text' => $teacher['name'] . ' already teaches ' . $tClash['subject'] . ' · ' . $tClash['section']
+            . ' on ' . schedDaysShort(array_values(array_intersect($tClash['days'], $days))) . ' ' . schedTimeRange($tClash['start'], $tClash['end']) . ' in ' . $tClash['room']]
+        : ['label' => 'Teacher', 'status' => 'ok', 'text' => $teacher['name'] . ' is free ' . $when];
+
+    if (!in_array($req['subject'], $teacher['subjects'], true)) {
+        $lines[] = ['label' => 'Qualification', 'status' => 'hard', 'text' => $teacher['name'] . ' is not qualified for ' . $req['subject']];
+    }
+
+    $roomOpen = $room['status'] === 'available'
+        || ($room['status'] === 'under_repair' && $date !== null && $room['unavailable_until'] !== null && $date > $room['unavailable_until']);
+    $rClash = null;
+    foreach ($others as $o) { if ($o['room'] === $room['code']) { $rClash = $o; break; } }
+    if (!$roomOpen) {
+        $lines[] = ['label' => 'Room', 'status' => 'hard', 'text' => $room['code'] . ' is ' . ($room['status'] === 'inactive' ? 'inactive' : 'under maintenance'
+            . ($room['unavailable_until'] ? ' until ' . date('j M', strtotime($room['unavailable_until'])) : ''))];
+    } elseif ($room['room_type'] !== $subject['room_type']) {
+        $lines[] = ['label' => 'Room', 'status' => 'hard', 'text' => $req['subject'] . ' needs a ' . strtolower($subject['room_type']) . ' room; ' . $room['code'] . ' is ' . strtolower($room['room_type'])];
+    } elseif ($room['capacity'] < (int) $req['students']) {
+        $lines[] = ['label' => 'Room', 'status' => 'hard', 'text' => $room['code'] . ' has ' . $room['capacity'] . ' seats for ' . (int) $req['students'] . ' students'];
+    } elseif ($rClash) {
+        $lines[] = ['label' => 'Room', 'status' => 'hard', 'text' => $room['code'] . ' is used by ' . $rClash['section'] . ' (' . $rClash['subject'] . ') at that time'];
+    } else {
+        $lines[] = ['label' => 'Room', 'status' => 'ok', 'text' => $room['code'] . ' is free · ' . $room['capacity'] . ' seats'];
+    }
+
+    if (isset(schedSectionRows()[$req['group']])) {
+        $sClash = null;
+        foreach ($others as $o) { if ($o['section'] === $req['group']) { $sClash = $o; break; } }
+        $lines[] = $sClash
+            ? ['label' => 'Section', 'status' => 'hard', 'text' => $req['group'] . ' already has ' . $sClash['subject'] . ' at that time']
+            : ['label' => 'Section', 'status' => 'ok', 'text' => $req['group'] . ' has no other class at that time'];
+    }
+
+    if ($date === null) {
+        $load = $teacher['load_units'] + $subject['units'];
+        $lines[] = $load > $teacher['max_units']
+            ? ['label' => 'Teacher load', 'status' => 'hard', 'text' => $teacher['load_units'] . ' → ' . $load . ' of ' . $teacher['max_units'] . ' units — over the limit']
+            : ['label' => 'Teacher load', 'status' => 'ok', 'text' => $teacher['load_units'] . ' → ' . $load . ' of ' . $teacher['max_units'] . ' units'];
+    } else {
+        $lines[] = ['label' => 'Teacher load', 'status' => 'info', 'text' => 'One meeting · no change to the ' . $teacher['load_units'] . ' units'];
+    }
+
+    if ($date !== null) {
+        foreach (schedAbsences($teacher['id']) as $a) {
+            if ($date >= $a['date'] && $date <= $a['date_to']) {
+                $lines[] = ['label' => 'Availability', 'status' => 'hard', 'text' => $teacher['name'] . ' is on leave that day'];
+                break;
+            }
+        }
+    }
+    $duty = null;
+    foreach (schedFacultyDutyRows()[$teacher['id']] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
+        if (array_intersect($dDays, $days) && schedMinutes($dFrom) < schedMinutes($end) && schedMinutes($start) < schedMinutes($dTo)) {
+            $duty = $dLabel;
+        }
+    }
+    if ($duty !== null) {
+        $lines[] = ['label' => 'Availability', 'status' => 'hard', 'text' => 'On the teacher\'s ' . $duty . ' duty (Faculty Management)'];
+    } elseif (!$teacher['availability']) {
+        $lines[] = ['label' => 'Availability', 'status' => 'info', 'text' => $teacher['name'] . ' has not submitted availability yet'];
+    } else {
+        $kinds = [];
+        foreach ($days as $d) {
+            $kinds = array_merge($kinds, schedAvailabilityKinds($teacher, $d, $start, $end));
+        }
+        if (in_array('none', $kinds, true) || in_array('unavailable', $kinds, true)) {
+            $lines[] = ['label' => 'Availability', 'status' => 'hard', 'text' => 'Outside the teacher\'s submitted availability'];
+        } elseif (in_array('prefer_not', $kinds, true)) {
+            $lines[] = ['label' => 'Availability', 'status' => 'soft', 'text' => 'Teacher marked this time as \'prefer not\''];
+        } else {
+            $lines[] = ['label' => 'Availability', 'status' => 'ok', 'text' => 'Inside the teacher\'s submitted availability'];
+        }
+    }
+    $hard = count(array_filter($lines, static fn(array $l): bool => $l['status'] === 'hard'));
+    $soft = count(array_filter($lines, static fn(array $l): bool => $l['status'] === 'soft'));
+    return ['lines' => $lines, 'hard' => $hard, 'soft' => $soft];
+}
+
+// ---------------------------------------------------------------- substitutes (P17)
+
+/**
+ * Is the teacher free on $date from $start to $end? Looks at weekly rows,
+ * Faculty Management duties, leave, other substitute duties and special
+ * classes, then the submitted availability. $skipKey = a substitute duty to
+ * ignore (the class being covered). Returns [free, why-not or '', prefer_not].
+ */
+function schedTeacherFreeOn(int $teacherId, string $date, string $start, string $end, string $skipKey = ''): array
+{
+    $teacher = schedTeachers()[$teacherId] ?? null;
+    if (!$teacher) {
+        return [false, 'unknown teacher', false];
+    }
+    $day = (int) date('N', strtotime($date));
+    $a = schedMinutes($start);
+    $b = schedMinutes($end);
+    $over = static fn(string $s, string $e): bool => schedMinutes($s) < $b && $a < schedMinutes($e);
+    foreach (schedScheduleRows() as $r) {
+        if ($r['teacher_id'] === $teacherId && in_array($day, $r['days'], true) && $over($r['start'], $r['end'])) {
+            return [false, 'teaches ' . $r['subject'] . ' · ' . $r['section'] . ' then', false];
+        }
+    }
+    foreach (schedFacultyDutyRows()[$teacherId] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
+        if (in_array($day, $dDays, true) && $over($dFrom, $dTo)) {
+            return [false, $dLabel . ' duty then', false];
+        }
+    }
+    foreach (schedAbsences() as $abs) {
+        if ($abs['teacher_id'] === $teacherId && $date >= $abs['date'] && $date <= $abs['date_to']) {
+            return [false, 'on leave that day', false];
+        }
+        foreach ($abs['classes'] as $c) {
+            if ($c['substitute_id'] === $teacherId && $c['key'] !== $skipKey && $c['date'] === $date && $over($c['start'], $c['end'])) {
+                return [false, 'already covering ' . $c['subject'] . ' then', false];
+            }
+        }
+    }
+    foreach (schedSpecialClasses() as $sc) {
+        if ($sc['teacher_id'] === $teacherId && $sc['status'] !== 'draft' && in_array($day, $sc['days'], true)
+            && ($sc['date'] === null || $sc['date'] === $date) && $over($sc['start'], $sc['end'])) {
+            return [false, 'has the special class ' . $sc['title'] . ' then', false];
+        }
+    }
+    if ($teacher['availability']) {
+        $kinds = schedAvailabilityKinds($teacher, $day, $start, $end);
+        if (in_array('none', $kinds, true) || in_array('unavailable', $kinds, true)) {
+            return [false, 'not available then', false];
+        }
+        return [true, '', in_array('prefer_not', $kinds, true)];
+    }
+    return [true, '', false];
+}
+
+/**
+ * Ranked substitutes for one affected class: free at that time first, then
+ * qualified for the subject, then under the unit limit, then lightest load.
+ */
+function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3): array
+{
+    $out = [];
+    foreach (schedTeachers() as $t) {
+        if ($t['id'] === $absence['teacher_id']) {
+            continue;
+        }
+        [$free, , $preferNot] = schedTeacherFreeOn($t['id'], $class['date'], $class['start'], $class['end'], $class['key']);
+        if (!$free) {
+            continue;
+        }
+        $qualified = in_array($class['subject'], $t['subjects'], true);
+        $under = $t['load_units'] < $t['max_units'];
+        $out[] = ['teacher_id' => $t['id'], 'name' => $t['name'], 'qualified' => $qualified, 'under_limit' => $under,
+                  'prefer_not' => $preferNot, 'load' => $t['load_units'], 'max' => $t['max_units'], 'no_availability' => !$t['availability'],
+                  'rank' => [$qualified ? 0 : 1, $under ? 0 : 1, $preferNot ? 1 : 0, $t['load_units'], $t['id']]];
+    }
+    usort($out, static fn(array $x, array $y): int => $x['rank'] <=> $y['rank']);
+    return array_slice($out, 0, $limit);
+}
+
+// ---------------------------------------------------------------- exam timetable (P14)
+
+/** Rooms open on $date (under repair until an earlier date counts as open). */
+function schedRoomOpenOn(array $room, string $date): bool
+{
+    return $room['status'] === 'available'
+        || ($room['status'] === 'under_repair' && $room['unavailable_until'] !== null && $date > $room['unavailable_until']);
+}
+
+/**
+ * The exam timetable for one period. In the back end this is the exam solver's
+ * result (scheduling_exam_slots); here a first-fit placement stands in for it,
+ * built from the schedule rows, so it always fits the sample.
+ * Every section takes the exam of each written subject it has a row for; all
+ * sections of a subject sit it at the same time. Result: exams (one per
+ * subject) with one sitting per section [section, room, proctor], plus the
+ * subjects that could not be placed.
+ */
+function schedExamTimetable(array $settings): array
+{
+    static $cache = [];
+    $cacheKey = json_encode($settings);
+    if (isset($cache[$cacheKey])) {
+        return $cache[$cacheKey];
+    }
+    $period = schedExamPeriods()[$settings['period']] ?? null;
+    if ($period === null) {
+        return $cache[$cacheKey] = ['exams' => [], 'unplaced' => [], 'sittings' => 0, 'period' => null];
+    }
+    $subjects = schedSubjects();
+    $sections = schedSectionRows();
+    $teachers = schedTeachers();
+    $slots = array_slice(SCHED_EXAM_SLOTS, 0, max(1, min(count(SCHED_EXAM_SLOTS), (int) $settings['slots_per_day'])));
+    $roomTypes = SCHED_EXAM_ROOM_SETS[$settings['rooms']][1] ?? SCHED_EXAM_ROOM_SETS['lecture_lab'][1];
+    $rooms = array_values(array_filter(schedRooms(), static fn(array $r): bool => in_array($r['room_type'], $roomTypes, true)));
+    usort($rooms, static fn(array $x, array $y): int => [$x['capacity'], $x['code']] <=> [$y['capacity'], $y['code']]);
+    $dates = array_values(array_filter(schedDateRange($period['from'], $period['to']), static fn(string $d): bool => date('N', strtotime($d)) !== '7'));
+
+    // Subject => [section => row] for written subjects (no PE / NSTP).
+    $bySubject = [];
+    foreach (schedScheduleRows() as $r) {
+        if (in_array($subjects[$r['subject']]['kind'] ?? '', ['PE', 'NSTP'], true)) {
+            continue;
+        }
+        $bySubject[$r['subject']][$r['section']] = $r;
+    }
+    foreach ($bySubject as &$list) {
+        ksort($list);
+    }
+    unset($list);
+    uksort($bySubject, static fn(string $x, string $y): int => [-count($bySubject[$x]), $x] <=> [-count($bySubject[$y]), $y]);
+
+    $absentOn = static function (int $tid, string $date): bool {
+        foreach (schedAbsences($tid) as $a) {
+            if ($date >= $a['date'] && $date <= $a['date_to']) { return true; }
+        }
+        return false;
+    };
+    $sectionBusy = [];   // section|date|slot
+    $perDay = [];        // section|date => count
+    $roomBusy = [];      // room|date|slot
+    $proctorBusy = [];   // teacher|date|slot
+    $duties = array_fill_keys(array_keys($teachers), 0);
+    $exams = [];
+    $unplaced = [];
+    $sittingCount = 0;
+    foreach ($bySubject as $code => $secRows) {
+        $placed = false;
+        foreach ($dates as $date) {
+            foreach ($slots as $si => [$from, $to]) {
+                $ok = true;
+                foreach (array_keys($secRows) as $sec) {
+                    if (isset($sectionBusy["$sec|$date|$si"]) || ($perDay["$sec|$date"] ?? 0) >= (int) $settings['max_per_day']) { $ok = false; break; }
+                }
+                if (!$ok) { continue; }
+                $sittings = [];
+                $usedRooms = [];
+                $usedProctors = [];
+                foreach ($secRows as $sec => $row) {
+                    $size = (int) ($sections[$sec]['max_students'] ?? 0);
+                    $free = static fn(array $room): bool => schedRoomOpenOn($room, $date) && $room['capacity'] >= $size
+                        && !isset($roomBusy[$room['code'] . "|$date|$si"]) && !isset($usedRooms[$room['code']]);
+                    $pick = null;
+                    foreach ($rooms as $room) { if ($room['code'] === $row['room'] && $free($room)) { $pick = $room['code']; } }
+                    if ($pick === null) {
+                        foreach ($rooms as $room) { if ($free($room)) { $pick = $room['code']; break; } }
+                    }
+                    if ($pick === null) { $ok = false; break; }
+                    $usedRooms[$pick] = true;
+                    $canProctor = static fn(int $tid): bool => !isset($proctorBusy["$tid|$date|$si"]) && !isset($usedProctors[$tid]) && !$absentOn($tid, $date);
+                    $proctor = null;
+                    if (!empty($settings['own_teacher_proctors']) && $canProctor($row['teacher_id'])) {
+                        $proctor = $row['teacher_id'];
+                    } else {
+                        $pool = array_keys($teachers);
+                        usort($pool, static fn(int $x, int $y): int => [$duties[$x], $x] <=> [$duties[$y], $y]);
+                        foreach ($pool as $tid) { if ($canProctor($tid)) { $proctor = $tid; break; } }
+                    }
+                    if ($proctor === null) { $ok = false; break; }
+                    $usedProctors[$proctor] = true;
+                    $sittings[] = ['section' => $sec, 'room' => $pick, 'proctor_id' => $proctor, 'proctor' => $teachers[$proctor]['name'],
+                                   'teacher_id' => $row['teacher_id'], 'students' => $size];
+                }
+                if (!$ok) { continue; }
+                foreach ($sittings as $st) {
+                    $sectionBusy[$st['section'] . "|$date|$si"] = true;
+                    $perDay[$st['section'] . "|$date"] = ($perDay[$st['section'] . "|$date"] ?? 0) + 1;
+                    $roomBusy[$st['room'] . "|$date|$si"] = true;
+                    $proctorBusy[$st['proctor_id'] . "|$date|$si"] = true;
+                    $duties[$st['proctor_id']]++;
+                }
+                $sittingCount += count($sittings);
+                $exams[] = ['id' => count($exams) + 1, 'date' => $date, 'slot' => $si, 'start' => $from, 'end' => $to,
+                            'subject' => $code, 'subject_name' => $subjects[$code]['name'] ?? $code, 'sittings' => $sittings];
+                $placed = true;
+                break 2;
+            }
+        }
+        if (!$placed) {
+            $unplaced[] = $code;
+        }
+    }
+    usort($exams, static fn(array $x, array $y): int => [$x['date'], $x['slot'], $x['subject']] <=> [$y['date'], $y['slot'], $y['subject']]);
+    return $cache[$cacheKey] = ['exams' => $exams, 'unplaced' => $unplaced, 'sittings' => $sittingCount, 'period' => $period, 'dates' => $dates, 'slots' => $slots];
+}
+
+/** 'BSIT-41001, 41003, 41005' — the program prefix is written once per program. */
+function schedCompactSections(array $codes): string
+{
+    $out = [];
+    $last = '';
+    foreach ($codes as $c) {
+        [$prog, $num] = array_pad(explode('-', $c, 2), 2, '');
+        $out[] = $prog === $last ? $num : $c;
+        $last = $prog;
+    }
+    return implode(', ', $out);
+}
+
+// ---------------------------------------------------------------- schedule cloning (P10)
+
+/** Preview of cloning a term: per program sections, rows, copied as is and rows needing review. */
+function schedClonePreview(int $termId): ?array
+{
+    $src = schedCloneSource($termId);
+    if ($src === null) {
+        return null;
+    }
+    $programs = [];
+    $tot = ['sections' => 0, 'rows' => 0, 'as_is' => 0, 'review' => 0];
+    foreach ($src['programs'] as $p => [$sections, $rows]) {
+        $review = count(array_filter($src['review'], static fn(array $r): bool => $r['program'] === $p));
+        $programs[] = ['program' => $p, 'sections' => $sections, 'rows' => $rows, 'as_is' => $rows - $review, 'review' => $review];
+        $tot['sections'] += $sections;
+        $tot['rows'] += $rows;
+        $tot['as_is'] += $rows - $review;
+        $tot['review'] += $review;
+    }
+    return ['programs' => $programs, 'review' => $src['review'], 'totals' => $tot, 'special' => $src['special']];
+}
+
+// ---------------------------------------------------------------- Super Admin dashboard (P01)
+
+/** One row per phase of the open term: phase, owner, percent, note, page (and query) it opens. */
+function schedSchedulingProgress(): array
+{
+    $counts = schedSectionCounts();
+    $total = max(1, $counts['total']);
+    $teachers = count(schedTeacherRows());
+    $submittedAvail = count(schedAvailabilitySubmissionRows());
+    $left = $counts['submitted'] + $counts['returned'] + $counts['approved'];
+    $waiting = count(array_filter(schedReviewItems(), static fn(array $i): bool => $i['status'] === 'submitted'));
+    $due = static function (string $type): string {
+        $d = schedDeadline($type);
+        return $d ? date('j M', strtotime($d['due_date'])) : '';
+    };
+    $setup = schedDeadline('setup_data');
+    $checklist = schedSetupChecklist();
+    $setupDone = count(array_filter(array_column($checklist, 'done')));
+    $published = schedIsPublished();
+    return [
+        ['phase' => 'Setup data', 'owner' => 'Admin', 'pct' => (int) round($setupDone / max(1, count($checklist)) * 100),
+         'note' => $setup && $setup['status'] === 'Done' ? 'Done · ' . $due('setup_data') : $setupDone . ' of ' . count($checklist) . ' tasks · due ' . $due('setup_data'),
+         'page' => 'overview', 'query' => []],
+        ['phase' => 'Faculty availability', 'owner' => 'Faculty', 'pct' => (int) round($submittedAvail / max(1, $teachers) * 100),
+         'note' => $submittedAvail . ' of ' . $teachers . ' · due ' . $due('faculty_availability'), 'page' => 'overview', 'query' => []],
+        ['phase' => 'Section drafts', 'owner' => 'Staff', 'pct' => (int) round($left / $total * 100),
+         'note' => $left . ' of ' . $counts['total'] . ' submitted · due ' . $due('staff_drafts'), 'page' => 'approval-queue', 'query' => []],
+        ['phase' => 'Review & approval', 'owner' => 'Academic Officer', 'pct' => (int) round($counts['approved'] / $total * 100),
+         'note' => $counts['approved'] . ' of ' . $counts['total'] . ' approved · ' . $waiting . ' waiting', 'page' => 'overview', 'query' => []],
+        ['phase' => 'Publish', 'owner' => 'Academic Officer', 'pct' => $published ? 100 : 0,
+         'note' => $published ? 'Published' : 'Due ' . date('D, j M', strtotime((string) (schedDeadline('publishing')['due_date'] ?? schedToday()))),
+         'page' => 'publish-schedule', 'query' => []],
+    ];
+}
+
+// ---------------------------------------------------------------- calendar (P25)
+
+/**
+ * The teacher's schedule as an iCalendar file (RFC 5545): one weekly event per
+ * class for the term (leave dates removed), plus dated substitute duties.
+ * Empty when the schedule is not published (feeds carry published classes only).
+ */
+function schedTeacherIcs(int $teacherId, array $include = ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true]): string
+{
+    $term = schedCurrentTerm();
+    $esc = static fn(string $s): string => str_replace(["\\", ';', ',', "\r\n", "\n"], ["\\\\", '\;', '\\,', '\\n', '\\n'], $s);
+    $fold = static function (string $line): string {
+        $out = '';
+        while (strlen($line) > 75) {
+            $cut = 75;
+            while ($cut > 1 && (ord($line[$cut]) & 0xC0) === 0x80) { $cut--; }   // do not split a UTF-8 character
+            $out .= substr($line, 0, $cut) . "\r\n ";
+            $line = substr($line, $cut);
+        }
+        return $out . $line;
+    };
+    $local = static fn(string $date, string $hm): string => str_replace('-', '', $date) . 'T' . str_replace(':', '', $hm) . '00';
+    $stamp = gmdate('Ymd\THis\Z', strtotime(schedNow() . ' +08:00') ?: time());
+    $byDay = [1 => 'MO', 2 => 'TU', 3 => 'WE', 4 => 'TH', 5 => 'FR', 6 => 'SA', 7 => 'SU'];
+    $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bestlink College of the Philippines//SMS 2 Class Schedule//EN',
+              'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' . $esc('BCP teaching schedule'), 'X-WR-TIMEZONE:Asia/Manila',
+              'BEGIN:VTIMEZONE', 'TZID:Asia/Manila', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0800',
+              'TZOFFSETTO:+0800', 'TZNAME:PST', 'END:STANDARD', 'END:VTIMEZONE'];
+    if ($term && schedIsPublished()) {
+        $leaveDates = [];
+        foreach (schedAbsences($teacherId) as $a) {
+            foreach ($a['classes'] as $c) { $leaveDates[$c['id']][] = $c['date']; }
+        }
+        if (!empty($include['classes'])) {
+            foreach (schedTeacherScheduleRows($teacherId) as $r) {
+                $first = null;
+                for ($t = strtotime($term['classes_start']); $t <= strtotime($term['classes_end']); $t = strtotime('+1 day', $t)) {
+                    if (in_array((int) date('N', $t), $r['days'], true)) { $first = date('Y-m-d', $t); break; }
+                }
+                if ($first === null) { continue; }
+                $where = !empty($include['room_section']) ? $r['room'] : '';
+                $lines[] = 'BEGIN:VEVENT';
+                $lines[] = 'UID:sched-row-' . $r['id'] . '-term-' . $term['id'] . '@sms2.bcp.edu.ph';
+                $lines[] = 'DTSTAMP:' . $stamp;
+                $lines[] = 'DTSTART;TZID=Asia/Manila:' . $local($first, $r['start']);
+                $lines[] = 'DTEND;TZID=Asia/Manila:' . $local($first, $r['end']);
+                $lines[] = 'RRULE:FREQ=WEEKLY;BYDAY=' . implode(',', array_map(static fn(int $d): string => $byDay[$d], $r['days']))
+                    . ';UNTIL=' . str_replace('-', '', $term['classes_end']) . 'T155959Z';
+                foreach ($leaveDates[$r['id']] ?? [] as $d) {
+                    $lines[] = 'EXDATE;TZID=Asia/Manila:' . $local($d, $r['start']);
+                }
+                $lines[] = 'SUMMARY:' . $esc($r['subject'] . ' ' . $r['subject_name'] . (!empty($include['room_section']) ? ' · ' . $r['section'] : ''));
+                if ($where !== '') { $lines[] = 'LOCATION:' . $esc($where); }
+                $lines[] = 'END:VEVENT';
+            }
+        }
+        if (!empty($include['substitute'])) {
+            foreach (schedAbsences() as $a) {
+                foreach ($a['classes'] as $c) {
+                    if ($c['substitute_id'] !== $teacherId) { continue; }
+                    $lines[] = 'BEGIN:VEVENT';
+                    $lines[] = 'UID:sched-sub-' . $a['id'] . '-' . str_replace(':', '-', $c['key']) . '@sms2.bcp.edu.ph';
+                    $lines[] = 'DTSTAMP:' . $stamp;
+                    $lines[] = 'DTSTART;TZID=Asia/Manila:' . $local($c['date'], $c['start']);
+                    $lines[] = 'DTEND;TZID=Asia/Manila:' . $local($c['date'], $c['end']);
+                    $lines[] = 'SUMMARY:' . $esc('Substitute: ' . $c['subject'] . (!empty($include['room_section']) ? ' · ' . $c['section'] : '') . ' (for ' . $a['teacher'] . ')');
+                    if (!empty($include['room_section'])) { $lines[] = 'LOCATION:' . $esc($c['room']); }
+                    $lines[] = 'END:VEVENT';
+                }
+            }
+        }
+    }
+    $lines[] = 'END:VCALENDAR';
+    return implode("\r\n", array_map($fold, $lines)) . "\r\n";
 }
