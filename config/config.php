@@ -463,6 +463,9 @@ $MODULES = [
             ['slug' => 'teacher-schedule-mapping', 'title' => 'Teacher Schedule Mapping'],
             ['slug' => 'conflict-checker', 'title' => 'Conflict Checker'],
             ['slug' => 'room-availability-checker', 'title' => 'Room Availability Checker'],
+            ['slug' => 'submitted-drafts', 'title' => 'Submitted Drafts'],
+            ['slug' => 'approval-queue', 'title' => 'Approval Queue'],
+            ['slug' => 'publish-schedule', 'title' => 'Publish Schedule'],
         ],
         // Sidebar menu per role ('*' = every other role). Overview is always shown.
         'role_groups' => [
@@ -471,6 +474,7 @@ $MODULES = [
                 'Setup Data' => ['time-block-customizer', 'room-management'],
                 'Class Schedule (monitoring)' => ['section-assignment-tool', 'teacher-schedule-mapping'],
                 'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
+                'Approval (monitoring)' => ['approval-queue', 'publish-schedule'],
             ],
             'sms_admin' => [
                 'Setup Data' => ['time-block-customizer', 'room-management'],
@@ -481,10 +485,12 @@ $MODULES = [
             'staff' => [
                 'Schedule Setup' => ['section-assignment-tool'],
                 'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
+                'My Work' => ['submitted-drafts'],
             ],
             'academic_officer' => [
                 'Schedule Setup' => ['section-assignment-tool', 'teacher-schedule-mapping'],
                 'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker'],
+                'Approval' => ['approval-queue', 'publish-schedule'],
                 'Setup Data (view)' => ['time-block-customizer', 'room-management'],
             ],
             'faculty' => [

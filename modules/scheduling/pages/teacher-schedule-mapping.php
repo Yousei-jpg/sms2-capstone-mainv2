@@ -56,20 +56,8 @@ if ($teacher) {
         (int) !in_array($a['subject'], $teacher['subjects'], true) <=> (int) !in_array($b['subject'], $teacher['subjects'], true));
 }
 
-// Weekly grid: Mon–Sat, 7:00 AM to 6:00 PM (wider when a class runs later).
-$gridStart = 7 * 60;
-$gridEnd = 18 * 60;
-$classes = [];
-if ($teacher) {
-    foreach (schedScheduleRows() as $r) {
-        if ($r['teacher_id'] === $teacherId) {
-            $classes[] = $r;
-            $gridEnd = max($gridEnd, (int) ceil(schedMinutes($r['end']) / 60) * 60);
-        }
-    }
-}
-$span = $gridEnd - $gridStart;
-$pct = static fn(int $m): float => round(($m - $gridStart) / $span * 100, 3);
+// The selected teacher's classes in the draft schedule.
+$classes = $teacher ? array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['teacher_id'] === $teacherId)) : [];
 ?>
 
 <div class="sched-page">
@@ -124,46 +112,9 @@ $pct = static fn(int $m): float => round(($m - $gridStart) / $span * 100, 3);
                     <?php if (!$teacher['availability']): ?>
                         <p class="small text-muted mt-n2">Availability not submitted yet: no shading.</p>
                     <?php endif; ?>
-                    <div class="sched-week" style="--sched-hours: <?= (int) ($span / 60) ?>" role="img" aria-label="Weekly classes of <?= e($teacher['name']) ?>">
-                        <div class="sched-week-times">
-                            <?php for ($m = $gridStart; $m < $gridEnd; $m += 60): ?>
-                                <span style="top: <?= $pct($m) ?>%"><?= e(schedTime(schedHm($m))) ?></span>
-                            <?php endfor; ?>
-                        </div>
-                        <?php for ($d = 1; $d <= 6; $d++):
-                            $dayClasses = array_values(array_filter($classes, static fn(array $c): bool => in_array($d, $c['days'], true)));
-                            usort($dayClasses, static fn(array $a, array $b): int => strcmp($a['start'], $b['start']));
-                            // Side-by-side lanes for classes that overlap (a hard conflict).
-                            $lanes = [];
-                            foreach ($dayClasses as $i => $c) {
-                                $lane = 0;
-                                while (isset($lanes[$lane]) && schedMinutes($lanes[$lane]) > schedMinutes($c['start'])) { $lane++; }
-                                $lanes[$lane] = $c['end'];
-                                $dayClasses[$i]['lane'] = $lane;
-                            }
-                            $laneCount = max(1, count($lanes)); ?>
-                            <div class="sched-week-day">
-                                <div class="sched-week-head"><?= SCHED_DAY_SHORT[$d] ?></div>
-                                <div class="sched-week-body">
-                                    <?php foreach ($teacher['availability'] as [$days, $s, $eTime, $kind]):
-                                        if (!in_array($d, $days, true)) { continue; }
-                                        $a = max($gridStart, schedMinutes($s)); $b = min($gridEnd, schedMinutes($eTime));
-                                        if ($b <= $a) { continue; } ?>
-                                        <span class="sched-avail is-<?= e($kind) ?>" style="top: <?= $pct($a) ?>%; height: <?= round($pct($b) - $pct($a), 3) ?>%"></span>
-                                    <?php endforeach; ?>
-                                    <?php foreach ($dayClasses as $c):
-                                        $chk = schedRowCheck($c['id']); ?>
-                                        <span class="sched-week-class is-<?= e($chk['status']) ?><?= $laneCount > 1 ? ' is-narrow' : '' ?>"
-                                              style="top: <?= $pct(schedMinutes($c['start'])) ?>%; height: <?= round($pct(schedMinutes($c['end'])) - $pct(schedMinutes($c['start'])), 3) ?>%;
-                                                     left: calc(<?= round($c['lane'] / $laneCount * 100, 3) ?>% + 2px); width: calc(<?= round(100 / $laneCount, 3) ?>% - 4px)"
-                                              title="<?= e($c['subject'] . ' · ' . $c['section'] . ' · ' . $c['room'] . ' · ' . schedTimeRange($c['start'], $c['end']) . ($chk['status'] !== 'ok' ? ' · ' . $chk['message'] : '')) ?>">
-                                            <strong><?= e($c['subject']) ?></strong><span><?= e(substr($c['section'], strpos($c['section'], '-') + 1)) ?> · <?= e($c['room']) ?></span>
-                                        </span>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                        <?php endfor; ?>
-                    </div>
+                    <?php schedRenderWeekGrid($classes, $teacher['availability'], 'Weekly classes of ' . $teacher['name'],
+                        static fn(array $c): string => substr($c['section'], strpos($c['section'], '-') + 1) . ' · ' . $c['room'],
+                        static fn(array $c): string => schedRowCheck($c['id'])['status']); ?>
                     <div class="sched-legend mt-2">
                         <span><i class="sched-avail-key is-preferred"></i>Preferred</span>
                         <span><i class="sched-avail-key is-available"></i>Available</span>

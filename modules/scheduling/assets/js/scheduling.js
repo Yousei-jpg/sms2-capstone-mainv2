@@ -153,6 +153,20 @@
         });
     });
 
+    // Typed confirmation (Publish Schedule): the button unlocks when the word is typed exactly.
+    document.querySelectorAll('[data-publish-form]').forEach(function (form) {
+        var input = form.querySelector('[data-publish-confirm]');
+        var go = form.querySelector('[data-publish-go]');
+        input.addEventListener('input', function () { go.disabled = input.value.trim() !== 'PUBLISH'; });
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (input.value.trim() !== 'PUBLISH') { return; }
+            var modal = form.closest('.modal');
+            if (modal && window.bootstrap) { window.bootstrap.Modal.getOrCreateInstance(modal).hide(); }
+            toast('Preview only: the schedule is not published yet.');
+        });
+    });
+
     // A select that opens another page: <select data-sched-nav="url?section=">.
     document.querySelectorAll('select[data-sched-nav]').forEach(function (sel) {
         sel.addEventListener('change', function () {

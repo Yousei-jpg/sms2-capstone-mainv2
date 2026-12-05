@@ -276,7 +276,7 @@ function schedSectionRows(): array
         'BSCS-41002' => $sec('BSCS', 1, 40, 'draft', 'Liza Navarro'),
         'BSCS-42002' => $sec('BSCS', 2, 40, 'draft', 'Liza Navarro'),
         'BSBA-41005' => $sec('BSBA', 1, 42, 'submitted', 'Joel Reyes', ['submitted_at' => '2026-07-19 10:05']),
-        'BSHM-41003' => $sec('BSHM', 1, 35, 'draft', 'Nora Torres'),
+        'BSHM-41003' => $sec('BSHM', 1, 35, 'draft', 'Nina Torres'),
         'BSCrim-42001' => $sec('BSCrim', 2, 40, 'draft', 'Carlo Santos'),
     ];
 }
@@ -513,37 +513,51 @@ function schedAutoAssignProposal(): array
     ];
 }
 
-// ================================================================ SOURCE: term-wide counts
+// ================================================================ SOURCE: special classes
 
-/** Section counts for the whole term (all 140 sections). */
-function schedSectionCounts(): array
+/**
+ * Special class requests (scheduling_special_classes + _meetings): make-up,
+ * extra lab or petition classes outside the regular rows. Every request uses a
+ * time block; with a date it meets once on that date, without one every week. status: submitted (DB 'pending'),
+ * returned (needs a schema change), approved.
+ */
+function schedSpecialClassRows(): array
 {
-    return ['total' => 140, 'approved' => 38, 'submitted' => 22, 'returned' => 6, 'draft' => 49, 'not_started' => 25];
-}
-
-/** Per program: total, approved, submitted, draft_or_returned, not_started. */
-function schedProgramProgress(): array
-{
+    $sc = static fn(array $r): array => $r + ['date' => null,
+        'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null];
     return [
-        ['program' => 'BSIT', 'total' => 26, 'approved' => 9, 'submitted' => 6, 'draft_or_returned' => 9, 'not_started' => 2],
-        ['program' => 'BSCS', 'total' => 10, 'approved' => 4, 'submitted' => 2, 'draft_or_returned' => 3, 'not_started' => 1],
-        ['program' => 'BSBA', 'total' => 28, 'approved' => 8, 'submitted' => 4, 'draft_or_returned' => 11, 'not_started' => 5],
-        ['program' => 'BSHM', 'total' => 20, 'approved' => 5, 'submitted' => 3, 'draft_or_returned' => 9, 'not_started' => 3],
-        ['program' => 'BSCrim', 'total' => 30, 'approved' => 6, 'submitted' => 4, 'draft_or_returned' => 12, 'not_started' => 8],
-        ['program' => 'BSEd', 'total' => 26, 'approved' => 6, 'submitted' => 3, 'draft_or_returned' => 11, 'not_started' => 6],
+        301 => $sc(['title' => 'HM205 lab', 'kind' => 'Extra lab', 'group' => 'BSHM-42001', 'subject' => 'HM205',
+            'subject_name' => 'Kitchen Essentials (lab)', 'teacher_id' => 12, 'room' => 'MB-210',
+            'block' => 'SAT-L1', 'date' => '2026-08-22',
+            'encoder' => 'Nina Torres', 'submitted_at' => '2026-07-20 07:25', 'status' => 'submitted',
+            'reason' => 'A second lab meeting is needed before the practical exam.']),
+        302 => $sc(['title' => 'NSTP2 make-up', 'kind' => 'Make-up class', 'group' => 'BSIT-42003', 'subject' => 'NSTP2',
+            'subject_name' => 'National Service Training Program 2', 'teacher_id' => 9, 'room' => 'COURT',
+            'block' => 'WED-PE', 'date' => '2026-08-26',
+            'encoder' => 'Ana Cruz', 'submitted_at' => '2026-07-15 09:40', 'status' => 'submitted',
+            'reason' => 'Replaces the Saturday meeting lost to the campus event on 22 Aug.']),
+        303 => $sc(['title' => 'CJ311 petition', 'kind' => 'Petition class', 'group' => '12 students', 'subject' => 'CJ311',
+            'subject_name' => 'Criminal Investigation', 'teacher_id' => 13, 'room' => 'MB-210', 'block' => 'SAT-L2',
+            'encoder' => 'Carlo Santos', 'submitted_at' => '2026-07-19 14:10', 'status' => 'submitted',
+            'reason' => '12 irregular students need CJ311 to graduate this term.']),
     ];
 }
 
-/** Special class requests waiting for the Academic Officer. */
-function schedSpecialClassesWaiting(): int
+/** Published versions of the schedule (scheduling_schedules, status published/archived), newest first. */
+function schedPublishedVersions(): array
 {
-    return 3;
+    return [
+        ['term' => 'AY 2025-2026 · 2nd Sem', 'term_id' => 2, 'version' => 3, 'published_at' => '2026-01-12 16:20', 'published_by' => 'Dr. Elena Ramos'],
+        ['term' => 'AY 2025-2026 · 2nd Sem', 'term_id' => 2, 'version' => 2, 'published_at' => '2025-12-18 10:05', 'published_by' => 'Dr. Elena Ramos'],
+        ['term' => 'AY 2025-2026 · 1st Sem', 'term_id' => 1, 'version' => 1, 'published_at' => '2025-08-08 09:30', 'published_by' => 'Dr. Elena Ramos'],
+    ];
 }
 
-/** Publish checks passing out of the total. */
-function schedPublishReadiness(): array
+/** People notified when the schedule is published (counts for the Confirm Publish modal). */
+function schedPublishAudience(): array
 {
-    return ['passing' => 2, 'total' => 5];
+    $encoders = array_unique(array_filter(array_column(schedSectionRows(), 'assigned_to')));
+    return ['faculty' => count(schedTeacherRows()), 'staff' => count($encoders)];
 }
 
 /** Absence requests still needing a substitute. */
@@ -863,6 +877,25 @@ function schedUnassignedRows(?string $department = null): array
 
 // ---------------------------------------------------------------- time helpers
 
+/** '7:30 AM' from 'H:i'. */
+function schedTime(string $hm): string
+{
+    $ts = strtotime('2000-01-01 ' . $hm);
+    return $ts === false ? $hm : date('g:i A', $ts);
+}
+
+/** '7:30 – 9:00 AM' or '11:00 AM – 1:00 PM'. */
+function schedTimeRange(string $start, string $end): string
+{
+    $a = schedTime($start);
+    $b = schedTime($end);
+    if (substr($a, -2) === substr($b, -2)) {
+        $a = substr($a, 0, -3);
+    }
+    return $a . ' – ' . $b;
+}
+
+
 function schedMinutes(string $hm): int
 {
     [$h, $m] = array_map('intval', explode(':', $hm));
@@ -928,4 +961,134 @@ function schedFreeRooms(int $day, string $from, string $to, ?string $roomType, i
         }
     }
     return $out;
+}
+
+// ---------------------------------------------------------------- special classes, approval, publish
+
+/** Special class requests with days and times filled in (from the date or the block). */
+function schedSpecialClasses(): array
+{
+    $teachers = schedTeacherRows();
+    $out = [];
+    foreach (schedSpecialClassRows() as $id => $r) {
+        $b = schedTimeBlockByLabel($r['block']);
+        $r['start'] = $b['start_time'] ?? '';
+        $r['end'] = $b['end_time'] ?? '';
+        $r['days'] = $r['date'] !== null ? [(int) date('N', strtotime($r['date']))] : ($b['days'] ?? []);
+        $r['id'] = $id;
+        $r['teacher'] = $teachers[$r['teacher_id']]['name'] ?? '';
+        $r['when'] = $r['date'] !== null
+            ? date('D, j M', strtotime($r['date'])) . ' ' . schedTimeRange($r['start'], $r['end'])
+            : schedDaysShort($r['days']) . ' ' . schedTimeRange($r['start'], $r['end']) . ' (weekly)';
+        $out[$id] = $r;
+    }
+    return $out;
+}
+
+/** 'MWF', 'TTh', 'Sat' … short day pattern. */
+function schedDaysShort(array $days): string
+{
+    sort($days);
+    return match ($days) {
+        [1, 3, 5] => 'MWF',
+        [2, 4] => 'TTh',
+        default => implode('/', array_map(static fn(int $d): string => SCHED_DAY_SHORT[$d] ?? '?', $days)),
+    };
+}
+
+/** Section counts for the term, from the sections. */
+function schedSectionCounts(): array
+{
+    $n = ['total' => 0, 'approved' => 0, 'submitted' => 0, 'returned' => 0, 'draft' => 0, 'not_started' => 0];
+    foreach (schedSectionRows() as $s) {
+        $n['total']++;
+        $n[$s['status']]++;
+    }
+    return $n;
+}
+
+/** Per program: total, approved, submitted, draft_or_returned, not_started. */
+function schedProgramProgress(): array
+{
+    $by = [];
+    foreach (schedSectionRows() as $s) {
+        $p = $s['program'];
+        $by[$p] ??= ['program' => $p, 'total' => 0, 'approved' => 0, 'submitted' => 0, 'draft_or_returned' => 0, 'not_started' => 0];
+        $by[$p]['total']++;
+        $key = in_array($s['status'], ['draft', 'returned'], true) ? 'draft_or_returned' : $s['status'];
+        $by[$p][$key]++;
+    }
+    return array_values($by);
+}
+
+/** Special class requests waiting for the Academic Officer. */
+function schedSpecialClassesWaiting(): int
+{
+    return count(array_filter(schedSpecialClassRows(), static fn(array $r): bool => $r['status'] === 'submitted'));
+}
+
+/**
+ * Items for the Approval Queue and Submitted Drafts: sections that left Draft
+ * and special class requests. kind = section | special.
+ */
+function schedReviewItems(): array
+{
+    $items = [];
+    foreach (schedSections() as $s) {
+        if (!in_array($s['status'], ['submitted', 'returned', 'approved'], true)) {
+            continue;
+        }
+        $hard = $s['stats']['hard'];
+        $soft = 0;
+        foreach ($s['subjects'] as $sub) {
+            if ($sub['check'] && $sub['check']['status'] === 'soft') { $soft++; }
+        }
+        $items[] = ['key' => 'sec-' . $s['code'], 'kind' => 'section', 'code' => $s['code'], 'title' => $s['code'],
+            'type' => 'Section · ' . $s['stats']['total'] . ' subjects', 'encoder' => $s['assigned_to'],
+            'submitted_at' => $s['submitted_at'], 'status' => $s['status'], 'hard' => $hard, 'soft' => $soft,
+            'reviewed_by' => $s['reviewed_by'], 'reviewed_at' => $s['reviewed_at'], 'review_comment' => $s['review_comment'],
+            'section' => $s];
+    }
+    foreach (schedSpecialClasses() as $r) {
+        $items[] = ['key' => 'sc-' . $r['id'], 'kind' => 'special', 'code' => $r['group'], 'title' => $r['title'] . ' · ' . $r['group'],
+            'type' => 'Special class', 'encoder' => $r['encoder'], 'submitted_at' => $r['submitted_at'], 'status' => $r['status'],
+            'hard' => 0, 'soft' => 0, 'reviewed_by' => $r['reviewed_by'], 'reviewed_at' => $r['reviewed_at'],
+            'review_comment' => $r['review_comment'], 'special' => $r];
+    }
+    return $items;
+}
+
+/**
+ * The five publish checks. Each: label, detail, pass, fix (page slug) and fix label.
+ */
+function schedPublishChecks(): array
+{
+    $counts = schedSectionCounts();
+    $conf = schedConflictCounts();
+    $teachers = schedTeachers();
+    $over = array_filter($teachers, static fn(array $t): bool => $t['load_units'] > $t['max_units']);
+    $max = $teachers ? max(array_column($teachers, 'max_units')) : 24;
+    $blocks = array_filter(schedTimeBlocks(), static fn(array $b): bool => (int) $b['is_active'] === 1);
+    $rooms = array_filter(schedRooms(), static fn(array $r): bool => $r['status'] === 'available');
+    $term = schedCurrentTerm();
+    $deadlinesSet = $term && !in_array('', array_column(schedTermDeadlines(), 'due_date'), true);
+    return [
+        ['label' => 'All sections approved', 'detail' => $counts['approved'] . ' of ' . $counts['total'] . ' approved',
+         'pass' => $counts['total'] > 0 && $counts['approved'] === $counts['total'], 'fix' => 'approval-queue', 'fix_label' => 'Approval Queue'],
+        ['label' => 'No hard conflicts', 'detail' => $conf['hard'] === 0 ? 'None open' : $conf['hard'] . ' open',
+         'pass' => $conf['hard'] === 0, 'fix' => 'conflict-checker', 'fix_label' => 'Conflict Checker'],
+        ['label' => 'Teachers within unit limit', 'detail' => $over ? count($over) . ' teacher' . (count($over) === 1 ? '' : 's') . ' over ' . $max . ' units' : 'All within ' . $max . ' units',
+         'pass' => !$over, 'fix' => 'teacher-schedule-mapping', 'fix_label' => 'Teacher Schedule Mapping'],
+        ['label' => 'Time blocks and rooms set up', 'detail' => count($blocks) . ' blocks · ' . count($rooms) . ' rooms',
+         'pass' => $blocks && $rooms, 'fix' => 'time-block-customizer', 'fix_label' => 'Time Block Customizer'],
+        ['label' => 'Term dates and deadlines set', 'detail' => $term ? 'Classes start ' . date('D, j M', strtotime($term['classes_start'])) : 'No open term',
+         'pass' => $deadlinesSet, 'fix' => 'academic-term-setup', 'fix_label' => 'Academic Term Setup'],
+    ];
+}
+
+/** Publish checks passing out of the total. */
+function schedPublishReadiness(): array
+{
+    $checks = schedPublishChecks();
+    return ['passing' => count(array_filter(array_column($checks, 'pass'))), 'total' => count($checks)];
 }

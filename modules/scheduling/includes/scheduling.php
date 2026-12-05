@@ -34,12 +34,16 @@ const SCHED_PAGE_ACCESS = [
         'superadmin' => 'full', 'sms_admin' => 'full', 'staff' => 'view',
         'academic_officer' => 'full', 'faculty' => 'view',
     ],
+    'submitted-drafts' => ['staff' => 'full'],
+    'approval-queue' => ['superadmin' => 'view', 'academic_officer' => 'full'],
+    'publish-schedule' => ['superadmin' => 'view', 'academic_officer' => 'full'],
 ];
 
 /** Pages that exist so far; links to any other page are shown as plain text. */
 const SCHED_BUILT_PAGES = [
     'academic-term-setup', 'time-block-customizer', 'room-management',
     'section-assignment-tool', 'teacher-schedule-mapping', 'conflict-checker', 'room-availability-checker',
+    'submitted-drafts', 'approval-queue', 'publish-schedule',
 ];
 
 function schedRole(): string
@@ -147,24 +151,6 @@ function schedShortDate(string $ymd, bool $withYear = false): string
     return $ts === false ? $ymd : date($withYear ? 'D, j M Y' : 'D, j M', $ts);
 }
 
-/** '7:30 AM' from 'H:i'. */
-function schedTime(string $hm): string
-{
-    $ts = strtotime('2000-01-01 ' . $hm);
-    return $ts === false ? $hm : date('g:i A', $ts);
-}
-
-/** '7:30 – 9:00 AM' or '11:00 AM – 1:00 PM'. */
-function schedTimeRange(string $start, string $end): string
-{
-    $a = schedTime($start);
-    $b = schedTime($end);
-    if (substr($a, -2) === substr($b, -2)) {
-        $a = substr($a, 0, -3);
-    }
-    return $a . ' – ' . $b;
-}
-
 /** Day numbers (1 = Monday … 7 = Sunday) as 'Mon / Wed / Fri'. */
 function schedDays(array $days): string
 {
@@ -190,14 +176,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=4" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=3" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=7" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=4" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=3" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=4" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -249,17 +235,6 @@ function schedCheckBadge(?array $check, bool $short = false): string
     };
 }
 
-/** 'MWF', 'TTh', 'Sat' … short day pattern of a row or block. */
-function schedDaysShort(array $days): string
-{
-    sort($days);
-    return match ($days) {
-        [1, 3, 5] => 'MWF',
-        [2, 4] => 'TTh',
-        default => implode('/', array_map(static fn(int $d): string => SCHED_DAY_SHORT[$d] ?? '?', $days)),
-    };
-}
-
 /** 'Today 8:24 AM', or 'Sat, 18 Jul 4:10 PM'. */
 function schedWhen(?string $datetime): string
 {
@@ -282,4 +257,66 @@ function schedViewOnlyNotice(string $slug): void
     echo '<div class="alert alert-secondary sched-alert d-flex align-items-center gap-2" role="status">'
         . smsIcon('eye', ['aria-hidden' => 'true'])
         . '<span><strong>View only.</strong> Your role can see this page but cannot change it.</span></div>';
+}
+
+/**
+ * Prints a Mon–Sat week grid (7:00 AM to at least 6:00 PM).
+ *   $classes      schedule rows (need days, start, end, subject, section, room)
+ *   $availability teacher availability slots to shade, or [] for none
+ *   $caption      fn(array $row): string — second line of each class (plain text)
+ *   $tone         fn(array $row): string — ok | soft | hard | published
+ * Overlapping classes are drawn side by side.
+ */
+function schedRenderWeekGrid(array $classes, array $availability, string $ariaLabel, callable $caption, callable $tone): void
+{
+    $gridStart = 7 * 60;
+    $gridEnd = 18 * 60;
+    foreach ($classes as $r) {
+        $gridEnd = max($gridEnd, (int) ceil(schedMinutes($r['end']) / 60) * 60);
+    }
+    $span = $gridEnd - $gridStart;
+    $pct = static fn(int $m): float => round(($m - $gridStart) / $span * 100, 3);
+    ?>
+    <div class="sched-week" style="--sched-hours: <?= (int) ($span / 60) ?>" role="img" aria-label="<?= e($ariaLabel) ?>">
+        <div class="sched-week-times">
+            <?php for ($m = $gridStart; $m < $gridEnd; $m += 60): ?>
+                <span style="top: <?= $pct($m) ?>%"><?= e(schedTime(schedHm($m))) ?></span>
+            <?php endfor; ?>
+        </div>
+        <?php for ($d = 1; $d <= 6; $d++):
+            $dayClasses = array_values(array_filter($classes, static fn(array $c): bool => in_array($d, $c['days'], true)));
+            usort($dayClasses, static fn(array $a, array $b): int => strcmp($a['start'], $b['start']));
+            $lanes = [];
+            foreach ($dayClasses as $i => $c) {
+                $lane = 0;
+                while (isset($lanes[$lane]) && schedMinutes($lanes[$lane]) > schedMinutes($c['start'])) { $lane++; }
+                $lanes[$lane] = $c['end'];
+                $dayClasses[$i]['lane'] = $lane;
+            }
+            $laneCount = max(1, count($lanes)); ?>
+            <div class="sched-week-day">
+                <div class="sched-week-head"><?= SCHED_DAY_SHORT[$d] ?></div>
+                <div class="sched-week-body">
+                    <?php foreach ($availability as [$days, $s, $eTime, $kind]):
+                        if (!in_array($d, $days, true)) { continue; }
+                        $a = max($gridStart, schedMinutes($s));
+                        $b = min($gridEnd, schedMinutes($eTime));
+                        if ($b <= $a) { continue; } ?>
+                        <span class="sched-avail is-<?= e($kind) ?>" style="top: <?= $pct($a) ?>%; height: <?= round($pct($b) - $pct($a), 3) ?>%"></span>
+                    <?php endforeach; ?>
+                    <?php foreach ($dayClasses as $c):
+                        $t = $tone($c);
+                        $line = $caption($c); ?>
+                        <span class="sched-week-class is-<?= e($t) ?><?= $laneCount > 1 ? ' is-narrow' : '' ?>"
+                              style="top: <?= $pct(schedMinutes($c['start'])) ?>%; height: <?= round($pct(schedMinutes($c['end'])) - $pct(schedMinutes($c['start'])), 3) ?>%;
+                                     left: calc(<?= round($c['lane'] / $laneCount * 100, 3) ?>% + 2px); width: calc(<?= round(100 / $laneCount, 3) ?>% - 4px)"
+                              title="<?= e($c['subject'] . ' · ' . $c['section'] . ' · ' . $c['room'] . ' · ' . schedTimeRange($c['start'], $c['end'])) ?>">
+                            <strong><?= e($c['subject']) ?></strong><span><?= e($line) ?></span>
+                        </span>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php endfor; ?>
+    </div>
+    <?php
 }

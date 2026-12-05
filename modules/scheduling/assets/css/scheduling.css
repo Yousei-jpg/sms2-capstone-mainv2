@@ -376,3 +376,65 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 }
 .sched-nowrap td, .sched-nowrap th { white-space: nowrap; }
 .sched-week-class.is-narrow span { display: none; } .sched-week-class.is-narrow strong { font-size: 0.62rem; word-break: break-all; }
+
+/* ---------------------------------------------------------------- Group 3 */
+
+/* Underlined tabs (filter chips styled as tabs) */
+.sched-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--sms-border); }
+.sched-tab {
+    border: 0; background: transparent; padding: 0.6rem 0.9rem; font-size: 0.9rem; font-weight: 500; color: var(--sms-text-muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.sched-tab:hover { color: var(--sms-text); }
+.sched-tab[aria-pressed="true"] { color: var(--sms-primary); border-bottom-color: var(--sms-primary); font-weight: 600; }
+.sched-tab:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: -2px; border-radius: 6px 6px 0 0; }
+.sched-tab-count { font-size: 0.72rem; font-weight: 600; border-radius: 999px; padding: 0.05rem 0.45rem; background: var(--sms-surface-muted); color: var(--sms-text-muted); }
+.sched-tab-count.is-submitted { background: var(--sms-primary-xlight); color: var(--sms-primary); }
+.sched-tab-count.is-returned { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+.sched-tab-count.is-approved { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+[data-theme="dark"] .sched-tab-count.is-returned { color: #fbbf24; }
+[data-theme="dark"] .sched-tab-count.is-approved { color: #4ade80; }
+
+/* Chips that are links */
+a.sched-chip { text-decoration: none; display: inline-block; }
+a.sched-chip:hover { border-color: var(--sms-primary); color: var(--sms-primary); }
+.sched-chip.is-on { background: var(--sms-primary); border-color: var(--sms-primary); color: #fff; }
+a.sched-chip.is-on:hover { color: #fff; }
+span.sched-chip.is-on { background: var(--sms-primary-xlight); color: var(--sms-primary); }
+
+/* Returned item card + officer comment */
+.sched-returned-card { border-left: 4px solid var(--sms-warning); }
+.sched-comment { background: rgba(217, 119, 6, 0.07); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.88rem; }
+.sched-comment .ti { color: var(--sms-warning); margin-right: 0.25rem; }
+
+/* Item details list */
+.sched-dl { display: grid; grid-template-columns: 7rem 1fr; gap: 0.35rem 0.75rem; font-size: 0.86rem; margin-bottom: 1rem; }
+.sched-dl dt { font-weight: 500; color: var(--sms-text-muted); }
+.sched-dl dd { margin: 0; }
+.sched-table tbody tr[data-item] { cursor: pointer; }
+.sched-table tbody tr[data-item]:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: -2px; }
+
+/* Readiness checklist */
+.sched-ready-list { list-style: none; margin: 0; padding: 0; }
+.sched-ready-list li { display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 0; border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.9rem; }
+.sched-ready-list li:last-child { border-bottom: 0; }
+.sched-ready-icon { font-size: 1.35rem; flex-shrink: 0; }
+.sched-ready-list li.is-pass .sched-ready-icon { color: var(--sms-success); }
+.sched-ready-list li.is-fail .sched-ready-icon { color: var(--sms-danger); }
+.sched-ready-list .sched-link, .sched-ready-list .sched-link--soon { white-space: nowrap; flex-shrink: 0; }
+
+/* Published preview classes */
+.sched-week-class.is-published { border-color: #16a34a; background: rgba(22, 163, 74, 0.1); }
+[data-theme="dark"] .sched-week-class.is-published { background: rgba(22, 163, 74, 0.2); }
+
+/* What publishing does */
+.sched-effects { list-style: none; padding: 0; margin: 0 0 1rem; font-size: 0.88rem; }
+.sched-effects li { display: flex; gap: 0.6rem; padding: 0.45rem 0; border-top: 1px solid var(--sms-border-soft, var(--sms-border)); }
+.sched-effects .ti { color: var(--sms-primary); font-size: 1.05rem; margin-top: 0.1rem; }
+#schedPublishModal .modal-dialog { width: min(640px, calc(100vw - 2rem)); max-width: 640px; }
+.sched-ready-list li { flex-wrap: wrap; }
+.sched-ready-list li > span.flex-grow-1 { min-width: 13rem; }
+.sched-dl dt.sched-dt-soft { color: #b45309; }
+.sched-dl dt.sched-dt-hard { color: #b91c1c; }
+[data-theme="dark"] .sched-dl dt.sched-dt-soft { color: #fbbf24; }
+[data-theme="dark"] .sched-dl dt.sched-dt-hard { color: #f87171; }

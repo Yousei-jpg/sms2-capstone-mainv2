@@ -232,10 +232,46 @@ foreach ($proposal['rows'] as [$sec, $sub, $tid, $room, $block, $result]) {
     $extra[] = $cand;
 }
 
+// 9. Special class requests: no clash with weekly rows or with each other; open room; teacher available.
+$specials = array_values(schedSpecialClasses());
+foreach ($specials as $i => $sc) {
+    $cand = ['section' => '-sc-' . $sc['id'], 'teacher_id' => $sc['teacher_id'], 'room' => $sc['room'],
+             'days' => $sc['days'], 'start' => $sc['start'], 'end' => $sc['end']];
+    $b = schedTimeBlockByLabel((string) $sc['block']);
+    if (!$b || !$b['is_active']) { $err("Special class {$sc['title']}: block {$sc['block']} missing or inactive"); continue; }
+    if ($sc['date'] !== null && !in_array((int) date('N', strtotime($sc['date'])), $b['days'], true)) {
+        $err("Special class {$sc['title']}: {$sc['date']} is not a day of block {$sc['block']}");
+    }
+    if (isset($sections[$sc['group']])) { $cand['section'] = $sc['group']; }   // a make-up class must fit its section's week
+    $hard = array_filter($clashes($cand, []), static fn(string $p): bool => !str_starts_with($p, 'soft:'));
+    if ($hard) { $err("Special class {$sc['title']}: " . implode(', ', $hard)); }
+    if (!isset($teachers[$sc['teacher_id']])) { $err("Special class {$sc['title']}: teacher missing"); }
+    foreach (array_slice($specials, $i + 1) as $o) {
+        $sameDay = ($sc['date'] === null || $o['date'] === null || $sc['date'] === $o['date']) && array_intersect($sc['days'], $o['days']);
+        if ($sameDay && schedMinutes($sc['start']) < schedMinutes($o['end']) && schedMinutes($o['start']) < schedMinutes($sc['end'])
+            && ($sc['room'] === $o['room'] || $sc['teacher_id'] === $o['teacher_id'])) {
+            $err("Special classes {$sc['title']} and {$o['title']} clash");
+        }
+    }
+}
+
+// 10. Review items agree with section states.
+foreach (schedReviewItems() as $it) {
+    if ($it['kind'] === 'section' && in_array($it['status'], ['submitted', 'returned', 'approved'], true) && !$it['submitted_at']) {
+        $err("{$it['code']} is {$it['status']} but has no submitted time");
+    }
+    if (in_array($it['status'], ['returned', 'approved'], true) && !$it['reviewed_by']) {
+        $err("{$it['title']} is {$it['status']} but has no reviewer");
+    }
+    if ($it['status'] === 'returned' && !$it['review_comment']) {
+        $err("{$it['title']} is returned without a comment");
+    }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);
 }
 $n = schedConflictCounts();
-printf("Sample data is consistent: %d rows, %d sections, %d hard / %d soft open conflicts, %d accepted.\n",
-    count($rows), count($sections), $n['hard'], $n['soft'], $n['accepted']);
+printf("Sample data is consistent: %d rows, %d sections, %d special classes, %d hard / %d soft open conflicts, %d accepted.\n",
+    count($rows), count($sections), count($specials), $n['hard'], $n['soft'], $n['accepted']);

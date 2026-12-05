@@ -374,7 +374,7 @@
             ev.preventDefault();
             if (!submitForm.checkValidity()) { submitForm.reportValidity(); return; }
             window.bootstrap.Modal.getOrCreateInstance(submitModal).hide();
-            toast('Preview only: ' + section.code + ' is not submitted yet. After the back end is connected it goes to the Approval Queue.');
+            toast('Preview only: ' + section.code + ' is not submitted yet. Once saved it goes to the Approval Queue and shows in your Submitted Drafts.');
         });
     }
 
