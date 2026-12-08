@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=16`, `scheduling.js?v=9`, page scripts `?v=6`).
+  (now `scheduling.css?v=16`, `scheduling.js?v=9`, page scripts `?v=7`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -118,8 +118,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
   (CLI only; 20 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests).
-- Live checks exist twice and must stay identical: P11 (`section-assignment.js`), P13
-  (`schedSpecialClassCheck()` in PHP = `special-class.js`), P14 Edit Slot (`exam-timetable.js`).
+- Live checks exist twice and must stay identical: P11 (`section-assignment.js` `check()` =
+  `schedCheckCandidate()` in `includes/conflict-check.php`, same lines word for word; a one-off parity
+  run compared 9,568 candidates), P13 (`schedSpecialClassCheck()` in PHP = `special-class.js`),
+  P14 Edit Slot (`exam-timetable.js`). The full conflict check (`schedFindConflicts()`) follows the rules of
+  `check-sample-data.php`, which checks that it finds exactly the sample's conflicts.
 
 ## Decisions already made (switchable)
 
@@ -154,8 +157,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    Step 3 started (8 Dec 2026): `includes/actions.php` (`schedHandlePost()`: CSRF, role, one transaction,
    `logActivity()`, flash, redirect) + slice 1 in `includes/actions-setup.php`: P03 open / save / close term
    (Close term is a new button), P08 blocks, P09 rooms (closing a room flags its draft rows). The checker
-   runs every handler in a rolled-back transaction. Next slice: Group 2 (P11, P12, P15 + the server-side
-   conflict check), then Groups 3, 4, 5, 6.
+   runs every handler in a rolled-back transaction. Slice 2 (8 Dec 2026): the server-side conflict check
+   (`includes/conflict-check.php`; every row save locks the version, refuses a hard conflict, then re-runs
+   the full check and syncs `scheduling_conflicts`) + `includes/actions-assign.php`: P11 save row / lock /
+   submit / return (new Main reason select) / approve / Auto-Assign (queues a solver job) / accept proposal,
+   P12 assign / Auto-Assign teachers, P15 Run Check Now / apply fix / accept warning. Next slice: Group 3
+   (P20, P18 reusing the P11 review handlers, P19 Publish), then Groups 4, 5, 6.
 
 ## Then: back-end phase
 

@@ -27,6 +27,16 @@ $pageBannerDescription = $isStaff
     : 'Monitor, correct, lock and approve the section assignments encoded by Staff.';
 
 schedPreflight('section-assignment-tool');
+schedHandlePost('section-assignment-tool', [
+    'save_row' => ['schedActSaveRow', ['full', 'draft']],
+    'submit_section' => ['schedActSubmitSection', ['draft']],
+    'toggle_lock' => 'schedActToggleLock',
+    'return_section' => 'schedActReturnSection',
+    'approve_section' => 'schedActApproveSection',
+    'start_auto_assign' => 'schedActStartAutoAssign',
+    'accept_proposal' => 'schedActAcceptProposal',
+]);
+$saves = schedUsesDatabase();
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -180,8 +190,8 @@ schedPageScript('section-assignment');
                                 <td class="text-center">
                                     <input class="form-check-input" type="checkbox" checked data-subject-tick="<?= e($sub['code']) ?>" data-units="<?= (int) $sub['units'] ?>"
                                            aria-label="Schedule <?= e($sub['code']) ?>"
-                                           <?= !$canEditRows || $hasTeacher ? 'disabled' : '' ?>
-                                           <?= $hasTeacher && $canEditRows ? 'title="Has a teacher: remove the assignment first"' : '' ?>>
+                                           <?= !$canEditRows || $hasTeacher || $saves ? 'disabled' : '' ?>
+                                           <?= $saves && $canEditRows ? 'title="The subjects come from the Curriculum module"' : ($hasTeacher && $canEditRows ? 'title="Has a teacher: remove the assignment first"' : '') ?>>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -228,6 +238,12 @@ schedPageScript('section-assignment');
             <button type="button" class="btn btn-light btn-sm sched-btn-soft" data-auto-assign disabled>
                 <?= smsIcon('ti-wand', ['aria-hidden' => 'true']) ?> Auto-Assign (Hybrid)
             </button>
+            <?php if ($saves): ?>
+                <form method="post" id="schedAutoAssignForm" hidden data-sched-post
+                      data-sched-confirm="Start Auto-Assign for the ticked sections? Locked and approved rows are kept, and nothing is saved until you accept the proposal.">
+                    <?= csrfField() ?><?= schedActionField('start_auto_assign') ?>
+                </form>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 
@@ -339,7 +355,16 @@ schedPageScript('section-assignment');
                                     </td>
                                 <?php else: ?>
                                     <td data-cell="lock">
-                                        <?php if ($r && $isOfficer && $status !== 'approved'): ?>
+                                        <?php if ($r && $isOfficer && $status !== 'approved' && $saves): ?>
+                                            <form method="post" class="d-inline" data-sched-post>
+                                                <?= csrfField() ?><?= schedActionField('toggle_lock') ?>
+                                                <input type="hidden" name="entry_id" value="<?= (int) $r['id'] ?>"><input type="hidden" name="lock" value="<?= $locked ? '0' : '1' ?>">
+                                                <button type="submit" class="sched-lock-btn<?= $locked ? ' is-locked' : '' ?>" aria-pressed="<?= $locked ? 'true' : 'false' ?>"
+                                                        title="<?= $locked ? 'Locked: click to unlock' : 'Unlocked: click to lock' ?>" aria-label="<?= $locked ? 'Unlock' : 'Lock' ?> <?= e($sub['code']) ?>">
+                                                    <?= smsIcon($locked ? 'ti-lock' : 'ti-lock-open', ['aria-hidden' => 'true']) ?>
+                                                </button>
+                                            </form>
+                                        <?php elseif ($r && $isOfficer && $status !== 'approved'): ?>
                                             <button type="button" class="sched-lock-btn<?= $locked ? ' is-locked' : '' ?>" data-lock-toggle="<?= (int) $r['id'] ?>" aria-pressed="<?= $locked ? 'true' : 'false' ?>"
                                                     title="<?= $locked ? 'Locked: click to unlock' : 'Unlocked: click to lock' ?>" aria-label="<?= $locked ? 'Unlock' : 'Lock' ?> <?= e($sub['code']) ?>">
                                                 <?= smsIcon($locked ? 'ti-lock' : 'ti-lock-open', ['aria-hidden' => 'true']) ?>
@@ -387,11 +412,18 @@ schedPageScript('section-assignment');
                         <button type="button" class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#schedReturnModal" <?= $status === 'submitted' ? '' : 'disabled' ?>>
                             <?= smsIcon('ti-arrow-back-up', ['aria-hidden' => 'true']) ?> Return to Staff
                         </button>
+                        <?php if ($approvable && $saves): ?>
+                            <form method="post" class="d-inline" data-sched-post data-sched-confirm="Approve <?= e($code) ?>? Approved sections are final.">
+                                <?= csrfField() ?><?= schedActionField('approve_section') ?><input type="hidden" name="section" value="<?= e($code) ?>">
+                                <button type="submit" class="btn btn-success btn-sm" title="Approve this section"><?= smsIcon('ti-check', ['aria-hidden' => 'true']) ?> Approve Section</button>
+                            </form>
+                        <?php else: ?>
                         <button type="button" class="btn btn-success btn-sm" <?= $approvable ? '' : 'disabled' ?>
                                 data-sched-action="Preview only: <?= e($code) ?> is not approved yet."
                                 title="<?= $approvable ? 'Approve this section' : 'Only a submitted section with every subject filled and no hard conflicts can be approved' ?>">
                             <?= smsIcon('ti-check', ['aria-hidden' => 'true']) ?> Approve Section
                         </button>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -403,9 +435,12 @@ schedPageScript('section-assignment');
         <section class="card sched-card">
             <div class="card-body d-flex flex-wrap align-items-center gap-2">
                 <span class="small text-muted d-flex align-items-center gap-2"><?= smsIcon('ti-cloud-check', ['aria-hidden' => 'true', 'class' => 'text-success']) ?>
-                    The section stays a Draft while you work. (Preview: changes are not saved yet.)</span>
+                    <?= $saves ? 'Each row is saved when you click Save row. The section stays a Draft until you submit it.'
+                               : 'The section stays a Draft while you work. (Preview: changes are not saved yet.)' ?></span>
                 <span class="ms-auto d-flex gap-2">
+                    <?php if (!$saves): ?>
                     <button type="button" class="btn btn-light" data-sched-action="Preview only: the draft is not saved yet."><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save Draft</button>
+                    <?php endif; ?>
                     <button type="button" class="btn btn-primary" data-submit-review disabled><?= smsIcon('ti-send', ['aria-hidden' => 'true']) ?> Submit for Review</button>
                 </span>
             </div>
@@ -422,13 +457,14 @@ schedPageScript('section-assignment');
 <?php if ($canEditRows): ?>
 <div class="modal fade" id="schedEditModal" tabindex="-1" aria-labelledby="schedEditTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <form class="modal-content" method="post" novalidate data-no-loader data-edit-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-edit-form<?= $saves ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedEditTitle"><?= smsIcon('ti-edit', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> <span data-edit-title>Edit Assignment</span> · <?= e($code) ?></h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('save_row') ?>
+                <input type="hidden" name="section" value="<?= e($code) ?>"><input type="hidden" name="subject" value="" data-edit-subject-code>
                 <div class="row g-3">
                     <div class="col-12 col-md-6">
                         <label class="form-label" for="eSubject">Subject</label>
@@ -472,13 +508,13 @@ schedPageScript('section-assignment');
 <?php if ($isStaff && $canEditRows): ?>
 <div class="modal fade" id="schedSubmitModal" tabindex="-1" aria-labelledby="schedSubmitTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg">
-        <form class="modal-content" method="post" novalidate data-no-loader data-submit-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-submit-form<?= $saves ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedSubmitTitle"><?= smsIcon('ti-send', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> Submit for Review</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('submit_section') ?><input type="hidden" name="section" value="<?= e($code) ?>">
                 <p>You are submitting <strong><?= e($code) ?></strong> (<span data-submit-summary></span>) to the Academic Officer.</p>
                 <div class="row g-2 mb-3">
                     <div class="col-4"><div class="sched-mini-stat is-ok"><?= smsIcon('ti-circle-check', ['aria-hidden' => 'true']) ?><strong data-submit-clean>0</strong><span>Clean rows</span></div></div>
@@ -503,16 +539,21 @@ schedPageScript('section-assignment');
 <?php if ($isOfficer): ?>
 <div class="modal fade" id="schedReturnModal" tabindex="-1" aria-labelledby="schedReturnTitle" aria-hidden="true">
     <div class="modal-dialog">
-        <form class="modal-content" method="post" novalidate data-no-loader data-sched-preview="Preview only: <?= e($code) ?> is not returned yet.">
+        <form class="modal-content" method="post" novalidate data-no-loader <?= schedFormMode('Preview only: ' . $code . ' is not returned yet.') ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5" id="schedReturnTitle">Return <?= e($code) ?> to Staff</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('return_section') ?><input type="hidden" name="section" value="<?= e($code) ?>">
+                <label class="form-label" for="rReason">Main reason <span class="text-danger">*</span></label>
+                <select class="form-select mb-3" id="rReason" name="return_reason" required>
+                    <option value="">Choose…</option>
+                    <?php foreach (SCHED_RETURN_REASONS as $key => $label): ?><option value="<?= e($key) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                </select>
                 <label class="form-label" for="rComment">Comment for <?= e((string) ($section['assigned_to'] ?? 'Staff')) ?> <span class="text-danger">*</span></label>
-                <textarea class="form-control" id="rComment" name="comment" rows="4" maxlength="500" required placeholder="What needs to change before you can approve it"></textarea>
-                <div class="form-text">Staff see this comment on the Overview and in Submitted Drafts.</div>
+                <textarea class="form-control" id="rComment" name="comment" rows="4" minlength="10" maxlength="500" required placeholder="What needs to change before you can approve it"></textarea>
+                <div class="form-text">At least 10 characters. Staff see this comment on the Overview and in Submitted Drafts.</div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
@@ -525,13 +566,13 @@ schedPageScript('section-assignment');
 <?php $job = schedAutoAssignProposal(); if ($job !== null): $teachers = schedTeachers(); ?>
 <div class="modal fade" id="schedProposalModal" tabindex="-1" aria-labelledby="schedProposalTitle" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
-        <form class="modal-content" method="post" novalidate data-no-loader data-sched-preview="Preview only: the proposal rows are not written yet.">
+        <form class="modal-content" method="post" novalidate data-no-loader <?= schedFormMode('Preview only: the proposal rows are not written yet.') ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedProposalTitle"><?= smsIcon('ti-wand', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> Auto-Assign (Hybrid) · proposal</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('accept_proposal') ?><input type="hidden" name="job_id" value="<?= (int) $job['job_id'] ?>">
                 <p class="small mb-3">
                     <span class="badge-sms badge-sms--success"><?= smsIcon('ti-circle-check', ['aria-hidden' => 'true']) ?> Job #<?= (int) $job['job_id'] ?> finished · <?= e(date('g:i A', strtotime($job['finished_at']))) ?></span>
                     <span class="text-muted ms-2"><?= count($job['sections']) ?> sections (<?= e(implode(', ', $job['sections'])) ?>) · <?= (int) $job['rows_total'] ?> rows · solved in <?= (int) $job['seconds'] ?> s</span>

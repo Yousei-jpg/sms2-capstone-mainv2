@@ -22,6 +22,10 @@ $pageBannerIcon = 'ti-user-cog';
 $pageBannerDescription = 'Balance teaching loads and match classes to teacher availability.';
 
 schedPreflight('teacher-schedule-mapping');
+schedHandlePost('teacher-schedule-mapping', [
+    'assign_teacher' => 'schedActAssignTeacher',
+    'auto_assign_teachers' => 'schedActAutoAssignTeachers',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -153,7 +157,14 @@ $classes = $teacher ? array_values(array_filter(schedScheduleRows(), static fn(a
                             $qualified = $teacher && in_array($u['subject'], $teacher['subjects'], true); ?>
                             <li>
                                 <span><strong><?= e($u['section']) ?></strong><small class="d-block text-muted"><?= e($u['subject']) ?> · <?= (int) $u['units'] ?> units</small></span>
-                                <?php if ($isOfficer): ?>
+                                <?php if ($isOfficer && $qualified && schedUsesDatabase()): ?>
+                                    <form method="post" class="d-inline" data-sched-post>
+                                        <?= csrfField() ?><?= schedActionField('assign_teacher') ?>
+                                        <input type="hidden" name="section" value="<?= e($u['section']) ?>"><input type="hidden" name="subject" value="<?= e($u['subject']) ?>">
+                                        <input type="hidden" name="teacher_id" value="<?= (int) $teacherId ?>">
+                                        <button type="submit" class="btn btn-link btn-sm p-0 sched-link" title="Assign to <?= e($teacher['name']) ?>: the row keeps its time and room if it has them, else a free one is picked with the live check">Assign</button>
+                                    </form>
+                                <?php elseif ($isOfficer): ?>
                                     <button type="button" class="btn btn-link btn-sm p-0 sched-link" <?= $qualified ? '' : 'disabled title="' . e(($teacher['name'] ?? 'This teacher') . ' is not qualified for ' . $u['subject']) . '"' ?>
                                             data-sched-action="Preview only: <?= e($u['section'] . ' ' . $u['subject']) ?> is not assigned to <?= e($teacher['name'] ?? '') ?> yet. Assign picks a free time and room with the live check.">Assign</button>
                                 <?php endif; ?>
@@ -166,7 +177,13 @@ $classes = $teacher ? array_values(array_filter(schedScheduleRows(), static fn(a
         </section>
         <section class="card sched-card">
             <div class="card-body d-flex flex-column align-items-start gap-2">
-                <?php if ($isOfficer): ?>
+                <?php if ($isOfficer && schedUsesDatabase()): ?>
+                    <form method="post" data-sched-post data-sched-confirm="Start Auto-Assign (teachers only) for the unassigned rows of <?= e($dept) ?>? Nothing is saved until you accept the proposal.">
+                        <?= csrfField() ?><?= schedActionField('auto_assign_teachers') ?><input type="hidden" name="dept" value="<?= e($dept) ?>">
+                        <button type="submit" class="btn btn-light sched-btn-soft"<?= $unassigned ? '' : ' disabled' ?>><?= smsIcon('ti-wand', ['aria-hidden' => 'true']) ?> Auto-Assign</button>
+                    </form>
+                    <p class="small text-muted mb-0">Fill teachers for the unassigned rows (teachers only; times and rooms stay).</p>
+                <?php elseif ($isOfficer): ?>
                     <button type="button" class="btn btn-light sched-btn-soft" data-sched-action="Preview only: the Auto-Assign job for teachers is not started yet.">
                         <?= smsIcon('ti-wand', ['aria-hidden' => 'true']) ?> Auto-Assign
                     </button>

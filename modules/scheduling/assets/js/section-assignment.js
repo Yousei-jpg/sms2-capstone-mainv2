@@ -1,7 +1,8 @@
-/* SMS 2 - Section Assignment Tool (front-end phase).
- * The live conflict check runs here on the sample rows the page prints.
- * In the API phase, check() becomes a call to the server, which runs the
- * same rules with SELECT … FOR UPDATE so two people can't book one slot. */
+/* SMS 2 - Section Assignment Tool.
+ * The live conflict check runs here on the rows the page prints. With the sample
+ * data the forms are previews; with the database (forms marked data-sched-post) they
+ * post, and the server runs the same check again with the version locked
+ * (schedCheckCandidate() in includes/conflict-check.php: keep the two the same). */
 (function () {
     'use strict';
 
@@ -222,6 +223,7 @@
         var r = current.row;
         modalEl.querySelector('[data-edit-title]').textContent = r ? 'Edit Assignment' : 'Add Assignment';
         modalEl.querySelector('[data-edit-subject-label]').value = current.code + ' · ' + current.name + ' (' + current.units + ' units)';
+        modalEl.querySelector('[data-edit-subject-code]').value = current.code;
 
         var teachers = live.teachers.filter(function (t) { return t.subjects.indexOf(current.code) !== -1; })
             .sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -316,6 +318,14 @@
     if (form) {
         ['teacher_id', 'block', 'room'].forEach(function (n) { form[n].addEventListener('change', update); });
         form.addEventListener('submit', function (ev) {
+            if (form.hasAttribute('data-sched-post')) {
+                // Database: the row is posted (scheduling.js checked the fields); a hard conflict stops it here too.
+                if (ev.defaultPrevented) { return; }
+                var hard = worst(check({ teacher_id: parseInt(form.teacher_id.value, 10), block: form.block.value, room: form.room.value },
+                    current, current.row ? current.row.id : null, current.row ? current.row.teacher_id : null)).status === 'hard';
+                if (hard) { ev.preventDefault(); delete form.dataset.posting; }
+                return;
+            }
             ev.preventDefault();
             if (!form.checkValidity()) { form.reportValidity(); return; }
             var tId = parseInt(form.teacher_id.value, 10);
@@ -366,11 +376,12 @@
                 wrap.insertAdjacentHTML('beforeend',
                     '<div class="mb-3"><label class="form-label" for="' + id + '">Reason for the soft warning on ' + esc(sub.code) + ' <span class="text-danger">*</span></label>' +
                     '<div class="form-text mt-0 mb-1">' + esc(sub.row.check.message) + '</div>' +
-                    '<textarea class="form-control" id="' + id + '" rows="2" maxlength="300" required></textarea></div>');
+                    '<textarea class="form-control" id="' + id + '" name="reason[' + esc(sub.code) + ']" rows="2" maxlength="300" required></textarea></div>');
             });
             window.bootstrap.Modal.getOrCreateInstance(submitModal).show();
         });
         submitForm.addEventListener('submit', function (ev) {
+            if (submitForm.hasAttribute('data-sched-post')) { return; }   // database: it posts
             ev.preventDefault();
             if (!submitForm.checkValidity()) { submitForm.reportValidity(); return; }
             window.bootstrap.Modal.getOrCreateInstance(submitModal).hide();
@@ -423,9 +434,24 @@
         c.addEventListener('change', refreshPicks);
         c.addEventListener('click', function (ev) { ev.stopPropagation(); });
     });
+    var autoForm = document.getElementById('schedAutoAssignForm');
     if (autoBtn) {
         autoBtn.addEventListener('click', function () {
             var n = Array.prototype.filter.call(picks, function (c) { return c.checked; }).length;
+            if (autoForm) {
+                // Database: post the ticked sections (scheduling.js asks the form's confirm first).
+                autoForm.querySelectorAll('input[name="sections[]"]').forEach(function (i) { i.remove(); });
+                Array.prototype.forEach.call(picks, function (c) {
+                    if (!c.checked) { return; }
+                    var i = document.createElement('input');
+                    i.type = 'hidden';
+                    i.name = 'sections[]';
+                    i.value = c.getAttribute('data-select-section');
+                    autoForm.appendChild(i);
+                });
+                if (autoForm.requestSubmit) { autoForm.requestSubmit(); } else { autoForm.submit(); }
+                return;
+            }
             toast('Preview only: the Auto-Assign job for ' + n + ' section' + (n === 1 ? '' : 's') + ' is not started yet. It will run in the background and send a notice when done.');
         });
     }

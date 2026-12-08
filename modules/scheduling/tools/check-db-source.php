@@ -1298,6 +1298,362 @@ $act('P09 Add room: an empty floor is the 1st floor',
     static fn() => schedActSaveRoom($roomIn($flagRoom, ['room_id' => '', 'code' => 'TST-101', 'floor' => ''])),
     static fn(): bool => array_column(schedDbRoomRows(), 'floor', 'code')['TST-101'] === 1);
 
+// ---------------------------------------------------------------- step 3, slice 2: P11, P12, P15
+// (includes/actions-assign.php and the conflict check of includes/conflict-check.php)
+
+// The check reads the same data from the database as from the sample. Stated adjustments: the
+// database counts the units of its own rows (the sample's loads are term-wide totals), Faculty
+// Management duties reach the database in the API phase, qualified subjects are compared sorted,
+// and the inactive room named only by a cloning review row is left out (as for schedRoomRows).
+$checkSample = schedCheckDataSample();
+foreach ($checkSample['teachers'] as $tid => &$t) {
+    $t['load_units'] = 0.0;
+    foreach ($checkSample['rows'] as $r) {
+        $t['load_units'] += $r['teacher_id'] === $tid ? $r['units'] : 0.0;
+    }
+    $t['availability'] = schedTeacherRows()[$tid]['availability'];
+    sort($t['subjects']);
+}
+unset($t);
+$checkDb = schedCheckDataDb();
+foreach ($checkDb['teachers'] as &$t) {
+    sort($t['subjects']);
+}
+unset($t);
+$checkDb['rooms'] = array_intersect_key($checkDb['rooms'], $checkSample['rooms']);
+$diffKeys = [];
+foreach (['rows', 'teachers', 'rooms', 'blocks'] as $part) {
+    if ($checkSample[$part] != $checkDb[$part]) {
+        foreach ($checkSample[$part] as $k => $v) {
+            if (($checkDb[$part][$k] ?? null) != $v) { $diffKeys[] = "$part/$k"; }
+        }
+        foreach (array_diff_key($checkDb[$part], $checkSample[$part]) as $k => $v) { $diffKeys[] = "$part/$k (database only)"; }
+    }
+}
+$say($diffKeys === [], 'schedCheckDataDb() reads the same rows, teachers, rooms and blocks as the sample', implode(', ', array_slice($diffKeys, 0, 6)));
+
+$as = static function (string $role, string $name) use ($userId): void {
+    $_SESSION = ['user_id' => $userId[$name], 'user_role_key' => $role, 'user_name' => $name];
+};
+$officer = schedSectionRows()['BSIT-41001']['reviewed_by'];
+$ana = schedCurrentStaffName();
+$entryOf = static fn(string $section, string $subject): array => array_values(array_filter(schedScheduleRowsSource(),
+    static fn(array $r): bool => $r['section'] === $section && $r['subject'] === $subject))[0];
+/** A teacher, block and room that pass the live check with no warning ($soft: one with a warning instead). */
+$pick = static function (string $section, string $subject, bool $soft = false): array {
+    $data = schedCheckDataDb();
+    $row = array_values(array_filter($data['rows'], static fn(array $r): bool => $r['section'] === $section && $r['subject'] === $subject))[0] ?? null;
+    $sub = schedSubjects()[$subject] + ['section' => $section, 'students' => schedSectionRows()[$section]['max_students']];
+    foreach ($data['teachers'] as $t) {
+        foreach (in_array($subject, $t['subjects'], true) ? $data['blocks'] : [] as $b) {
+            foreach ($b['is_active'] && schedBlockFits($b, $sub) ? $data['rooms'] : [] as $room) {
+                if (!schedRoomFits($room, $sub)) { continue; }
+                $cand = ['section' => $section, 'subject' => $subject, 'units' => (float) $sub['units'], 'students' => $sub['students'],
+                         'teacher_id' => $t['id'], 'room' => $room['code'], 'block' => $b['label']];
+                if (schedCheckWorst(schedCheckCandidate($data, $cand, $row['id'] ?? null, $row['teacher_id'] ?? null))['status'] === ($soft ? 'soft' : 'ok')) {
+                    return ['section' => $section, 'subject' => $subject, 'teacher_id' => (string) $t['id'], 'block' => $b['label'], 'room' => $room['code']];
+                }
+            }
+        }
+    }
+    throw new RuntimeException("No " . ($soft ? 'soft' : 'clean') . " slot for $section $subject in the sample");
+};
+$conflictIds = static fn(): array => array_map('intval', array_column(schedDbRows(
+    "SELECT c.id FROM scheduling_conflicts c JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+      WHERE e.schedule_id = ? AND c.status IN ('open', 'accepted') ORDER BY c.id", [schedDbScheduleId()]), 'id'));
+$status = static fn(string $section): ?string => schedDbRows(
+    'SELECT sub.status FROM scheduling_section_submissions sub JOIN scheduling_sections sec ON sec.id = sub.section_id
+      WHERE sub.schedule_id = ? AND sec.code = ?', [schedDbScheduleId(), $section])[0]['status'] ?? null;
+$revision = static fn(): int => (int) schedDbRows('SELECT data_revision FROM scheduling_schedules WHERE id = ?', [schedDbScheduleId()])[0]['data_revision'];
+$hardOf = static fn(int $entry): int => $count(
+    "SELECT COUNT(*) AS n FROM scheduling_conflicts c JOIN scheduling_conflict_types t ON t.code = c.conflict_type_code
+      WHERE c.entry_id = ? AND c.status = 'open' AND t.severity = 'hard'", [$entry]);
+$loadIds = array_column(array_filter(schedConflictRows(), static fn(array $c): bool => $c['type'] === 'load_limit'), 'id');
+$keptIds = array_values(array_diff(array_column(schedConflictRows(), 'id'), $loadIds));
+$clash = schedConflictRows()[0];   // the teacher overlap of the sample
+$clashRow = schedScheduleRows()[$clash['entry_id']];
+$aoCount = $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key = 'academic_officer'");
+
+$act('P15 Run Check Now: the listed conflicts stay (ids kept); the loads the database does not reach are cleared',
+    static function () use ($as, $officer, $conflictIds): array {
+        $as('academic_officer', $officer);
+        $msg = schedActRunCheck([]);
+        return [$msg, $conflictIds(), schedDbLastConflictCheck() === schedNow()];
+    },
+    static fn($r): bool => is_array($r) && str_contains($r[0], '(0 new, ' . count($loadIds) . ' cleared)') && $r[1] === $keptIds && $r[2]);
+$act('P11 Save row (Staff): a hard conflict is refused, as the Edit modal refuses it',
+    static function () use ($as, $ana, $clashRow) {
+        $as('staff', $ana);
+        return schedActSaveRow(['section' => $clashRow['section'], 'subject' => $clashRow['subject'], 'teacher_id' => (string) $clashRow['teacher_id'],
+                                'block' => $clashRow['block'], 'room' => $clashRow['room']]);
+    },
+    $refused('Not saved: ' . $clashRow['teacher'] . ' already teaches'));
+$act('P11 Save row (Staff): a clean change is saved, its conflict cleared, the version marked changed',
+    static function () use ($as, $ana, $clashRow, $pick, $revision): array {
+        $as('staff', $ana);
+        $before = $revision();
+        $in = $pick($clashRow['section'], $clashRow['subject']);
+        schedActSaveRow($in);
+        schedDbForget();
+        $row = schedDbScheduleRowsSource();
+        $row = array_values(array_filter($row, static fn(array $r): bool => $r['id'] === $clashRow['id']))[0];
+        return [$row['teacher_id'] === (int) $in['teacher_id'] && $row['block'] === $in['block'] && $row['room'] === $in['room'],
+                $revision() - $before];
+    },
+    static fn($r): bool => $r === [true, 1]
+        && schedDbRows('SELECT status FROM scheduling_conflicts WHERE id = ?', [$clash['id']])[0]['status'] === 'resolved');
+$other = array_key_first(array_filter(schedSectionRows(), static fn(array $s, string $code): bool => $s['assigned_to'] !== null
+    && $s['assigned_to'] !== $ana && $s['status'] === 'draft' && schedSection($code)['stats']['filled'] > 0, ARRAY_FILTER_USE_BOTH));
+$act('P11 Save row (Staff): a section of another Staff member is refused',
+    static function () use ($as, $ana, $other) {
+        $as('staff', $ana);
+        $row = array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['section'] === $other))[0];
+        return schedActSaveRow(['section' => $other, 'subject' => $row['subject'], 'teacher_id' => (string) $row['teacher_id'], 'block' => $row['block'], 'room' => $row['room']]);
+    },
+    $refused($other . ' is assigned to another Staff member'));
+$lockedRow = array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['is_locked'] && $r['section_status'] === 'submitted'))[0];
+$act('P11 Save row (Officer): a locked row is refused until it is unlocked',
+    static function () use ($as, $officer, $lockedRow) {
+        $as('academic_officer', $officer);
+        return schedActSaveRow(['section' => $lockedRow['section'], 'subject' => $lockedRow['subject'], 'teacher_id' => (string) $lockedRow['teacher_id'],
+                                'block' => $lockedRow['block'], 'room' => $lockedRow['room']]);
+    },
+    $refused($lockedRow['section'] . ' ' . $lockedRow['subject'] . ' is locked'));
+$softRow = schedScheduleRows()[schedConflictRows()[6]['entry_id']];   // the first 'prefer not' warning (no reason yet)
+$act('P11 Save row (Staff): a soft warning needs a reason; with one, the reason is kept with the warning',
+    static function () use ($as, $ana, $softRow): array {
+        $as('staff', $ana);
+        $in = ['section' => $softRow['section'], 'subject' => $softRow['subject'], 'teacher_id' => (string) $softRow['teacher_id'],
+               'block' => $softRow['block'], 'room' => $softRow['room']];
+        try {
+            schedActSaveRow($in);
+            $first = 'saved';
+        } catch (SchedInputError $e) {
+            $first = $e->getMessage();
+        }
+        schedActSaveRow($in + ['reason' => 'The only lab with the DB server.']);
+        return [$first, schedDbRows("SELECT staff_reason FROM scheduling_conflicts WHERE entry_id = ? AND status = 'open'", [$softRow['id']])[0]['staff_reason'] ?? null];
+    },
+    static fn($r): bool => str_starts_with($r[0], 'Give a reason for the soft warning') && $r[1] === 'The only lab with the DB server.');
+$act('P11 Submit for Review: refused with a hard conflict, then until each soft warning has a reason; then submitted, with a notice per Academic Officer',
+    static function () use ($as, $ana, $clashRow, $pick, $status): array {
+        $as('staff', $ana);
+        $out = [];
+        $reasons = array_fill_keys(array_column(schedSection($clashRow['section'])['subjects'], 'code'), 'Only free lab slot.');
+        foreach ([[], 'fix', ['reason' => []], ['reason' => $reasons]] as $step) {
+            if ($step === 'fix') {
+                schedActSaveRow($pick($clashRow['section'], $clashRow['subject']));
+                continue;
+            }
+            try {
+                $out[] = schedActSubmitSection(['section' => $clashRow['section']] + $step)['message'];
+            } catch (SchedInputError $e) {
+                $out[] = 'refused: ' . $e->getMessage();
+            }
+        }
+        $out[] = $status($clashRow['section']);
+        $out[] = (int) schedDbRows("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'submission' AND title = ?", [$clashRow['section'] . ' submitted for review'])[0]['n'];
+        return $out;
+    },
+    static fn($r): bool => str_starts_with($r[0], 'refused: ' . $clashRow['section'] . ' has 1 hard conflict')
+        && str_starts_with($r[1], 'refused: Give a reason for the soft warning on ')
+        && str_starts_with($r[2], $clashRow['section'] . ' is submitted') && $r[3] === 'submitted' && $r[4] === $aoCount);
+$submitted = array_keys(array_filter(schedSectionRows(), static fn(array $s): bool => $s['status'] === 'submitted'));
+$act('P11 Return to Staff: needs the main reason and 10+ characters; saves the review and tells the Staff member',
+    static function () use ($as, $officer, $submitted, $status, $count): array {
+        $as('academic_officer', $officer);
+        $out = [];
+        foreach ([['comment' => 'Too short', 'return_reason' => 'room'], ['comment' => 'Move IT302 to a lab with 45 seats.', 'return_reason' => 'nope'],
+                  ['comment' => 'Move IT302 to a lab with 45 seats.', 'return_reason' => 'room']] as $in) {
+            try {
+                $out[] = schedActReturnSection(['section' => $submitted[0]] + $in)['message'];
+            } catch (SchedInputError $e) {
+                $out[] = 'refused: ' . $e->getMessage();
+            }
+        }
+        $out[] = $status($submitted[0]);
+        $out[] = schedDbRows("SELECT decision, return_reason, review_comment FROM scheduling_section_reviews ORDER BY id DESC LIMIT 1")[0];
+        $out[] = $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'return' AND title = ?", [$submitted[0] . ' was returned']);
+        return $out;
+    },
+    static fn($r): bool => str_starts_with($r[0], 'refused: The comment') && str_starts_with($r[1], 'refused: Choose the main reason')
+        && $r[3] === 'returned' && $r[4] === ['decision' => 'returned', 'return_reason' => 'room', 'review_comment' => 'Move IT302 to a lab with 45 seats.'] && $r[5] === 1);
+$cleanSubmitted = array_values(array_filter($submitted, static fn(string $code): bool => schedSection($code)['stats']['hard'] === 0))[0];
+$act('P11 Approve: a submitted section with no hard conflict is approved, with a review row',
+    static function () use ($as, $officer, $cleanSubmitted, $status): array {
+        $as('academic_officer', $officer);
+        schedActApproveSection(['section' => $cleanSubmitted]);
+        return [$status($cleanSubmitted), schedDbRows('SELECT decision FROM scheduling_section_reviews ORDER BY id DESC LIMIT 1')[0]['decision']];
+    },
+    static fn($r): bool => $r === ['approved', 'approved']);
+$act('P11 Approve: a section that is not submitted is refused',
+    static function () use ($as, $officer, $clashRow) {
+        $as('academic_officer', $officer);
+        return schedActApproveSection(['section' => $clashRow['section']]);
+    },
+    $refused($clashRow['section'] . ' is a draft, not submitted'));
+$act('P11 Lock: the Academic Officer locks a row; Staff then cannot change it',
+    static function () use ($as, $officer, $ana, $clashRow, $entryOf) {
+        $row = schedScheduleRows()[$entryOf($clashRow['section'], 'GE301')['id']];
+        $as('academic_officer', $officer);
+        schedActToggleLock(['entry_id' => (string) $row['id'], 'lock' => '1']);
+        $as('staff', $ana);
+        return schedActSaveRow(['section' => $row['section'], 'subject' => $row['subject'], 'teacher_id' => (string) $row['teacher_id'], 'block' => $row['block'], 'room' => $row['room']]);
+    },
+    $refused($clashRow['section'] . ' GE301 is locked'));
+$act('P11 Auto-Assign: queues a job for the ticked sections; approved sections and a second job are refused',
+    static function () use ($as, $officer): array {
+        $as('academic_officer', $officer);
+        $out = [];
+        foreach ([['BSIT-41001'], ['BSIT-41006', 'BSIT-41008'], ['BSIT-41004']] as $codes) {
+            try {
+                $out[] = schedActStartAutoAssign(['sections' => $codes])['message'];
+            } catch (SchedInputError $e) {
+                $out[] = 'refused: ' . $e->getMessage();
+            }
+        }
+        $out[] = schedDbRows("SELECT j.status, j.settings_json, COUNT(js.section_id) AS n FROM scheduling_solver_jobs j
+                                JOIN scheduling_solver_job_sections js ON js.job_id = j.id WHERE j.status = 'queued' GROUP BY j.id")[0] ?? null;
+        return $out;
+    },
+    static fn($r): bool => str_starts_with($r[0], 'refused: BSIT-41001 is approved') && str_contains($r[1], 'is queued for 2 sections')
+        && str_contains($r[2], 'has not finished yet') && $r[3] == ['status' => 'queued', 'settings_json' => '{"scope":"sections"}', 'n' => 2]);
+$act('P11 Accept proposal: each ticked row is checked again; rows that pass are written by Auto-Assign, the rest skipped',
+    static function () use ($as, $officer, $hardOf): array {
+        $as('academic_officer', $officer);
+        $p = schedDbAutoAssignProposal();
+        try {
+            schedActAcceptProposal(['job_id' => (string) ($p['job_id'] + 1), 'accept' => ['0']]);
+            $stale = 'accepted';
+        } catch (SchedInputError $e) {
+            $stale = $e->getMessage();
+        }
+        $msg = schedActAcceptProposal(['job_id' => (string) $p['job_id'], 'accept' => array_map('strval', array_keys($p['rows']))])['message'];
+        $rows = schedDbRows("SELECT id FROM scheduling_schedule_entries WHERE source = 'auto_assign'");
+        return [$stale, $msg, count($rows), array_sum(array_map(static fn(array $r): int => $hardOf((int) $r['id']), $rows)),
+                count(array_filter($p['rows'], static fn(array $r): bool => $r[5] !== 'locked'))];
+    },
+    static fn($r): bool => str_starts_with($r[0], 'This proposal is no longer the latest one')
+        && preg_match('/^(\d+) proposal rows? written(; (\d+) skipped)?/', $r[1], $m) === 1
+        && (int) $m[1] === $r[2] && $r[2] + (int) ($m[3] ?? 0) === $r[4] && $r[2] > 0 && $r[3] === 0);
+$act('P11 Accept proposal: a row whose time and room were taken after the solver ran is skipped, not written',
+    static function () use ($as, $officer): array {
+        $as('academic_officer', $officer);
+        $p = schedDbAutoAssignProposal();
+        $n = array_key_first(array_filter($p['rows'], static fn(array $r): bool => $r[5] !== 'locked'));
+        [$code, , , $room, $block] = $p['rows'][$n];
+        $data = schedCheckDataDb();
+        $other = array_values(array_filter($data['rows'], static fn(array $r): bool => $r['section'] !== $code && $r['block'] !== ''))[0];
+        $ids = schedDbRows('SELECT ss.id, ss.section_id FROM scheduling_schedule_entries e JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+                             WHERE e.id = ?', [$other['id']])[0];
+        schedWriteRow($data, (int) $ids['id'], (int) $ids['section_id'], $other['id'],
+            ['teacher_id' => $other['teacher_id'], 'room' => $room, 'block' => $block] + $other);
+        $msg = schedActAcceptProposal(['job_id' => (string) $p['job_id'], 'accept' => [(string) $n]])['message'];
+        return [$msg, $room, $other['section'], $p['rows'][$n][0] . ' ' . $p['rows'][$n][1]];
+    },
+    static fn($r): bool => str_starts_with($r[0], '0 proposal rows written; 1 skipped because the check now fails: ' . $r[3] . ' (')
+        && preg_match('/(' . preg_quote($r[1], '/') . ' is used by|already teaches) ' . preg_quote($r[2], '/') . ' /', $r[0]) === 1);
+$freeSection = array_key_first(array_filter(schedSectionRows(), static fn(array $s, string $code): bool =>
+    $s['status'] === 'draft' && schedSection($code)['stats']['filled'] === 0, ARRAY_FILTER_USE_BOTH));
+$freeSubject = schedSection($freeSection)['subjects'][0]['code'];
+$qualified = array_values(array_filter(schedTeachers(), static fn(array $t): bool => in_array($freeSubject, $t['subjects'], true)));
+$unqualified = array_values(array_filter(schedTeachers(), static fn(array $t): bool => !in_array($freeSubject, $t['subjects'], true)))[0];
+$act('P12 Assign: a teacher not qualified for the subject is refused',
+    static function () use ($as, $officer, $freeSection, $freeSubject, $unqualified) {
+        $as('academic_officer', $officer);
+        return schedActAssignTeacher(['section' => $freeSection, 'subject' => $freeSubject, 'teacher_id' => (string) $unqualified['id']]);
+    },
+    $refused($unqualified['name'] . ' is not qualified for ' . $freeSubject));
+$act('P12 Assign: a teacher with no units to spare is refused with the load, whatever the time',
+    static function () use ($as, $officer, $freeSection, $freeSubject, $qualified) {
+        $as('academic_officer', $officer);
+        $load = schedCheckDataDb()['teachers'][$qualified[0]['id']]['load_units'];
+        schedDbExec('UPDATE scheduling_faculty SET max_units_override = ? WHERE id = ?', [$load, $qualified[0]['id']]);
+        return schedActAssignTeacher(['section' => $freeSection, 'subject' => $freeSubject, 'teacher_id' => (string) $qualified[0]['id']]);
+    },
+    $refused($qualified[0]['name'] . ' cannot take ' . $freeSection . ' ' . $freeSubject . ': '));
+$act('P12 Assign: the row gets the teacher and a free time and room picked with the live check',
+    static function () use ($as, $officer, $freeSection, $freeSubject, $qualified, $hardOf, $status, $count): array {
+        $as('academic_officer', $officer);
+        $msg = schedActAssignTeacher(['section' => $freeSection, 'subject' => $freeSubject, 'teacher_id' => (string) $qualified[0]['id']])['message'];
+        $row = schedDbRows("SELECT e.id, e.faculty_id FROM scheduling_schedule_entries e JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+                              JOIN scheduling_sections sec ON sec.id = ss.section_id JOIN scheduling_subjects s ON s.id = ss.subject_id
+                             WHERE e.schedule_id = ? AND sec.code = ? AND s.code = ?", [schedDbScheduleId(), $freeSection, $freeSubject])[0];
+        return [$msg, (int) $row['faculty_id'], $count('SELECT COUNT(*) AS n FROM scheduling_schedule_entry_meetings WHERE entry_id = ?', [$row['id']]) > 0,
+                $hardOf((int) $row['id']), $status($freeSection)];
+    },
+    static fn($r): bool => str_contains($r[0], 'is assigned to ' . $qualified[0]['name']) && $r[1] === $qualified[0]['id'] && $r[2] && $r[3] === 0 && $r[4] === 'in_progress');
+$act('P12 Auto-Assign (teachers only): queues a job for the sections with unassigned rows of the department',
+    static function () use ($as, $officer): array {
+        $as('academic_officer', $officer);
+        $msg = schedActAutoAssignTeachers(['dept' => 'College of Computer Studies'])['message'];
+        return [$msg, schedDbRows("SELECT settings_json FROM scheduling_solver_jobs WHERE status = 'queued'")[0]['settings_json'] ?? null];
+    },
+    static fn($r): bool => str_contains($r[0], '(teachers only) is queued') && $r[1] === '{"scope":"teachers","department":"College of Computer Studies"}');
+$softOpen = array_values(array_filter(schedConflicts(), static fn(array $c): bool => $c['severity'] === 'soft' && $c['status'] === 'open'))[0];
+$act('P15 Accept warning: a reason is needed; a hard conflict cannot be accepted; then the warning is accepted',
+    static function () use ($as, $officer, $softOpen, $clash): array {
+        $as('academic_officer', $officer);
+        $out = [];
+        foreach ([['conflict_id' => (string) $softOpen['id'], 'reason' => ''], ['conflict_id' => (string) $clash['id'], 'reason' => 'Fine.'],
+                  ['conflict_id' => (string) $softOpen['id'], 'reason' => 'The teacher agreed to it.']] as $in) {
+            try {
+                $out[] = schedActAcceptWarning($in);
+            } catch (SchedInputError $e) {
+                $out[] = 'refused: ' . $e->getMessage();
+            }
+        }
+        $out[] = schedDbRows('SELECT status, resolution_note FROM scheduling_conflicts WHERE id = ?', [$softOpen['id']])[0];
+        return $out;
+    },
+    static fn($r): bool => str_starts_with($r[0], 'refused: Say why') && str_starts_with($r[1], 'refused: Only soft warnings')
+        && $r[3] === ['status' => 'accepted', 'resolution_note' => 'The teacher agreed to it.']);
+$roomClash = array_values(array_filter(schedConflictRows(), static fn(array $c): bool => $c['type'] === 'room_overlap'))[0];
+$act('P15 Apply fix: a suggested fix is applied, clears the conflict and tells the encoder; a made-up fix is refused',
+    static function () use ($as, $officer, $roomClash, $hardOf, $count): array {
+        $as('academic_officer', $officer);
+        $fixes = schedConflictFixes(schedCheckDataDb(), $roomClash);
+        try {
+            schedActApplyFix(['conflict_id' => (string) $roomClash['id'], 'fix' => $roomClash['entry_id'] . '|room|NOPE']);
+            $fake = 'applied';
+        } catch (SchedInputError $e) {
+            $fake = $e->getMessage();
+        }
+        $msg = schedActApplyFix(['conflict_id' => (string) $roomClash['id'], 'fix' => $fixes[0]['key']])['message'];
+        return [$fake, $msg, count($fixes), schedDbRows('SELECT status FROM scheduling_conflicts WHERE id = ?', [$roomClash['id']])[0]['status'],
+                $hardOf($fixes[0]['entry_id']), $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'system' AND title LIKE '% was changed'")];
+    },
+    static fn($r): bool => str_starts_with($r[0], 'That fix no longer passes') && str_starts_with($r[1], 'Fix applied:') && $r[2] > 0
+        && $r[3] === 'resolved' && $r[4] === 0 && $r[5] >= 1);
+// Every suggested fix of every open hard conflict passes the live check (warnings: only over the unit limit).
+$fixData = schedCheckDataDb();
+$badFix = '';
+$fixCount = 0;
+foreach (schedDbConflictRows() as $c) {
+    if ($c['status'] !== 'open' || schedDbConflictTypes()[$c['type']][1] !== 'hard') { continue; }
+    foreach (schedConflictFixes($fixData, $c) as $f) {
+        $fixCount++;
+        $row = $fixData['rows'][$f['entry_id']];
+        $cand = ['section' => $row['section'], 'subject' => $row['subject'], 'units' => $row['units'], 'students' => $row['students'],
+                 'teacher_id' => $f['change'] === 'teacher' ? (int) $f['to'] : $row['teacher_id'],
+                 'room' => $f['change'] === 'room' ? $f['to'] : $row['room'], 'block' => $f['change'] === 'block' ? $f['to'] : $row['block']];
+        $lines = schedCheckCandidate($fixData, $cand, $row['id'], $row['teacher_id']);
+        $bad = array_column(array_filter($lines, static fn(array $l): bool => $l[1] === 'hard' || $l[1] === 'soft'), 0);
+        if (($f['result'] === 'ok' && $bad !== []) || ($f['result'] === 'warn' && $bad !== ['Teacher load'])) {
+            $badFix = "conflict #{$c['id']}: {$f['key']} ({$f['result']}) has " . implode(', ', $bad);
+        }
+    }
+}
+$say($badFix === '' && $fixCount > 0, "Suggested fixes pass the live check ($fixCount fixes)", $fixCount > 0 ? $badFix : 'no fixes found');
+$act('Saving needs a draft version: rows of a published version are refused',
+    static function () use ($as, $officer, $clashRow) {
+        $as('academic_officer', $officer);
+        schedDbExec("UPDATE scheduling_schedules SET status = 'published', published_at = NOW() WHERE id = ?", [schedDbScheduleId()]);
+        return schedActSaveRow(['section' => $clashRow['section'], 'subject' => $clashRow['subject'], 'teacher_id' => '1', 'block' => 'MWF-A', 'room' => 'CL-201']);
+    },
+    $refused('The schedule is published'));
+$_SESSION = [];
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {

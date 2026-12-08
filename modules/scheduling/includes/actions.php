@@ -23,7 +23,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../../../includes/audit.php';
+require_once __DIR__ . '/conflict-check.php';
 require_once __DIR__ . '/actions-setup.php';
+require_once __DIR__ . '/actions-assign.php';
 
 /** A message for the user: the save is refused and nothing is changed. */
 final class SchedInputError extends RuntimeException
@@ -248,6 +250,43 @@ function schedNeedTerm(): array
         throw new SchedInputError('No term is open. The Super Admin opens one in Academic Term Setup.');
     }
     return $term;
+}
+
+/** A posted list of texts (name[] or name[key]), trimmed; keys kept. */
+function schedInList(array $in, string $key): array
+{
+    $v = $in[$key] ?? [];
+    if (!is_array($v)) {
+        return [];
+    }
+    return array_map('trim', array_filter($v, 'is_string'));
+}
+
+/** The signed-in user's role is Staff (they work on their own sections only). */
+function schedActorIsStaff(): bool
+{
+    $role = (string) ($_SESSION['user_role_key'] ?? '');
+    return (function_exists('smsNormalizeRoleKey') ? smsNormalizeRoleKey($role) : $role) === 'staff';
+}
+
+/** In-app notices for the given users (inactive and unknown users are skipped). */
+function schedNotifyUsers(array $userIds, string $category, string $title, string $message, ?string $link = null): int
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $userIds))));
+    if ($ids === []) {
+        return 0;
+    }
+    $users = schedDbRows(
+        "SELECT id FROM users WHERE status = 'active' AND id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')',
+        $ids
+    );
+    foreach ($users as $u) {
+        schedDbInsert('scheduling_notifications', [
+            'recipient_user_id' => (int) $u['id'], 'category' => $category,
+            'title' => mb_substr($title, 0, 150), 'message' => mb_substr($message, 0, 500), 'link_url' => $link,
+        ]);
+    }
+    return count($users);
 }
 
 /** In-app notices (scheduling_notifications) for every active user with one of the roles. */

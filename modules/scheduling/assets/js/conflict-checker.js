@@ -1,4 +1,5 @@
-/* SMS 2 - Conflict Checker (front-end phase): Resolve and Accept modals. */
+/* SMS 2 - Conflict Checker: Resolve and Accept modals. With the sample data they are
+ * previews; with the database (forms marked data-sched-post) they post. */
 (function () {
     'use strict';
     var el = document.getElementById('schedConflictData');
@@ -33,7 +34,7 @@
                 var tag = f.result === 'ok'
                     ? '<span class="badge-sms badge-sms--success">No conflict</span>'
                     : '<span class="badge-sms badge-sms--warning">Over unit limit</span>';
-                return '<label class="sched-fix"><input class="form-check-input" type="radio" name="fix" value="' + i + '" required>' +
+                return '<label class="sched-fix"><input class="form-check-input" type="radio" name="fix" value="' + esc(f.key || i) + '" required>' +
                     '<span class="flex-grow-1">' + f.label + '</span>' + tag + '</label>';
             }).join('');
         } else {
@@ -44,6 +45,7 @@
         if (c.teacherUrl) { links.push('<a class="btn btn-light btn-sm" href="' + esc(c.teacherUrl) + '">' + icon('user-cog') + ' Change teacher</a>'); }
         resolveEl.querySelector('[data-m-links]').innerHTML = links.join('');
         resolveEl.querySelector('[data-m-apply]').disabled = true;
+        resolveForm.conflict_id.value = currentId;
         window.bootstrap.Modal.getOrCreateInstance(resolveEl).show();
     }
 
@@ -54,6 +56,7 @@
         staff.hidden = !c.staffReason;
         staff.textContent = c.staffReason ? 'Staff reason: “' + c.staffReason + '”' : '';
         acceptForm.reason.value = '';
+        acceptForm.conflict_id.value = currentId;
         window.bootstrap.Modal.getOrCreateInstance(acceptEl).show();
     }
 
@@ -70,6 +73,7 @@
         if (ev.target.name === 'fix') { resolveEl.querySelector('[data-m-apply]').disabled = false; }
     });
     resolveForm.addEventListener('submit', function (ev) {
+        if (resolveForm.hasAttribute('data-sched-post')) { return; }   // database: it posts
         ev.preventDefault();
         if (!resolveForm.checkValidity()) { resolveForm.reportValidity(); return; }
         var c = data[currentId];
@@ -77,6 +81,7 @@
         toast('Preview only: the fix is not applied yet. When saved, ' + (c.encoders.join(' and ') || 'the encoder') + ' will be notified that the row was edited.');
     });
     acceptForm.addEventListener('submit', function (ev) {
+        if (acceptForm.hasAttribute('data-sched-post')) { return; }   // database: it posts
         ev.preventDefault();
         if (!acceptForm.checkValidity()) { acceptForm.reportValidity(); return; }
         window.bootstrap.Modal.getOrCreateInstance(acceptEl).hide();

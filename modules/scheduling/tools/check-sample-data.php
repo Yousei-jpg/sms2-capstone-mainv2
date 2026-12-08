@@ -167,6 +167,46 @@ foreach ($found as $key => $desc) {
     if (!isset($listed[$key])) { $err("Clash not listed in schedConflictRows(): $desc"); }
 }
 
+// 6b. The server's conflict check (includes/conflict-check.php, used by Run Check Now and every
+//     save in the back end) finds exactly the same conflicts as the rules above.
+require_once __DIR__ . '/../includes/conflict-check.php';
+$server = schedFindConflicts(schedCheckDataSample());
+foreach (array_diff_key($server, $found) as $key => $f) { $err("The server's conflict check finds $key ({$f['detail']}); these rules do not"); }
+foreach (array_diff_key($found, $server) as $key => $desc) { $err("The server's conflict check misses $key: $desc"); }
+foreach ($server as $key => $f) {
+    $ids = [$f['entry_id'], $f['other_entry_id']];
+    sort($ids);
+    if (in_array($f['type'], SCHED_PAIR_CONFLICTS, true) && $key !== $f['type'] . '|' . implode('-', $ids)) {
+        $err("The server's conflict check gives $key to the wrong rows");
+    }
+}
+// The edges of two rules, on a copy of the sample: a gap of exactly SCHED_LONG_GAP_HOURS counts,
+// one minute less does not; the live check adds the new row's units to the teacher's load.
+$edge = schedCheckDataSample();
+$pair = null;
+foreach ($edge['rows'] as $edgeAny) {
+    $same = array_values(array_filter($edge['rows'], static fn(array $x): bool => $x['section'] === $edgeAny['section'] && $x['start'] !== ''));
+    if (count($same) >= 2) { $pair = array_slice($same, 0, 2); break; }
+}
+$edge['rows'] = array_filter($edge['rows'], static fn(array $x): bool => $x['section'] !== $pair[0]['section']);
+foreach (['14:00' => true, '13:59' => false] as $start => $expect) {
+    $edge['rows'][$pair[0]['id']] = ['days' => [1], 'start' => '07:30', 'end' => '09:00'] + $pair[0];
+    $edge['rows'][$pair[1]['id']] = ['days' => [1], 'start' => $start, 'end' => '15:30'] + $pair[1];
+    if (isset(schedFindConflicts($edge)['long_section_gap|' . $pair[0]['section']]) !== $expect) {
+        $err('The long-gap rule ' . ($expect ? 'misses' : 'flags') . ' a gap of ' . (schedMinutes($start) - schedMinutes('09:00')) . ' minutes');
+    }
+}
+$edge = schedCheckDataSample();
+$edgeRow = reset($edge['rows']);
+$edgeT = $edgeRow['teacher_id'] ?? array_key_first($edge['teachers']);
+$edgeCand = ['section' => $edgeRow['section'], 'subject' => $edgeRow['subject'], 'units' => 3.0, 'students' => $edgeRow['students'],
+             'teacher_id' => $edgeT, 'room' => $edgeRow['room'], 'block' => $edgeRow['block']];
+foreach (['3' => 'ok', '2' => 'hard'] as $spare => $expect) {
+    $edge['teachers'][$edgeT]['load_units'] = $edge['teachers'][$edgeT]['max_units'] - (float) $spare;
+    $line = array_values(array_filter(schedCheckCandidate($edge, $edgeCand, $edgeRow['id'], null), static fn(array $l): bool => $l[0] === 'Teacher load'))[0];
+    if ($line[1] !== $expect) { $err("The live check gives the teacher load '{$line[1]}' with $spare units to spare for a 3-unit row (expected $expect)"); }
+}
+
 // 7. Sections that were submitted, returned or approved have every subject scheduled.
 foreach (schedSections() as $s) {
     if (in_array($s['status'], ['submitted', 'returned', 'approved'], true) && $s['stats']['filled'] !== $s['stats']['total']) {

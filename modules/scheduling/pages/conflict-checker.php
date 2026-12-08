@@ -21,6 +21,11 @@ $pageBannerIcon = 'ti-alert-triangle';
 $pageBannerDescription = 'All hard conflicts and soft warnings in the draft schedule of the term.';
 
 schedPreflight('conflict-checker');
+schedHandlePost('conflict-checker', [
+    'run_check' => 'schedActRunCheck',
+    'apply_fix' => 'schedActApplyFix',
+    'accept_warning' => 'schedActAcceptWarning',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -90,8 +95,14 @@ $summary = static function (array $c) use ($teachers): string {
     };
 };
 
+// Suggested fixes: listed with the sample; worked out by the conflict check with the database.
+$fixData = $isOfficer && schedUsesDatabase() ? schedCheckData() : null;
 $modalData = [];
 foreach ($open as $c) {
+    $fixes = $c['fixes'];
+    if ($fixData !== null && $c['severity'] === 'hard') {
+        $fixes = schedConflictFixes($fixData, $c);
+    }
     $card = static fn(?array $x): ?array => $x ? [
         'section' => $x['section'], 'status' => schedSectionStatusLabel($x['section_status']),
         'subject' => $x['subject'] . ' ' . $x['subject_name'],
@@ -101,7 +112,8 @@ foreach ($open as $c) {
     $modalData[$c['id']] = [
         'title' => $c['type_name'], 'severity' => $c['severity'], 'summary' => $summary($c),
         'cards' => array_values(array_filter([$card($c['row']), $card($c['other'])])),
-        'fixes' => array_map(static fn(array $f): array => ['label' => strip_tags($f['label'], '<b>'), 'result' => $f['result']], $c['fixes']),
+        'fixes' => array_map(static fn(array $f): array => ['label' => strip_tags($f['label'], '<b>'), 'result' => $f['result'],
+                                                             'key' => $f['key'] ?? $f['entry_id'] . '|' . $f['change'] . '|' . $f['to']], $fixes),
         'staffReason' => $c['staff_reason'],
         'openUrl' => schedPageUrl('section-assignment-tool', ['section' => $c['row']['section']]),
         'teacherUrl' => schedPageUrl('teacher-schedule-mapping', ['teacher' => $c['teacher_id'] ?? $c['row']['teacher_id']]),
@@ -172,9 +184,16 @@ $lastNote = match (true) {
         </span>
     <?php endforeach; ?>
     <?php if ($isOfficer): ?>
+        <?php if (schedUsesDatabase()): ?>
+            <form method="post" class="ms-auto" data-sched-post>
+                <?= csrfField() ?><?= schedActionField('run_check') ?>
+                <button type="submit" class="btn btn-primary btn-sm"><?= smsIcon('ti-refresh', ['aria-hidden' => 'true']) ?> Run Check Now</button>
+            </form>
+        <?php else: ?>
         <button type="button" class="btn btn-primary btn-sm ms-auto" data-sched-action="Preview only: the full check is not run yet. It re-checks every draft row of the term.">
             <?= smsIcon('ti-refresh', ['aria-hidden' => 'true']) ?> Run Check Now
         </button>
+        <?php endif; ?>
     <?php endif; ?>
 </div>
 
@@ -230,13 +249,13 @@ $lastNote = match (true) {
 <?php if ($isOfficer): ?>
 <div class="modal fade" id="schedResolveModal" tabindex="-1" aria-labelledby="schedResolveTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <form class="modal-content" method="post" novalidate data-no-loader data-resolve-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-resolve-form<?= schedUsesDatabase() ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedResolveTitle"><?= smsIcon('ti-tools', ['aria-hidden' => 'true', 'class' => 'text-danger']) ?> Resolve Conflict · <span data-m-title></span></h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('apply_fix') ?><input type="hidden" name="conflict_id" value="">
                 <p data-m-summary></p>
                 <div class="sched-pair mb-3" data-m-cards></div>
                 <h3 class="h6">Suggested fixes (live-checked)</h3>
@@ -253,13 +272,13 @@ $lastNote = match (true) {
 
 <div class="modal fade" id="schedAcceptModal" tabindex="-1" aria-labelledby="schedAcceptTitle" aria-hidden="true">
     <div class="modal-dialog">
-        <form class="modal-content" method="post" novalidate data-no-loader data-accept-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-accept-form<?= schedUsesDatabase() ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedAcceptTitle"><?= smsIcon('ti-alert-triangle', ['aria-hidden' => 'true', 'class' => 'text-warning']) ?> Accept soft warning · <span data-a-title></span></h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('accept_warning') ?><input type="hidden" name="conflict_id" value="">
                 <p data-a-summary></p>
                 <p class="small text-muted" data-a-staff hidden></p>
                 <label class="form-label" for="aReason">Why is it acceptable? <span class="text-danger">*</span></label>

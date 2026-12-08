@@ -47,6 +47,8 @@ Next: the back end (below), then the API connections.
 | `includes/db-source.php` | The database version of every source function (`schedDbX()`, switch `SCHED_DATA_SOURCE`) |
 | `includes/actions.php` | Saving forms (step 3): `schedHandlePost()` (sign-in, CSRF, role, one transaction, audit log, flash message, redirect), `schedFormMode()`, `schedActionButton()`, input and notice helpers |
 | `includes/actions-setup.php` | Step 3 handlers of P03 (open / save / close term), P08 (add / edit / deactivate / reactivate / delete block) and P09 (add / edit room) |
+| `includes/conflict-check.php` | The server's conflict check: the full check of every row (`schedFindConflicts()`), the live check of one row (`schedCheckCandidate()`, same lines as the Edit modal), suggested fixes (`schedConflictFixes()`) |
+| `includes/actions-assign.php` | Step 3 handlers of P11 (save row, lock, submit, return, approve, Auto-Assign, accept proposal), P12 (assign, Auto-Assign teachers) and P15 (Run Check Now, apply fix, accept warning); `schedSyncConflicts()` |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
 | `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys, optional dashed second line), sparkline, bar list (optional grey / red bars), range plot (dot, range, compare ring), columns, heatmap (a real table; hover, arrow keys), Table view switch |
 | `includes/partials/overview-admin.php` | P07 Overview, Admin dashboard (room use, computer lab use, maintenance, flagged rows, rooms-in-use heatmap, use by room type, next-term rooms forecast from the demand model, insights, setup checklist, deadlines; Export CSV is in `index.php`) |
@@ -55,8 +57,8 @@ Next: the back end (below), then the API connections.
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
 | `assets/css/scheduling.css` | Styles for every scheduling page |
 | `assets/js/scheduling.js` | Shared: preview forms, saving forms (check, confirm, post once), filters, search, CSV export, time-block overlap check, room drawer |
-| `assets/js/section-assignment.js` | P11: live conflict check, edit row, subject ticks, submit for review, lock, Auto-Assign selection |
-| `assets/js/conflict-checker.js` | P15: Resolve and Accept modals |
+| `assets/js/section-assignment.js` | P11: live conflict check (same rules as `schedCheckCandidate()`), edit row, subject ticks, submit for review, lock, Auto-Assign selection; posts with the database |
+| `assets/js/conflict-checker.js` | P15: Resolve and Accept modals; post with the database |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff |
 | `assets/js/availability.js` | P23: paint availability (click, drag, keyboard), rank subjects |
 | `assets/js/special-class.js` | P13: live check of a special class (same rules as `schedSpecialClassCheck()`) |
@@ -321,9 +323,10 @@ The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedFre
 `schedPublishChecks()` …) only work on those arrays and can stay, or be
 replaced by SQL where that is faster.
 
-In the API phase, the P11 live check (`section-assignment.js`, function `check`) becomes a call to the
-server, which runs the same rules inside a transaction (`SELECT … FOR UPDATE`) so two people cannot book
-one slot.
+The P11 live check (`section-assignment.js`, function `check`) also runs on the server when a row is
+saved (`schedCheckCandidate()` in `includes/conflict-check.php`, step 3), with the working version locked
+(`SELECT … FOR UPDATE`) so two people cannot book one slot. Keep the two the same. In the API phase the
+modal can ask the server instead of checking in the browser.
 
 ### Database changes the mockups need (migration `database/2026-12-08-scheduling-mockup-ai-changes.sql`)
 
@@ -452,6 +455,57 @@ Slice 1 (Group 1 setup pages, `includes/actions-setup.php`):
 `tools/check-db-source.php` runs every handler above against the scratch database in a transaction
 that is rolled back (19 checks: saved values, refusals, flags, notices, revision).
 
-Next slices: Group 2 (P11 edit / submit / return / Auto-Assign, P12, P15 with the server-side conflict
-check), Group 3 (P20, P18 Approve / Return with `scheduling_section_reviews`, P19 Publish), Group 4
-(P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).
+Slice 2 (Group 2, `includes/actions-assign.php` and the conflict check `includes/conflict-check.php`):
+
+- **The conflict check.** One set of rules, the rules of `tools/check-sample-data.php` (which now also
+  checks that `schedFindConflicts()` finds exactly the sample's listed conflicts): teacher, room and
+  section overlaps; closed room, too small, wrong room type; teacher not qualified, inactive, outside the
+  submitted availability (hard) or in 'prefer not' hours (soft); over the unit limit (one conflict per
+  teacher, on the teacher's newest row); a section waiting `SCHED_LONG_GAP_HOURS` or more between two
+  classes (soft, on the later class); a row with a teacher or room but no time block. A pair conflict
+  goes on the row of the less advanced section (the newer row when both are alike). Not checked: special
+  classes (P13 has its own check) and "Room nearly full" (no rule for how full that is).
+- **Every save of a row** locks the working version (`SELECT … FOR UPDATE` on `scheduling_schedules`;
+  every slice 2 handler takes this lock first, then the section's, so two saves cannot deadlock),
+  runs `schedCheckCandidate()` (the Edit modal's lines, word for word) and refuses a hard conflict; then
+  writes the row (one meeting per day of the block; the section's first row starts its draft), adds 1
+  to `data_revision`, resolves the conflicts the changed row carried ("The row was changed.") and runs
+  the full check (`schedSyncConflicts()`): a conflict still found stays (an accepted warning stays
+  accepted), one no longer found is resolved ("No longer found by the conflict check."), a new one is
+  added. Saving needs a draft version: a published version is refused.
+- **P11 Section Assignment Tool.** *Save row*: Staff on their own section while Not started, Draft or
+  Returned; the Academic Officer on any section not approved; a locked row is refused until it is
+  unlocked; a soft warning needs Staff's reason (kept as the warning's `staff_reason`). When the Academic
+  Officer changes a Staff member's row, that Staff member gets a notice. *Lock / unlock* (Academic Officer).
+  *Submit for Review* (Staff): every subject needs a full row, no hard conflict, and a reason for every
+  soft warning without one; the Academic Officers get a notice. *Return to Staff*: a main reason (new
+  select, `SCHED_RETURN_REASONS`; `scheduling_section_reviews` needs it) and a comment of 10 to 500
+  characters. *Approve Section*: submitted, every subject filled, no hard conflict. Return and Approve add
+  a `scheduling_section_reviews` row and notify the Staff member. *Auto-Assign (Hybrid)* queues a solver job
+  (`scheduling_solver_jobs`, `settings_json` `{"scope":"sections"}`, the ticked sections in
+  `scheduling_solver_job_sections`); one job at a time per version; the OR-Tools service that runs it comes
+  in the API phase. *Accept selected rows* checks each proposal row again: rows that pass are written
+  (`source` auto_assign), the others are skipped and named. With the database the subject ticks are
+  locked (the subjects come from the Curriculum module) and *Save Draft* is gone (each row is saved).
+- **P12 Teacher Schedule Mapping.** *Assign* gives an unassigned subject to the selected teacher: a row
+  that has a room and time keeps them, otherwise the first time block and room that pass the live check
+  are picked (one without a warning if there is one). A teacher with no units to spare is refused with
+  the load (no time can change that). *Auto-Assign* queues a teachers-only job
+  (`{"scope":"teachers","department":…}`).
+- **P15 Conflict Checker.** *Run Check Now* runs the full check and sets `last_conflict_check_at`.
+  *Resolve*: the suggested fixes are worked out by `schedConflictFixes()` (another teacher, time block
+  or room for a row that is not locked or approved; each passes the live check; a free teacher who would
+  go over the unit limit is offered last as a warning, as the mockup shows). *Apply fix* checks that the
+  chosen fix is still offered, saves it and notifies the encoder. *Accept warning* needs a reason.
+
+`tools/check-db-source.php` adds 22 checks for slice 2: `schedCheckDataDb()` reads the same data as the
+sample, Run Check Now keeps the sample's conflicts (ids kept) and clears the loads the database does not
+reach, each refusal above, the review rows and notices, the queued jobs, the proposal re-check (also a
+proposal row whose time and room were taken after the solver ran), every suggested fix passing the live
+check, and a published version refused. `tools/check-sample-data.php` also tests the edges of two rules:
+a gap of exactly `SCHED_LONG_GAP_HOURS` counts (one minute less does not), and the live check adds the
+new row's units to the teacher's load. Each of 21 deliberate one-line bugs in the handlers and the
+check (a mutation test, run once) makes one of the checkers fail.
+
+Next slices: Group 3 (P20, P18 Approve / Return: the same review handlers as P11, P19 Publish),
+Group 4 (P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).

@@ -349,13 +349,6 @@ function schedBumpRevision(): void
 
 // ================================================================ P09 rooms
 
-/** "CL-204 is under maintenance until 31 Jul" (the detail of a room_unavailable conflict). */
-function schedRoomClosedText(string $code, string $status, ?string $until): string
-{
-    return $code . ' is ' . ($status === 'inactive' ? 'inactive' : 'under maintenance')
-        . ($until !== null ? ' until ' . date('j M', strtotime($until)) : '');
-}
-
 /**
  * P09 Add room / Save room. Closing a room (Maintenance or Inactive) flags the rows of
  * sections not yet approved in the working version (open room_unavailable conflicts);
