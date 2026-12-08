@@ -132,8 +132,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
 ## Next
 
 0. Group 6 is done: the front end is complete. Next is the back-end phase below.
-   Step 1 (the migration) is written: `database/2026-12-08-scheduling-mockup-ai-changes.sql`,
-   tested on a scratch database; not yet applied to the user's database.
+   Step 1 done (8 Dec 2026): `database/2026-12-08-scheduling-mockup-ai-changes.sql` (+ the Registrar
+   access migration), applied to the local `sms2_db` (backup in `storage/backups/`).
+   Step 2 started (8 Dec 2026): `includes/db-source.php` holds the queries; done so far: terms,
+   deadlines, time blocks, room types, buildings, rooms. Next slice: programs, subjects, curriculum,
+   sections, faculty, schedule rows, conflicts (in that order).
 
 ## Then: back-end phase
 
@@ -144,7 +147,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    **hash only**, decided), solver_jobs.settings_json, the AI tables scheduling_ai_models +
    scheduling_ai_predictions, solver job type ai_training, section_submissions.return_reason).
 2. Replace each SOURCE function with queries (mapping table in the README "Back-end phase" section).
-   Keep the derived helpers; keep pages unchanged.
+   Keep the derived helpers; keep pages unchanged. **How (decided 8 Dec 2026):** the sample stays; each
+   source starts with `if (schedUsesDatabase()) { return schedDbX(); }` and `schedDbX()` lives in
+   `includes/db-source.php` (memoised per request). Switch: `SCHED_DATA_SOURCE` in `config/local.php`
+   or env `SMS2_SCHED_DATA` = `sample` (default) | `database`; in database mode "today" is the real date
+   (`SCHED_TODAY` pins one). Add every new pair to `$pairs` and the loader in
+   `tools/check-db-source.php`. Pages that need a term show "No open term yet" (`SCHED_TERM_FREE_PAGES`).
 3. Turn preview forms into real POST handlers (CSRF, `logActivity()`, role checks via `schedCanEdit()`).
 4. Then the API phase: live checks as server calls inside a transaction (`SELECT … FOR UPDATE`),
    the calendar feed endpoint, integration events (`sys_integration_events`) with Faculty Management,
@@ -171,6 +179,10 @@ Still open with the user: the defence date (never answered).
 
 - `php -l` every changed PHP file; `node --check` every changed JS file.
 - Run the sample-data checker (above).
+- With MariaDB running: `php modules/scheduling/tools/check-db-source.php` (builds a scratch `*_test`
+  database from the migrations, loads the sample, checks every `schedDbX()` equals the sample; CI runs it
+  on MariaDB 10.4). `--keep` leaves the database to open the pages with
+  `SMS2_DB_NAME=sms2_sched_test SMS2_SCHED_DATA=database`.
 - Open each changed page in the browser for each role that can see it (XAMPP:
   `http://localhost/<folder>/modules/scheduling/…`) and check there are no PHP warnings, the layout
   matches the mockup, and buttons work.

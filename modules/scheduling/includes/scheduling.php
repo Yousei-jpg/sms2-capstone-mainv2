@@ -101,12 +101,23 @@ function schedPreflight(string $slug): void
 }
 
 /**
- * Stops the page with an Access Denied card when the role has no access.
+ * Pages that work without an open term (setup, rooms, dashboards). Every other
+ * page shows the "No open term" card when scheduling_academic_terms has no active
+ * term (only possible when the pages read the database).
+ */
+const SCHED_TERM_FREE_PAGES = ['overview', 'academic-term-setup', 'room-management', 'admin-dashboard', 'ai-model-training'];
+
+/**
+ * Stops the page with an Access Denied card when the role has no access, or with
+ * a "No open term" card when the page needs a term and none is open.
  * Call it right after layout-start.php.
  */
 function schedRequirePage(string $slug): void
 {
     if (schedAccess($slug) !== null) {
+        if (!in_array($slug, SCHED_TERM_FREE_PAGES, true) && schedCurrentTerm() === null) {
+            schedNoTermCard();
+        }
         return;
     }
     if (!headers_sent()) {
@@ -119,6 +130,29 @@ function schedRequirePage(string $slug): void
             <h2 class="h5 mt-3 mb-2">Access denied</h2>
             <p class="text-muted mb-3">Your role (<?= e(schedRoleLabel()) ?>) cannot open this page.</p>
             <a class="btn btn-primary btn-sm" href="<?= e(BASE_URL) ?>/modules/scheduling/index.php">Back to Class Schedule</a>
+        </div>
+    </section>
+    <?php
+    require __DIR__ . '/../../../includes/layout-end.php';
+    exit;
+}
+
+/** Card shown instead of a page that needs an open term; ends the page. */
+function schedNoTermCard(): never
+{
+    $setup = schedPageUrl('academic-term-setup');
+    ?>
+    <section class="card sms-sec-card sched-denied" role="status">
+        <div class="card-body p-4 text-center">
+            <?= smsIcon('ti-calendar-off', ['class' => 'sched-denied__icon', 'aria-hidden' => 'true']) ?>
+            <h2 class="h5 mt-3 mb-2">No open term yet</h2>
+            <?php if ($setup !== null && schedAccess('academic-term-setup') === 'full'): ?>
+                <p class="text-muted mb-3">Open the next term in Academic Term Setup first. This page works once a term is open.</p>
+                <a class="btn btn-primary btn-sm" href="<?= e($setup) ?>">Open Academic Term Setup</a>
+            <?php else: ?>
+                <p class="text-muted mb-3">This page works once the Super Admin opens the next term.</p>
+                <a class="btn btn-primary btn-sm" href="<?= e(BASE_URL) ?>/modules/scheduling/index.php">Back to Class Schedule</a>
+            <?php endif; ?>
         </div>
     </section>
     <?php

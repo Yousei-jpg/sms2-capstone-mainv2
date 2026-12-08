@@ -129,6 +129,23 @@ agree. The mockups' larger numbers (140 sections …) were illustrations.
 
 Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 
+**How it is done (step 2, started 8 Dec 2026).** The sample stays, so the pages keep working until the
+forms save real data. A source that has a database version starts with
+`if (schedUsesDatabase()) { return schedDbX(); }`; the queries are in `includes/db-source.php` and keep
+each result for the rest of the request. The switch:
+
+- `SCHED_DATA_SOURCE` in `config/local.php`, or the environment variable `SMS2_SCHED_DATA`:
+  `sample` (default) or `database`.
+- In database mode "today" is the real date (`define('SCHED_TODAY', 'YYYY-MM-DD')` pins one).
+- Pages that need an open term show "No open term yet" when there is none (`SCHED_TERM_FREE_PAGES` in
+  `includes/scheduling.php` lists the pages that work without one).
+- `php modules/scheduling/tools/check-db-source.php` builds a scratch `*_test` database from the
+  migrations, checks every `schedDbX()` on empty tables, loads the sample, and checks each one returns
+  exactly what the sample returns. CI runs it on MariaDB 10.4.
+
+Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from `schedDeadlineStatus()`),
+`schedTimeBlockRows()`, `schedRoomTypes()`, `schedBuildings()`, `schedRoomRows()`.
+
 | Function | Source |
 |---|---|
 | `schedCurrentTerm()`, `schedTerms()` | `scheduling_academic_terms` |

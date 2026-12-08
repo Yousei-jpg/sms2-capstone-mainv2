@@ -270,6 +270,28 @@ function sms2MigrateOneDatabase(array $target, array $options, ?callable $sink =
 }
 
 /**
+ * Class Schedule migration files (rebuild, December 2026), in the order they run
+ * after sms2_db.sql: file name without .sql => label. The first file removes the
+ * v1 tables on databases that still have them; the second creates the new schema;
+ * the third adds the scheduling roles; the fourth adds the 14 changes from the
+ * mockups and the AI design; the fifth turns on the Registrar's access.
+ * Never edit an applied file: add a new one to this list instead.
+ * modules/scheduling/tools/check-db-source.php uses the same list.
+ *
+ * @return array<string, string>
+ */
+function sms2SchedulingMigrations(): array
+{
+    return [
+        '2026-12-03-drop-scheduling-v1' => 'Remove Class Schedule v1 tables',
+        '2026-12-03-scheduling-schema' => 'Class Schedule schema',
+        '2026-12-03-scheduling-roles' => 'Class Schedule roles and module access',
+        '2026-12-08-scheduling-mockup-ai-changes' => 'Class Schedule changes from the mockups and AI',
+        '2026-12-08-scheduling-registrar-access' => 'Class Schedule access for the Registrar',
+    ];
+}
+
+/**
  * @return array<int, string>
  */
 function sms2RunMigrations(array $options = []): array
@@ -297,17 +319,7 @@ function sms2RunMigrations(array $options = []): array
         ],
     ];
 
-    // Class Schedule (rebuild, December 2026). The first file removes the v1
-    // tables on databases that still have them; the second creates the new
-    // schema; the third adds the scheduling roles; the fourth adds the 14 changes
-    // from the mockups and the AI design. Never edit an applied file:
-    // add a new one to this list instead.
-    foreach ([
-        '2026-12-03-drop-scheduling-v1' => 'Remove Class Schedule v1 tables',
-        '2026-12-03-scheduling-schema' => 'Class Schedule schema',
-        '2026-12-03-scheduling-roles' => 'Class Schedule roles and module access',
-        '2026-12-08-scheduling-mockup-ai-changes' => 'Class Schedule changes from the mockups and AI',
-    ] as $file => $label) {
+    foreach (sms2SchedulingMigrations() as $file => $label) {
         $targets[] = [
             'label' => 'SMS2 ' . $label,
             'migration_key' => str_replace('-', '_', $file),

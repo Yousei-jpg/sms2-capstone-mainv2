@@ -6,7 +6,8 @@
  *
  *     php modules/scheduling/tools/check-sample-data.php
  *
- * Exit code 0 = consistent. Not used by any page; delete it in the back-end phase.
+ * Exit code 0 = consistent. Not used by any page. Keep it in the back-end phase:
+ * tools/check-db-source.php compares the database sources with this sample.
  */
 declare(strict_types=1);
 

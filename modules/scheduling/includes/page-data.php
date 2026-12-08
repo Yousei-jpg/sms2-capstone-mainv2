@@ -14,13 +14,26 @@
  * query (database/2026-12-03-scheduling-schema.sql) that returns the SAME array
  * shape. The "derived" helpers further down work on those arrays and can stay.
  * modules/scheduling/README.md lists the table behind each function.
+ *
+ * STEP 2 (started 8 Dec 2026): a source function that has a database version
+ * starts with `if (schedUsesDatabase()) { return schedDbX(); }`. The queries are
+ * in db-source.php; the switch (SCHED_DATA_SOURCE, default 'sample') is
+ * explained there. tools/check-db-source.php checks both give the same arrays.
  */
 declare(strict_types=1);
 
-/** The date the pages treat as today. Back end: return date('Y-m-d'). */
+require_once __DIR__ . '/db-source.php';
+
+/**
+ * The date the pages treat as today: the sample's Mon 20 Jul 2026, or the real
+ * date when the pages read the database (define SCHED_TODAY to pin a date).
+ */
 function schedToday(): string
 {
-    return '2026-07-20';
+    if (defined('SCHED_TODAY')) {
+        return (string) SCHED_TODAY;
+    }
+    return schedUsesDatabase() ? date('Y-m-d') : '2026-07-20';
 }
 
 /** The signed-in Staff member's name, used to find "my sections". Back end: the user's name. */
@@ -45,6 +58,9 @@ const SCHED_LONG_GAP_HOURS = 5.0;
 /** The open term (scheduling_academic_terms.status = 'active'), or null. */
 function schedCurrentTerm(): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbCurrentTerm();
+    }
     return [
         'id' => 4,
         'academic_year' => '2026-2027',
@@ -61,6 +77,9 @@ function schedCurrentTerm(): ?array
 /** Every term, newest first. */
 function schedTerms(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTerms();
+    }
     return [
         ['id' => 4, 'academic_year' => '2026-2027', 'semester' => '1st', 'status' => 'active'],
         ['id' => 3, 'academic_year' => '2025-2026', 'semester' => 'Summer', 'status' => 'closed'],
@@ -84,12 +103,40 @@ function schedTermLabel(array $term, bool $short = false): string
     return 'AY ' . $term['academic_year'] . ' · ' . $sem;
 }
 
+/** Deadline types in workflow order: type => [phase, owner]. */
+const SCHED_DEADLINE_STEPS = [
+    'setup_data' => ['Setup data', 'Admin'],
+    'faculty_availability' => ['Faculty availability', 'Faculty'],
+    'staff_drafts' => ['Section drafts submitted', 'Staff'],
+    'officer_review' => ['Review & approval', 'Academic Officer'],
+    'publishing' => ['Publish schedule', 'Academic Officer'],
+];
+
 /**
- * Deadlines of the open term, in workflow order
- * (scheduling_term_deadlines; 'setup_data' needs a schema change).
+ * Status of a deadline, worked out from its date: Done once the date has
+ * passed; Publish schedule stays Pending until then (it opens after the
+ * review); the other steps are Open; no date yet = Pending.
+ */
+function schedDeadlineStatus(string $type, string $dueDate): string
+{
+    if ($dueDate === '') {
+        return 'Pending';
+    }
+    if ($dueDate < schedToday()) {
+        return 'Done';
+    }
+    return $type === 'publishing' ? 'Pending' : 'Open';
+}
+
+/**
+ * Deadlines of the open term, in workflow order (scheduling_term_deadlines;
+ * phase, owner and status come from SCHED_DEADLINE_STEPS and schedDeadlineStatus()).
  */
 function schedTermDeadlines(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTermDeadlines();
+    }
     return [
         ['deadline_type' => 'setup_data', 'phase' => 'Setup data', 'owner' => 'Admin', 'due_date' => '2026-07-08', 'status' => 'Done'],
         ['deadline_type' => 'faculty_availability', 'phase' => 'Faculty availability', 'owner' => 'Faculty', 'due_date' => '2026-07-22', 'status' => 'Open'],
@@ -111,12 +158,15 @@ function schedDeadline(string $type): ?array
 
 // ================================================================ SOURCE: time blocks
 
-/** Block uses. 'pe_nstp' needs a schema change (block_type is lecture/laboratory). */
+/** Block uses (scheduling_time_blocks.block_type; 'pe_nstp' added on 8 Dec 2026). */
 const SCHED_BLOCK_TYPES = ['lecture' => 'Lecture', 'laboratory' => 'Laboratory', 'pe_nstp' => 'PE / NSTP'];
 
 /** Time blocks of the open term (scheduling_time_blocks + scheduling_time_block_days). */
 function schedTimeBlockRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTimeBlockRows();
+    }
     return [
         ['id' => 1, 'label' => 'TTh-A', 'days' => [2, 4], 'start_time' => '07:30', 'end_time' => '09:00', 'block_type' => 'lecture', 'is_active' => 1],
         ['id' => 2, 'label' => 'TTh-B', 'days' => [2, 4], 'start_time' => '09:00', 'end_time' => '10:30', 'block_type' => 'lecture', 'is_active' => 1],
@@ -144,6 +194,9 @@ const SCHED_ROOM_STATUSES = ['available' => 'Available', 'under_repair' => 'Main
 
 function schedRoomTypes(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbRoomTypes();
+    }
     return [
         ['id' => 1, 'code' => 'lecture', 'name' => 'Lecture'],
         ['id' => 2, 'code' => 'computer_lab', 'name' => 'Computer lab'],
@@ -155,6 +208,9 @@ function schedRoomTypes(): array
 
 function schedBuildings(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbBuildings();
+    }
     return [
         ['id' => 1, 'code' => 'MAIN', 'name' => 'Main Bldg'],
         ['id' => 2, 'code' => 'ANNEX', 'name' => 'Annex'],
@@ -162,9 +218,12 @@ function schedBuildings(): array
     ];
 }
 
-/** Rooms (scheduling_rooms). 'note' needs a schema change. */
+/** Rooms (scheduling_rooms; 'note' added on 8 Dec 2026). */
 function schedRoomRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbRoomRows();
+    }
     return [
         ['id' => 1, 'code' => 'MB-301', 'building_id' => 1, 'building' => 'Main Bldg', 'floor' => 3, 'room_type_id' => 1, 'room_type' => 'Lecture', 'capacity' => 50, 'status' => 'available', 'unavailable_until' => null, 'note' => ''],
         ['id' => 2, 'code' => 'MB-302', 'building_id' => 1, 'building' => 'Main Bldg', 'floor' => 3, 'room_type_id' => 1, 'room_type' => 'Lecture', 'capacity' => 45, 'status' => 'available', 'unavailable_until' => null, 'note' => ''],
@@ -786,7 +845,7 @@ function schedCalendarFeed(int $teacherId): ?array
 /** The time the pages treat as now. Back end: date('Y-m-d H:i'). */
 function schedNow(): string
 {
-    return schedToday() . ' 09:10';
+    return schedUsesDatabase() && !defined('SCHED_TODAY') ? date('Y-m-d H:i') : schedToday() . ' 09:10';
 }
 
 /**
