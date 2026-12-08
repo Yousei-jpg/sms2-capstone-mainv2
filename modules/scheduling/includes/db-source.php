@@ -97,31 +97,36 @@ function schedDbNumber(mixed $value): int|float
 
 function schedDbCurrentTerm(): ?array
 {
-    return schedDbMemo('current_term', static function (): ?array {
-        $rows = schedDbRows(
-            "SELECT id, academic_year, semester, campus, classes_start, classes_end,
-                    max_units_full_time, max_units_part_time, status
-               FROM scheduling_academic_terms
-              WHERE status = 'active'
-              ORDER BY classes_start DESC, id DESC
-              LIMIT 1"
-        );
-        if (!$rows) {
-            return null;
-        }
-        $t = $rows[0];
-        return [
-            'id' => (int) $t['id'],
-            'academic_year' => (string) $t['academic_year'],
-            'semester' => (string) $t['semester'],
-            'campus' => (string) ($t['campus'] ?? ''),
-            'classes_start' => (string) $t['classes_start'],
-            'classes_end' => (string) $t['classes_end'],
-            'max_units_full_time' => (float) $t['max_units_full_time'],
-            'max_units_part_time' => (float) $t['max_units_part_time'],
-            'status' => (string) $t['status'],
-        ];
-    });
+    return schedDbMemo('current_term', static fn(): ?array => schedDbTermRow(
+        "SELECT * FROM scheduling_academic_terms WHERE status = 'active' ORDER BY classes_start DESC, id DESC LIMIT 1"
+    ));
+}
+
+/** Any term by id (P03 shows a closed term read-only), or null. */
+function schedDbTermById(int $id): ?array
+{
+    return schedDbMemo('term_' . $id, static fn(): ?array => schedDbTermRow('SELECT * FROM scheduling_academic_terms WHERE id = ?', [$id]));
+}
+
+/** The first term row of a query, in the shape of schedCurrentTerm(). */
+function schedDbTermRow(string $sql, array $params = []): ?array
+{
+    $rows = schedDbRows($sql, $params);
+    if (!$rows) {
+        return null;
+    }
+    $t = $rows[0];
+    return [
+        'id' => (int) $t['id'],
+        'academic_year' => (string) $t['academic_year'],
+        'semester' => (string) $t['semester'],
+        'campus' => (string) ($t['campus'] ?? ''),
+        'classes_start' => (string) $t['classes_start'],
+        'classes_end' => (string) $t['classes_end'],
+        'max_units_full_time' => (float) $t['max_units_full_time'],
+        'max_units_part_time' => (float) $t['max_units_part_time'],
+        'status' => (string) $t['status'],
+    ];
 }
 
 /** Id of the open term, or 0 when there is none. */
@@ -153,9 +158,14 @@ function schedDbTerms(): array
  */
 function schedDbTermDeadlines(): array
 {
-    return schedDbMemo('term_deadlines', static function (): array {
+    return schedDbDeadlinesOf(schedDbTermId());
+}
+
+/** The five deadlines of any term (0 = none saved: every date empty). */
+function schedDbDeadlinesOf(int $termId): array
+{
+    return schedDbMemo('term_deadlines_' . $termId, static function () use ($termId): array {
         $due = [];
-        $termId = schedDbTermId();
         if ($termId) {
             foreach (schedDbRows('SELECT deadline_type, due_date FROM scheduling_term_deadlines WHERE term_id = ?', [$termId]) as $d) {
                 $due[$d['deadline_type']] = (string) $d['due_date'];

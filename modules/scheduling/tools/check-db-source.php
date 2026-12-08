@@ -1150,6 +1150,154 @@ if ($pendingJob && $pendingJob['decision'] === null) {
             && schedDbAiModels()[$pendingJob['model']]['version'] === $aiModels[$pendingJob['model']]['version']);
 }
 
+// ---------------------------------------------------------------- step 3: saving forms
+// Each handler of includes/actions-setup.php runs in a transaction that is rolled back.
+require_once __DIR__ . '/../includes/actions.php';
+$act = static function (string $label, callable $run, callable $check) use ($pdo, $say): void {
+    $pdo->beginTransaction();
+    try {
+        schedDbForget();
+        try {
+            $result = $run();
+        } catch (SchedInputError $e) {
+            $result = 'refused: ' . $e->getMessage();
+        }
+        schedDbForget();
+        $ok = (bool) $check($result);
+        $say($ok, $label, $ok ? '' : (is_string($result) ? $result : (string) json_encode($result, JSON_UNESCAPED_UNICODE)));
+    } catch (Throwable $e) {
+        $say(false, $label, get_class($e) . ': ' . $e->getMessage());
+    } finally {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        schedDbForget();
+    }
+};
+$refused = static fn(string $start): callable => static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: ' . $start);
+$count = static fn(string $sql, array $params = []): int => (int) schedDbRows($sql, $params)[0]['n'];
+$termIn = static fn(array $over = []): array => array_replace([
+    'term_id' => (string) $current['id'], 'academic_year' => $current['academic_year'], 'semester' => $current['semester'],
+    'campus' => $current['campus'], 'classes_start' => $current['classes_start'], 'classes_end' => $current['classes_end'],
+    'max_units_full_time' => '24', 'max_units_part_time' => '12',
+    'deadlines' => array_column(schedTermDeadlines(), 'due_date', 'deadline_type'),
+], $over);
+
+$act('P03 Save changes: the term details and deadlines are saved',
+    static fn() => schedActSaveTerm($termIn(['max_units_full_time' => '25.5', 'deadlines' => ['publishing' => '2026-08-09'] + $termIn()['deadlines']])),
+    static fn(): bool => schedDbCurrentTerm()['max_units_full_time'] === 25.5
+        && array_column(schedDbTermDeadlines(), 'due_date', 'deadline_type')['publishing'] === '2026-08-09');
+$act('P03 Save changes: deadlines out of workflow order are refused',
+    static fn() => schedActSaveTerm($termIn(['deadlines' => ['faculty_availability' => '2026-07-01'] + $termIn()['deadlines']])),
+    $refused('"Faculty availability" cannot be due before "Setup data"'));
+$act('P03 Save changes: a year and semester of another term are refused',
+    static fn() => schedActSaveTerm($termIn(['academic_year' => schedTerms()[1]['academic_year'], 'semester' => schedTerms()[1]['semester']])),
+    $refused(schedTermLabel(schedTerms()[1]) . ' already exists'));
+$act('P03 Open Term: refused while a term is open',
+    static fn() => schedActOpenTerm($termIn(['academic_year' => '2027-2028'])),
+    $refused('Close ' . schedTermLabel($current)));
+$act('P03 Close term: closes the term and saves its room use',
+    static fn() => schedActCloseTerm(['term_id' => (string) $current['id']]),
+    static fn(): bool => schedDbCurrentTerm() === null
+        && schedDbRoomUseHistory()[$current['id']]['groups'] == array_map(
+            static fn(array $g): array => [round($g['booked'], 1), round($g['open'], 1)], schedRoomUseNow()['groups']));
+$act('P03 Open Term: the year and semester of a closed term are refused (it is not opened again)',
+    static function () use ($current, $termIn) {
+        schedActCloseTerm(['term_id' => (string) $current['id']]);
+        schedDbForget();
+        return schedActOpenTerm($termIn(['term_id' => '', 'academic_year' => schedTerms()[1]['academic_year'], 'semester' => schedTerms()[1]['semester']]));
+    },
+    $refused(schedTermLabel(schedTerms()[1]) . ' already exists'));
+$noticeUsers = $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key IN ('sms_admin', 'faculty', 'staff', 'academic_officer')");
+$act('P03 Open Term after closing: the term, its deadlines, version 1 and a notice per user',
+    static function () use ($current, $termIn) {
+        schedActCloseTerm(['term_id' => (string) $current['id']]);
+        schedDbForget();
+        return schedActOpenTerm($termIn(['term_id' => '', 'academic_year' => '2027-2028', 'classes_start' => '2027-08-16', 'classes_end' => '2027-12-11',
+            'deadlines' => ['setup_data' => '2027-07-01', 'faculty_availability' => '2027-07-08', 'staff_drafts' => '2027-07-15',
+                            'officer_review' => '2027-07-22', 'publishing' => '2027-07-29']]));
+    },
+    static fn(): bool => schedDbCurrentTerm()['academic_year'] === '2027-2028'
+        && !in_array('', array_column(schedDbTermDeadlines(), 'due_date'), true)
+        && schedDbRows("SELECT version_no, status FROM scheduling_schedules WHERE id = ?", [schedDbScheduleId()]) === [['version_no' => 1, 'status' => 'draft']]
+        && $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE title = 'AY 2027-2028 · 1st Semester is open'") === $noticeUsers);
+
+$blocks = schedTimeBlocks();
+$usedBlock = array_values(array_filter($blocks, static fn(array $b): bool => $b['in_use'] && count($b['days']) > 1))[0];
+$freeBlock = array_values(array_filter($blocks, static fn(array $b): bool => !$b['in_use'] && !$b['is_active']))[0] ?? null;
+$blockIn = static fn(array $b, array $over = []): array => array_replace(['block_id' => (string) $b['id'], 'label' => $b['label'],
+    'days' => array_map('strval', $b['days']), 'start_time' => $b['start_time'], 'end_time' => $b['end_time'], 'block_type' => $b['block_type']], $over);
+$act('P08 Add Time Block: the block and its days are saved',
+    static fn() => schedActSaveBlock(['block_id' => '', 'label' => 'TST-1', 'days' => ['2', '4'], 'start_time' => '19:30', 'end_time' => '21:00', 'block_type' => 'lecture']),
+    static fn(): bool => array_slice(schedDbTimeBlockRows(), -1)[0]['label'] === 'TST-1'
+        && array_slice(schedDbTimeBlockRows(), -1)[0]['days'] === [2, 4] && array_slice(schedDbTimeBlockRows(), -1)[0]['end_time'] === '21:00');
+$act('P08 Add Time Block: a code used this term is refused (any case)',
+    static fn() => schedActSaveBlock($blockIn($blocks[0], ['block_id' => '', 'label' => strtolower($blocks[0]['label']), 'start_time' => '20:00', 'end_time' => '21:00', 'days' => ['6']])),
+    $refused('Block code'));
+$act('P08 Add Time Block: an overlap with an active block is refused',
+    static fn() => schedActSaveBlock($blockIn($blocks[0], ['block_id' => '', 'label' => 'TST-2'])),
+    $refused('Overlaps ' . $blocks[0]['label']));
+$act('P08 Save Time Block: a day classes meet on cannot be removed',
+    static fn() => schedActSaveBlock($blockIn($usedBlock, ['days' => array_map('strval', array_slice($usedBlock['days'], 0, -1))])),
+    $refused('Classes meet on'));
+$act('P08 Save Time Block: moving a used block marks the version as changed',
+    static fn() => schedActSaveBlock($blockIn($usedBlock, ['start_time' => '06:00', 'end_time' => '07:00'])),
+    static fn($r): bool => is_string($r) && str_contains($r, 'run the Conflict Checker')
+        && $count('SELECT data_revision AS n FROM scheduling_schedules WHERE id = ?', [schedDbScheduleId()]) === 1);
+$act('P08 delete: a block that classes use is refused',
+    static fn() => schedActDeleteBlock(['block_id' => (string) $usedBlock['id']]),
+    $refused($usedBlock['label'] . ' is used by classes'));
+if ($freeBlock) {
+    $act('P08 delete: a block no class used is deleted',
+        static fn() => schedActDeleteBlock(['block_id' => (string) $freeBlock['id']]),
+        static fn(): bool => !in_array($freeBlock['label'], array_column(schedDbTimeBlockRows(), 'label'), true));
+    $act('P08 reactivate: refused when an active block now overlaps it',
+        static function () use ($freeBlock, $blockIn) {
+            schedActSaveBlock($blockIn($freeBlock, ['block_id' => '', 'label' => 'TST-3']));
+            return schedActReactivateBlock(['block_id' => (string) $freeBlock['id']]);
+        },
+        $refused('Overlaps TST-3'));
+}
+$act('P08 deactivate: the block is switched off',
+    static fn() => schedActDeactivateBlock(['block_id' => (string) $usedBlock['id']]),
+    static fn(): bool => array_column(schedDbTimeBlockRows(), 'is_active', 'label')[$usedBlock['label']] === 0);
+
+// The open room with the most rows of sections not yet approved.
+$draftRows = [];
+foreach (schedScheduleRows() as $r) {
+    if ($r['room'] !== '' && $r['section_status'] !== 'approved') {
+        $draftRows[$r['room']] = ($draftRows[$r['room']] ?? 0) + 1;
+    }
+}
+$openRooms = array_column(array_filter(schedRoomRows(), static fn(array $r): bool => $r['status'] === 'available'), null, 'code');
+$draftRows = array_intersect_key($draftRows, $openRooms);
+arsort($draftRows);
+$flagRoom = $openRooms[array_key_first($draftRows)];
+$roomIn = static fn(array $r, array $over = []): array => array_replace(['room_id' => (string) $r['id'], 'code' => $r['code'],
+    'capacity' => (string) $r['capacity'], 'building_id' => (string) $r['building_id'], 'floor' => (string) $r['floor'],
+    'room_type_id' => (string) $r['room_type_id'], 'status' => $r['status'], 'unavailable_until' => '', 'note' => ''], $over);
+$roomFlags = static fn(string $status): int => (int) schedDbRows(
+    "SELECT COUNT(*) AS n FROM scheduling_conflicts WHERE room_id = ? AND conflict_type_code = 'room_unavailable' AND status = ? AND entry_id < 9000",
+    [$flagRoom['id'], $status])[0]['n'];
+$act('P09 Save room: closing a room flags the rows of sections not yet approved; opening it clears them',
+    static function () use ($roomIn, $flagRoom, $roomFlags): array {
+        $before = $roomFlags('resolved');
+        schedActSaveRoom($roomIn($flagRoom, ['status' => 'under_repair', 'unavailable_until' => '2026-09-15']));
+        $open = $roomFlags('open');
+        schedActSaveRoom($roomIn($flagRoom, ['status' => 'inactive']));
+        $again = $roomFlags('open');
+        schedActSaveRoom($roomIn($flagRoom, ['status' => 'available']));
+        return [$open, $again, $roomFlags('open'), $roomFlags('resolved') - $before,
+                (int) schedDbRows('SELECT data_revision FROM scheduling_schedules WHERE id = ?', [schedDbScheduleId()])[0]['data_revision']];
+    },
+    static fn($r): bool => $r === [$draftRows[$flagRoom['code']], $draftRows[$flagRoom['code']], 0, $draftRows[$flagRoom['code']], 2]);
+$act('P09 Add room: a used room code is refused (any case)',
+    static fn() => schedActSaveRoom($roomIn($flagRoom, ['room_id' => '', 'code' => strtolower($flagRoom['code'])])),
+    $refused('Room code'));
+$act('P09 Add room: an empty floor is the 1st floor',
+    static fn() => schedActSaveRoom($roomIn($flagRoom, ['room_id' => '', 'code' => 'TST-101', 'floor' => ''])),
+    static fn(): bool => array_column(schedDbRoomRows(), 'floor', 'code')['TST-101'] === 1);
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {

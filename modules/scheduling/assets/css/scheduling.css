@@ -39,6 +39,8 @@
 /* Alerts */
 .sched-alert { border-radius: var(--sms-radius, 12px); font-size: 0.9rem; margin: 0; }
 .sched-alert .ti { font-size: 1.2rem; flex-shrink: 0; }
+/* Saved / refused message after a form posts (includes/actions.php) */
+.sched-flash { margin-bottom: 1rem; padding-right: 3rem; }
 
 /* Tables */
 .sched-table { margin: 0; font-size: 0.875rem; }

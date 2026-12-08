@@ -1,6 +1,7 @@
-/* SMS 2 - Class Schedule pages (front-end phase).
- * Forms are previews: submitting shows a "not saved yet" message.
- * In the back-end phase, remove data-sched-preview from a form to let it post. */
+/* SMS 2 - Class Schedule pages.
+ * With the sample data, forms are previews (data-sched-preview): submitting shows a
+ * "not saved yet" message. With the database they post (data-sched-post): the fields
+ * are checked and data-sched-confirm is asked first (includes/actions.php). */
 (function () {
     'use strict';
 
@@ -49,6 +50,31 @@
                 window.bootstrap.Modal.getOrCreateInstance(modal).hide();
             }
         });
+    });
+
+    // Saving forms (database): check the fields, ask data-sched-confirm, then post once.
+    document.querySelectorAll('form[data-sched-post]').forEach(function (form) {
+        form.addEventListener('submit', function (ev) {
+            if (form.dataset.posting === '1') {
+                ev.preventDefault();
+                return;
+            }
+            if (!form.checkValidity()) {
+                ev.preventDefault();
+                form.reportValidity();
+                return;
+            }
+            var ask = form.getAttribute('data-sched-confirm');
+            if (ask && !window.confirm(ask)) {
+                ev.preventDefault();
+                return;
+            }
+            form.dataset.posting = '1';
+        });
+    });
+    // Back to a page kept by the browser: its forms can post again.
+    window.addEventListener('pageshow', function () {
+        document.querySelectorAll('form[data-sched-post]').forEach(function (form) { delete form.dataset.posting; });
     });
 
     // Copy buttons: <button data-sched-copy="#input">.
@@ -311,9 +337,11 @@
             if (title) { title.textContent = editing ? 'Edit Time Block · ' + data.label : 'Add Time Block'; }
             blockForm.querySelector('[data-block-submit]').textContent = editing ? 'Save Time Block' : 'Add Time Block';
             blockForm.querySelector('[data-block-clear]').textContent = editing ? 'Cancel edit' : 'Clear';
-            blockForm.setAttribute('data-sched-preview', editing
-                ? 'Preview only: changes to ' + data.label + ' are not saved yet.'
-                : 'Preview only: the time block is not saved yet.');
+            if (blockForm.hasAttribute('data-sched-preview')) {
+                blockForm.setAttribute('data-sched-preview', editing
+                    ? 'Preview only: changes to ' + data.label + ' are not saved yet.'
+                    : 'Preview only: the time block is not saved yet.');
+            }
         };
         blockForm.addEventListener('reset', function () { setMode(null); setTimeout(check, 0); });
         document.querySelectorAll('[data-block-edit]').forEach(function (btn) {
@@ -359,7 +387,10 @@
             form.querySelector('[name="unavailable_until"]').value = data.unavailable_until || '';
             form.querySelector('[name="note"]').value = data.note || '';
             form.querySelector('[data-room-submit]').textContent = isNew ? 'Add room' : 'Save room';
-            form.setAttribute('data-sched-preview', isNew ? 'Preview only: the room is not added yet.' : 'Preview only: room changes are not saved yet.');
+            form.querySelector('[name="room_id"]').value = isNew ? '' : (data.id || '');
+            if (form.hasAttribute('data-sched-preview')) {
+                form.setAttribute('data-sched-preview', isNew ? 'Preview only: the room is not added yet.' : 'Preview only: room changes are not saved yet.');
+            }
             form.dataset.draftRows = JSON.stringify(data.draft_rows || []);
             var affected = roomDrawer.querySelector('[data-room-affected-link] a');
             if (affected) {

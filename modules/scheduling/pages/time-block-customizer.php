@@ -20,6 +20,12 @@ $pageBannerIcon = 'ti-clock';
 $pageBannerDescription = 'The class periods allowed this term. Section rows can only use these blocks.';
 
 schedPreflight('time-block-customizer');
+schedHandlePost('time-block-customizer', [
+    'save_block' => 'schedActSaveBlock',
+    'deactivate_block' => 'schedActDeactivateBlock',
+    'reactivate_block' => 'schedActReactivateBlock',
+    'delete_block' => 'schedActDeleteBlock',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -57,8 +63,9 @@ $blocksJson = json_encode(array_map(static fn(array $b): array => [
                     <h2 id="sched-addblock-h"><?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> <span data-block-title>Add Time Block</span></h2>
                 </div>
                 <form method="post" action="" novalidate data-sched-block-form data-blocks="<?= e((string) $blocksJson) ?>"
-                      data-sched-preview="Preview only: the time block is not saved yet.">
+                      <?= schedFormMode('Preview only: the time block is not saved yet.') ?>>
                     <?= csrfField() ?>
+                    <?= schedActionField('save_block') ?>
                     <input type="hidden" name="block_id" value="">
                     <div class="mb-3">
                         <label class="form-label" for="bCode">Block code <span class="text-danger">*</span></label>
@@ -145,15 +152,17 @@ $blocksJson = json_encode(array_map(static fn(array $b): array => [
                                         <td class="text-end text-nowrap">
                                             <button type="button" class="sched-icon-btn" data-block-edit="<?= e((string) $editData) ?>" title="Edit <?= e($b['label']) ?>" aria-label="Edit <?= e($b['label']) ?>"><?= smsIcon('ti-pencil', ['aria-hidden' => 'true']) ?></button>
                                             <?php if ($active): ?>
-                                                <button type="button" class="sched-icon-btn sched-danger" title="Deactivate <?= e($b['label']) ?>" aria-label="Deactivate <?= e($b['label']) ?>"
-                                                        data-sched-action="Preview only: <?= e($b['label']) ?> is not deactivated yet."><?= smsIcon('ti-ban', ['aria-hidden' => 'true']) ?></button>
+                                                <?= schedActionButton('deactivate_block', ['block_id' => $b['id']], 'Preview only: ' . $b['label'] . ' is not deactivated yet.',
+                                                        'sched-icon-btn sched-danger', 'Deactivate ' . $b['label'], smsIcon('ti-ban', ['aria-hidden' => 'true']),
+                                                        'Deactivate ' . $b['label'] . '? It is hidden from new assignments; classes already in it keep it.') ?>
                                             <?php else: ?>
-                                                <button type="button" class="sched-icon-btn" title="Reactivate <?= e($b['label']) ?>" aria-label="Reactivate <?= e($b['label']) ?>"
-                                                        data-sched-action="Preview only: <?= e($b['label']) ?> is not reactivated yet."><?= smsIcon('ti-rotate', ['aria-hidden' => 'true']) ?></button>
+                                                <?= schedActionButton('reactivate_block', ['block_id' => $b['id']], 'Preview only: ' . $b['label'] . ' is not reactivated yet.',
+                                                        'sched-icon-btn', 'Reactivate ' . $b['label'], smsIcon('ti-rotate', ['aria-hidden' => 'true'])) ?>
                                             <?php endif; ?>
                                             <?php if (!$b['in_use']): ?>
-                                                <button type="button" class="sched-icon-btn sched-danger" title="Delete <?= e($b['label']) ?> (never used)" aria-label="Delete <?= e($b['label']) ?>"
-                                                        data-sched-action="Preview only: <?= e($b['label']) ?> is not deleted yet."><?= smsIcon('ti-trash', ['aria-hidden' => 'true']) ?></button>
+                                                <?= schedActionButton('delete_block', ['block_id' => $b['id']], 'Preview only: ' . $b['label'] . ' is not deleted yet.',
+                                                        'sched-icon-btn sched-danger', 'Delete ' . $b['label'] . ' (never used)', smsIcon('ti-trash', ['aria-hidden' => 'true']),
+                                                        'Delete ' . $b['label'] . '? This cannot be undone.') ?>
                                             <?php endif; ?>
                                         </td>
                                     <?php endif; ?>

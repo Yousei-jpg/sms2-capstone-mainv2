@@ -20,6 +20,7 @@ $pageBannerIcon = 'ti-building';
 $pageBannerDescription = 'Rooms, room types, capacity and status.';
 
 schedPreflight('room-management');
+schedHandlePost('room-management', ['save_room' => 'schedActSaveRoom']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -127,7 +128,7 @@ $statusLabel = static fn(string $s): string => SCHED_ROOM_STATUSES[$s] ?? ucfirs
 
 <?php if ($canEdit): ?>
 <div class="offcanvas offcanvas-end" tabindex="-1" id="schedRoomDrawer" aria-labelledby="schedRoomDrawerTitle" style="width: min(30rem, 100vw)">
-    <form method="post" action="" class="d-flex flex-column h-100" novalidate data-sched-preview="Preview only: room changes are not saved yet.">
+    <form method="post" action="" class="d-flex flex-column h-100" novalidate <?= schedFormMode('Preview only: room changes are not saved yet.') ?>>
         <div class="offcanvas-header border-bottom">
             <h2 class="offcanvas-title h5 d-flex align-items-center gap-2" id="schedRoomDrawerTitle">
                 <?= smsIcon('ti-door', ['aria-hidden' => 'true']) ?> <span data-room-title>Edit Room</span>
@@ -136,6 +137,8 @@ $statusLabel = static fn(string $s): string => SCHED_ROOM_STATUSES[$s] ?? ucfirs
         </div>
         <div class="offcanvas-body">
             <?= csrfField() ?>
+            <?= schedActionField('save_room') ?>
+            <input type="hidden" name="room_id" value="">
             <div class="row g-3">
                 <div class="col-6">
                     <label class="form-label" for="rCode">Room code <span class="text-danger">*</span></label>

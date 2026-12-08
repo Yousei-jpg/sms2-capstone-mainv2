@@ -44,6 +44,9 @@ Next: the back end (below), then the API connections.
 | `pages/admin-dashboard.php` | P01 Admin Dashboard v2 (scorecards, scheduling progress, sign-ins per day graph + table view, actions by role, AI model health, rule-based insights, term filter, Export CSV, account requests) |
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
+| `includes/db-source.php` | The database version of every source function (`schedDbX()`, switch `SCHED_DATA_SOURCE`) |
+| `includes/actions.php` | Saving forms (step 3): `schedHandlePost()` (sign-in, CSRF, role, one transaction, audit log, flash message, redirect), `schedFormMode()`, `schedActionButton()`, input and notice helpers |
+| `includes/actions-setup.php` | Step 3 handlers of P03 (open / save / close term), P08 (add / edit / deactivate / reactivate / delete block) and P09 (add / edit room) |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
 | `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys, optional dashed second line), sparkline, bar list (optional grey / red bars), range plot (dot, range, compare ring), columns, heatmap (a real table; hover, arrow keys), Table view switch |
 | `includes/partials/overview-admin.php` | P07 Overview, Admin dashboard (room use, computer lab use, maintenance, flagged rows, rooms-in-use heatmap, use by room type, next-term rooms forecast from the demand model, insights, setup checklist, deadlines; Export CSV is in `index.php`) |
@@ -51,7 +54,7 @@ Next: the back end (below), then the API connections.
 | `includes/partials/overview-officer.php` | P07 Overview, Academic Officer dashboard in two tabs (`?tab=ai`). Overview: waiting, hard conflicts, approved, average review time, publish readiness, sent vs reviewed graph + table view, faculty teaching load, open conflicts by type, insights, progress by program, deadlines. AI insights: check these first (return risk), sections needed next term (demand, range plot + table view), teacher match for empty rows, how AI is used. The Registrar sees the Overview tab only |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
 | `assets/css/scheduling.css` | Styles for every scheduling page |
-| `assets/js/scheduling.js` | Shared: preview forms, filters, search, CSV export, time-block overlap check, room drawer |
+| `assets/js/scheduling.js` | Shared: preview forms, saving forms (check, confirm, post once), filters, search, CSV export, time-block overlap check, room drawer |
 | `assets/js/section-assignment.js` | P11: live conflict check, edit row, subject ticks, submit for review, lock, Auto-Assign selection |
 | `assets/js/conflict-checker.js` | P15: Resolve and Accept modals |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff |
@@ -59,6 +62,7 @@ Next: the back end (below), then the API connections.
 | `assets/js/special-class.js` | P13: live check of a special class (same rules as `schedSpecialClassCheck()`) |
 | `assets/js/exam-timetable.js` | P14: Edit Slot live check (section, room, proctor, seats, exams per day) |
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
+| `tools/check-db-source.php` | Builds a scratch database, loads the sample, checks every `schedDbX()` against it and runs the step 3 handlers in rolled-back transactions (run by CI) |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
 (read by `getVisibleModules()` in `includes/authentication.php`).
@@ -90,8 +94,9 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 
 ## Front-end rules
 
-* Forms carry `csrfField()`. Submitting shows "Preview only: … not saved yet". In the back-end phase,
-  remove `data-sched-preview` (or the page script's preventDefault) and handle the POST.
+* Forms carry `csrfField()`. With the sample data, submitting shows "Preview only: … not saved yet".
+  Pages that save already (step 3, see the last section) print `schedFormMode('Preview only: …')`, which
+  is the preview attribute with the sample and `data-sched-post` with the database.
 * Modal forms that never leave the page carry `data-no-loader` so the site loader does not appear.
 * On P11 a saved row changes **on the page only** (table, chips, Submit button) so the whole flow can be
   tried; nothing is stored.
@@ -395,3 +400,58 @@ Three dashboard values need history the tables did not keep. Safe to run again; 
 23. `scheduling_ai_predictions.target_type`: add `'section_subject'`. The teacher-match model ranks
     teachers for an empty row, a section's subject with no schedule entry yet, so the prediction points at
     `scheduling_section_subjects`.
+
+## Back-end phase, step 3: saving forms
+
+With `SCHED_DATA_SOURCE = 'database'` the forms post and save; with the sample they stay previews.
+
+How a page saves (`includes/actions.php`):
+
+1. Right after `schedPreflight()`, before any output, the page calls
+   `schedHandlePost('<slug>', ['<action>' => '<handler>', …])`. Each form names its action in a hidden
+   `sched_action` field (`schedActionField()`; not `action`, which would hide `form.action` in scripts).
+2. On a POST, `schedHandlePost()` checks the sign-in, the CSRF token and the role
+   (`SCHED_PAGE_ACCESS`; `full` by default, an action can allow `draft` too), then runs the handler in
+   **one transaction**. A handler throws `SchedInputError` with a message for the user: everything is
+   rolled back, so a refused save never leaves half a change. Any other error is logged
+   (`error_log`) and the user sees "Could not save … Nothing was changed".
+3. After the commit it writes the audit log (`logActivity()`, module `scheduling`, action create /
+   update / delete, detail "Class Schedule: <message>"), keeps a flash message and redirects back
+   (post/redirect/get, 303). `schedRequirePage()` prints the message at the top of the page.
+4. With the sample data nothing is saved: the forms keep their preview toast, and a POST that gets
+   through anyway only leaves a "Preview only" note.
+5. Buttons such as Deactivate are `schedActionButton()`: the preview button with the sample, a small
+   form that posts with the database (`data-sched-confirm` asks first).
+6. `scheduling.js` checks the fields of a `data-sched-post` form (`checkValidity()`), asks its
+   `data-sched-confirm`, and posts it once (a second click does nothing).
+
+Slice 1 (Group 1 setup pages, `includes/actions-setup.php`):
+
+- **P03 Academic Term Setup** (Super Admin). *Save changes* updates the open term and upserts its five
+  deadlines; *Open Term* is refused while a term is open, refuses a year and semester that a term
+  already has (a planned one is opened instead), saves the deadlines, creates schedule version 1
+  (draft) and sends each Admin, Faculty, Staff and Academic Officer account a notice
+  (`scheduling_notifications`, category deadline) with its own deadline. *Close term* (new button, with
+  a confirm) saves the term's room use per room group (`scheduling_term_room_use`, from
+  `schedRoomUseNow()`) and closes it. Deadlines must follow the workflow order. When no term is open the
+  page shows the Open Term form; with the database, *View* on a closed term opens it read-only
+  (`?term=<id>`).
+- **P08 Time Block Customizer** (Super Admin, Admin). Add / edit (the code cannot change; the code is
+  unique per term, any case), deactivate, reactivate, delete. Refused: an overlap with an active block
+  on a shared day (the page's live check, also on reactivate), removing a day that classes or special
+  classes meet on, deleting a block they use. Moving a used block adds 1 to the working version's
+  `data_revision` and tells the user to run the Conflict Checker (the server-side conflict check comes
+  with the Group 2 slice).
+- **P09 Room Management** (Super Admin, Admin). Add / edit (unique code, any case; an empty floor is the
+  1st floor). Closing a room (Maintenance or Inactive) flags every row of the working version in that
+  room whose section is not approved yet: an open `room_unavailable` conflict with `room_id` and the
+  detail "CL-204 is under maintenance until 31 Jul"; saving it closed again updates that detail;
+  opening the room again resolves its open flags ("The room is available again."). A change of the
+  room's open/closed state adds 1 to `data_revision`.
+
+`tools/check-db-source.php` runs every handler above against the scratch database in a transaction
+that is rolled back (19 checks: saved values, refusals, flags, notices, revision).
+
+Next slices: Group 2 (P11 edit / submit / return / Auto-Assign, P12, P15 with the server-side conflict
+check), Group 3 (P20, P18 Approve / Return with `scheduling_section_reviews`, P19 Publish), Group 4
+(P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).

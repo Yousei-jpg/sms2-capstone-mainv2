@@ -13,6 +13,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/authentication.php';
 require_once __DIR__ . '/page-data.php';
 require_once __DIR__ . '/charts.php';
+require_once __DIR__ . '/actions.php';
 
 /**
  * Page slug => role => access. A role not listed has no access.
@@ -115,6 +116,7 @@ const SCHED_TERM_FREE_PAGES = ['overview', 'academic-term-setup', 'room-manageme
 function schedRequirePage(string $slug): void
 {
     if (schedAccess($slug) !== null) {
+        schedFlashMessages();
         if (!in_array($slug, SCHED_TERM_FREE_PAGES, true) && schedCurrentTerm() === null) {
             schedNoTermCard();
         }
@@ -226,8 +228,8 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=15" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=8" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=16" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=9" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */

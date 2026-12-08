@@ -4,7 +4,8 @@
  *
  * Super Admin: opens a term and sets the deadline of each phase.
  * Admin: view only.
- * Only one term can be open. ?new=1 shows an empty form for the next term.
+ * Only one term can be open. ?new=1 shows an empty form for the next term (also shown
+ * when no term is open). With the database, ?term=<id> shows a closed term read-only.
  */
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../includes/scheduling.php';
@@ -20,6 +21,11 @@ $pageBannerIcon = 'ti-calendar-cog';
 $pageBannerDescription = 'Open a term and set the scheduling deadlines for each role.';
 
 schedPreflight('academic-term-setup');
+schedHandlePost('academic-term-setup', [
+    'save_term' => 'schedActSaveTerm',
+    'open_term' => 'schedActOpenTerm',
+    'close_term' => 'schedActCloseTerm',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -27,17 +33,31 @@ renderBreadcrumbs($breadcrumbs);
 schedRequirePage('academic-term-setup');
 
 $canEdit = schedCanEdit('academic-term-setup');
-$isNew = $canEdit && isset($_GET['new']);
-$term = $isNew ? null : schedCurrentTerm();
+$openTerm = schedCurrentTerm();
+// A closed (or planned) term opened from the list: read-only.
+$viewed = schedUsesDatabase() && isset($_GET['term']) ? schedDbTermById((int) $_GET['term']) : null;
+$viewed = $viewed && $viewed['status'] !== 'active' ? $viewed : null;
+$isNew = $canEdit && !$viewed && (isset($_GET['new']) || $openTerm === null);
+$term = $isNew ? null : ($viewed ?? $openTerm);
+$canChange = $canEdit && !$viewed;
 $terms = schedTerms();
-$deadlines = $isNew ? array_map(static fn(array $d): array => ['due_date' => '', 'status' => 'Pending'] + $d, schedTermDeadlines()) : schedTermDeadlines();
+$deadlines = $viewed ? schedDbDeadlinesOf($viewed['id']) : schedTermDeadlines();
+if ($isNew) {
+    $deadlines = array_map(static fn(array $d): array => ['due_date' => '', 'status' => 'Pending'] + $d, $deadlines);
+}
 
 $years = [];
 $startYear = (int) date('Y', strtotime(schedToday())) - 1;
 for ($y = $startYear; $y <= $startYear + 2; $y++) {
     $years[] = $y . '-' . ($y + 1);
 }
+if ($term && !in_array($term['academic_year'], $years, true)) {
+    array_unshift($years, $term['academic_year']);
+}
 $campuses = ['Main (Novaliches)'];
+if ($term && $term['campus'] !== '' && !in_array($term['campus'], $campuses, true)) {
+    $campuses[] = $term['campus'];
+}
 $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
 ?>
 
@@ -45,13 +65,14 @@ $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
 <?php schedViewOnlyNotice('academic-term-setup'); ?>
 
 <form method="post" action="<?= e($selfUrl) ?>" novalidate
-      data-sched-preview="<?= $isNew ? 'Preview only: the term is not opened yet.' : 'Preview only: term changes are not saved yet.' ?>"
+      <?= schedFormMode($isNew ? 'Preview only: the term is not opened yet.' : 'Preview only: term changes are not saved yet.') ?>
       <?= $isNew ? 'data-sched-confirm="Open this term? Every role is notified of its tasks and deadlines."' : '' ?>>
     <?= csrfField() ?>
+    <?= schedActionField($isNew ? 'open_term' : 'save_term') ?>
     <input type="hidden" name="term_id" value="<?= $term ? (int) $term['id'] : '' ?>">
     <div class="row g-3">
         <div class="col-12 col-xl-8">
-        <fieldset class="d-flex flex-column gap-3" <?= $canEdit ? '' : 'disabled' ?>>
+        <fieldset class="d-flex flex-column gap-3" <?= $canChange ? '' : 'disabled' ?>>
             <legend class="visually-hidden">Term details and deadlines</legend>
             <section class="card sched-card" aria-labelledby="sched-term-h">
                 <div class="card-body">
@@ -156,6 +177,8 @@ $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
                                     <?= schedStatusBadge($t['status'] === 'active' ? 'Open' : ($t['status'] === 'planning' ? 'Planning' : 'Closed')) ?>
                                     <?php if ($t['status'] === 'active'): ?>
                                         <a class="sched-link" href="<?= e($selfUrl) ?>"><?= $canEdit ? 'Edit' : 'View' ?></a>
+                                    <?php elseif (schedUsesDatabase()): ?>
+                                        <a class="sched-link" href="<?= e($selfUrl) ?>?term=<?= (int) $t['id'] ?>">View</a>
                                     <?php else: ?>
                                         <button type="button" class="sched-link border-0 bg-transparent p-0" data-sched-action="Preview only: closed terms open read-only once the back end is connected.">View</button>
                                     <?php endif; ?>
@@ -163,7 +186,7 @@ $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
                             </li>
                         <?php endforeach; ?>
                     </ul>
-                    <?php if ($canEdit && !$isNew): ?>
+                    <?php if ($canEdit && !$isNew && $openTerm): ?>
                         <a class="btn btn-outline-primary btn-sm mt-3" href="<?= e($selfUrl) ?>?new=1"><?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> New term</a>
                     <?php endif; ?>
                 </div>
@@ -175,17 +198,23 @@ $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
                         Only <strong>one term</strong> can be open. Opening a term unlocks the scheduling pages for that term.
                         Closing a term makes its schedule read-only.
                     </p>
-                    <?php if ($canEdit): ?>
+                    <?php if ($viewed): ?>
+                        <p class="small text-muted mb-2"><?= e(schedTermLabel($viewed)) ?> is <?= $viewed['status'] === 'closed' ? 'closed' : 'planned' ?>, so it is shown read-only.</p>
+                        <a class="btn btn-light" href="<?= e($selfUrl) ?>">Back to the open term</a>
+                    <?php elseif ($canEdit): ?>
                         <div class="d-flex gap-2 flex-wrap">
                             <?php if ($isNew): ?>
-                                <a class="btn btn-light" href="<?= e($selfUrl) ?>">Cancel</a>
+                                <?php if ($openTerm): ?><a class="btn btn-light" href="<?= e($selfUrl) ?>">Cancel</a><?php endif; ?>
                                 <button type="submit" class="btn btn-primary"><?= smsIcon('ti-lock-open', ['aria-hidden' => 'true']) ?> Open Term</button>
                             <?php else: ?>
                                 <button type="submit" class="btn btn-primary"><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save changes</button>
+                                <button type="submit" class="btn btn-outline-danger" form="schedCloseTerm"><?= smsIcon('ti-lock', ['aria-hidden' => 'true']) ?> Close term</button>
                             <?php endif; ?>
                         </div>
-                        <?php if ($isNew): ?>
+                        <?php if ($isNew && $openTerm): ?>
                             <p class="small text-muted mt-2 mb-0">Close the current term first: only one term can be open at a time.</p>
+                        <?php elseif ($isNew): ?>
+                            <p class="small text-muted mt-2 mb-0">No term is open. Opening this one notifies every role of its tasks and deadlines.</p>
                         <?php endif; ?>
                     <?php endif; ?>
                 </div>
@@ -193,6 +222,15 @@ $selfUrl = BASE_URL . '/modules/scheduling/pages/academic-term-setup.php';
         </div>
     </div>
 </form>
+<?php if ($canChange && !$isNew && $term): ?>
+    <form method="post" action="<?= e($selfUrl) ?>" id="schedCloseTerm" novalidate
+          <?= schedFormMode('Preview only: the term is not closed yet.') ?>
+          data-sched-confirm="Close <?= e(schedTermLabel($term)) ?>? Its schedule becomes read-only for every role, and no term is open until you open the next one.">
+        <?= csrfField() ?>
+        <?= schedActionField('close_term') ?>
+        <input type="hidden" name="term_id" value="<?= (int) $term['id'] ?>">
+    </form>
+<?php endif; ?>
 </div>
 
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

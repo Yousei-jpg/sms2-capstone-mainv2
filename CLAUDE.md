@@ -48,13 +48,16 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
   (`'overview'` = `index.php`). Sidebar per role: `$MODULES['scheduling']['role_groups']` in
   `config/config.php`; icons in `includes/nav-icons.php`.
 - Roles: `superadmin`, `sms_admin` (Admin), `academic_officer`, `staff`, `faculty`, `registrar` (overview only).
-- Forms are **previews** in the front-end phase: include `csrfField()`; `data-sched-preview="…"` shows a
+- Forms are **previews** with the sample data: include `csrfField()`; `data-sched-preview="…"` shows a
   "Preview only …" toast; modal forms need `method="post" data-no-loader` (else the site loader shows);
-  `data-sched-close` also closes the modal. In the back end, remove the preview attribute and handle POST.
+  `data-sched-close` also closes the modal. Pages that save (step 3) print `schedFormMode('Preview only: …')`
+  + `schedActionField('<action>')` and call `schedHandlePost(slug, [action => handler])` right after
+  `schedPreflight()`; handlers live in `includes/actions-*.php` and throw `SchedInputError` to refuse
+  (see the README's step 3 section). Action buttons: `schedActionButton()`.
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=15`, `scheduling.js?v=8`, page scripts `?v=6`).
+  (now `scheduling.css?v=16`, `scheduling.js?v=9`, page scripts `?v=6`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -147,7 +150,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    `database/2026-12-08-scheduling-history-tables.sql` (README changes 20–22), applied to the local
    `sms2_db` on 8 Dec 2026 (backup in `storage/backups/`). Seventh slice: the AI sources; they need
    `database/2026-12-08-scheduling-ai-prediction-target.sql` (README change 23). **Step 2 is complete:**
-   every source has a database version. Next: step 3 (POST handlers).
+   every source has a database version.
+   Step 3 started (8 Dec 2026): `includes/actions.php` (`schedHandlePost()`: CSRF, role, one transaction,
+   `logActivity()`, flash, redirect) + slice 1 in `includes/actions-setup.php`: P03 open / save / close term
+   (Close term is a new button), P08 blocks, P09 rooms (closing a room flags its draft rows). The checker
+   runs every handler in a rolled-back transaction. Next slice: Group 2 (P11, P12, P15 + the server-side
+   conflict check), then Groups 3, 4, 5, 6.
 
 ## Then: back-end phase
 
@@ -191,8 +199,8 @@ Still open with the user: the defence date (never answered).
 - `php -l` every changed PHP file; `node --check` every changed JS file.
 - Run the sample-data checker (above).
 - With MariaDB running: `php modules/scheduling/tools/check-db-source.php` (builds a scratch `*_test`
-  database from the migrations, loads the sample, checks every `schedDbX()` equals the sample; CI runs it
-  on MariaDB 10.4). `--keep` leaves the database to open the pages with
+  database from the migrations, loads the sample, checks every `schedDbX()` equals the sample and runs
+  the step 3 handlers in rolled-back transactions; CI runs it on MariaDB 10.4). `--keep` leaves the database to open the pages with
   `SMS2_DB_NAME=sms2_sched_test SMS2_SCHED_DATA=database`.
 - Open each changed page in the browser for each role that can see it (XAMPP:
   `http://localhost/<folder>/modules/scheduling/…`) and check there are no PHP warnings, the layout
