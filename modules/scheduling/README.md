@@ -11,7 +11,7 @@ The front end is built in groups of pages. Each page reads its data from
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration | built |
-| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — only a first P01 (from the older mockup) is built |
+| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — P01 v2 built; P26, the P07 dashboards and the P21 dashboard still to do |
 
 P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the existing **User Management**
 module (User Accounts, Activity Logs, Module Security); the Admin Dashboard links there.
@@ -41,9 +41,10 @@ Next: finish Group 6, then the back end (below), then the API connections.
 | `pages/schedule-cloning-tool.php` | P10 Schedule Cloning Tool (clone settings, preview by program, rows needing review, Clone as Draft) |
 | `pages/exam-timetable-generator.php` | P14 Exam Timetable Generator (settings, solver job, result table, Edit Slot, Publish Exams) |
 | `pages/calendar-integration.php` | P25 Calendar Integration (.ics download, Google Calendar, private link, feed contents) |
-| `pages/admin-dashboard.php` | P01 Admin Dashboard (accounts, failed sign-ins, scheduling progress by phase, recent activity) |
+| `pages/admin-dashboard.php` | P01 Admin Dashboard v2 (scorecards, scheduling progress, sign-ins per day graph + table view, actions by role, AI model health, rule-based insights, term filter, Export CSV, account requests) |
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
+| `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys), sparkline, bar list, Table view switch |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
 | `assets/css/scheduling.css` | Styles for every scheduling page |
 | `assets/js/scheduling.js` | Shared: preview forms, filters, search, CSV export, time-block overlap check, room drawer |
@@ -146,6 +147,8 @@ Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 | `schedExamTimetable()` | `scheduling_exams` + `scheduling_exam_rooms` (the solver's result). The sample places exams first-fit from the rows |
 | `schedCalendarFeed()` | `scheduling_calendar_tokens` (see change 10) |
 | `schedAccountCounts()`, `schedRecentActivity()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, the activity log, sign-in attempts and account requests of the system (User Management) |
+| `schedSignInsPerDay()`, `schedAuditCountsByRole()` | successful sign-ins per day (14 days); activity-log entries per role (7 days) |
+| `schedAiModels()` | `scheduling_ai_models` (new table from the Dashboards and AI design: one row per version; the active one per model) |
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
 | `schedToday()`, `schedNow()`, `schedCurrentStaffName()` | `date('Y-m-d')`, `date('Y-m-d H:i')`, the signed-in user |
 

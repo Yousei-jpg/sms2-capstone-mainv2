@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../../includes/authentication.php';
 require_once __DIR__ . '/page-data.php';
+require_once __DIR__ . '/charts.php';
 
 /**
  * Page slug => role => access. A role not listed has no access.
@@ -190,8 +191,8 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=9" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=6" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=10" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=7" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */

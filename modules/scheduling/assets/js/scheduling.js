@@ -396,4 +396,92 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+
+    // Line graphs (includes/charts.php): hover, tap or arrow keys show one point's value.
+    // SVG elements have no .hidden property, so the hidden attribute is set by hand.
+    document.querySelectorAll('[data-sched-chart]').forEach(function (box) {
+        var pts;
+        try { pts = JSON.parse(box.getAttribute('data-sched-chart')); } catch (e) { return; }
+        var tip = box.querySelector('.sched-chart-tip');
+        var cross = box.querySelector('.sched-chart-cross');
+        var dot = box.querySelector('.sched-chart-focus');
+        var cur = -1;
+        function show(i) {
+            if (!pts.length) { return; }
+            i = Math.max(0, Math.min(pts.length - 1, i));
+            cur = i;
+            var p = pts[i];
+            cross.setAttribute('x1', p.px);
+            cross.setAttribute('x2', p.px);
+            cross.removeAttribute('hidden');
+            dot.setAttribute('cx', p.px);
+            dot.setAttribute('cy', p.py);
+            dot.removeAttribute('hidden');
+            tip.textContent = '';
+            var title = document.createElement('strong');
+            title.textContent = p.title + ' ';
+            var value = document.createElement('span');
+            value.textContent = p.text;
+            tip.appendChild(title);
+            tip.appendChild(value);
+            tip.style.left = p.x + '%';
+            tip.style.top = p.y + '%';
+            tip.classList.toggle('is-start', p.x < 15);
+            tip.classList.toggle('is-end', p.x > 85);
+            tip.hidden = false;
+        }
+        function hide() {
+            cur = -1;
+            cross.setAttribute('hidden', '');
+            dot.setAttribute('hidden', '');
+            tip.hidden = true;
+        }
+        box.querySelectorAll('.sched-chart-hit').forEach(function (hit) {
+            var i = parseInt(hit.getAttribute('data-i'), 10);
+            hit.addEventListener('mouseenter', function () { show(i); });
+            hit.addEventListener('click', function () { show(i); });
+        });
+        box.addEventListener('mouseleave', function () { if (document.activeElement !== box) { hide(); } });
+        box.addEventListener('focus', function () { if (cur < 0) { show(pts.length - 1); } });
+        box.addEventListener('blur', hide);
+        box.addEventListener('keydown', function (e) {
+            var keys = { ArrowLeft: cur - 1, ArrowRight: cur + 1, Home: 0, End: pts.length - 1 };
+            if (e.key in keys) {
+                e.preventDefault();
+                show(keys[e.key]);
+            } else if (e.key === 'Escape') {
+                hide();
+            }
+        });
+    });
+
+    // "Table view" / "Chart view": every chart has a table with the same numbers.
+    document.querySelectorAll('[data-sched-chart-toggle]').forEach(function (btn) {
+        var ids = btn.getAttribute('data-sched-chart-toggle').split('|');
+        var chart = document.getElementById(ids[0]);
+        var table = document.getElementById(ids[1]);
+        if (!chart || !table) { return; }
+        btn.addEventListener('click', function () {
+            var tableOn = btn.getAttribute('aria-pressed') !== 'true';
+            btn.setAttribute('aria-pressed', tableOn ? 'true' : 'false');
+            chart.hidden = tableOn;
+            table.hidden = !tableOn;
+            btn.querySelector('span').textContent = tableOn ? 'Chart view' : 'Table view';
+            var icon = btn.querySelector('.ti');
+            if (icon) {
+                icon.classList.toggle('ti-table', !tableOn);
+                icon.classList.toggle('ti-chart-line', tableOn);
+            }
+        });
+    });
+
+    // Filters that apply as soon as they change (the Show button is for no-JS only).
+    document.querySelectorAll('[data-sched-autosubmit]').forEach(function (select) {
+        var form = select.form;
+        if (!form) { return; }
+        form.querySelectorAll('.sched-noscript-only').forEach(function (b) { b.hidden = true; });
+        select.addEventListener('change', function () {
+            if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+        });
+    });
 })();

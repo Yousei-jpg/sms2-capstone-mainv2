@@ -390,6 +390,24 @@ foreach ($teachers as $tid => $t) {
     if ($t['availability'] && !isset(schedAvailabilitySubmissionRows()[$tid])) { $err("{$t['name']} has availability hours but no submission"); }
 }
 
+// 15. Admin Dashboard v2 (P01): sign-ins, audit counts and AI models.
+$signIns = schedSignInsPerDay();
+if (count($signIns) !== 14 || array_key_last($signIns) !== schedToday()) { $err('Sign-ins per day must be the 14 days ending today'); }
+foreach ($signIns as $d => $n) {
+    if ($n < 0) { $err("Negative sign-ins on $d"); }
+}
+foreach (schedAuditCountsByRole() as $role => $n) {
+    if (!array_key_exists($role, schedAccountCounts())) { $err("Audit counts for unknown role $role"); }
+    if ($n < 0) { $err("Negative audit count for $role"); }
+}
+$fs = schedFailedSignInSummary();
+if ($fs['top_locked'] && $fs['top_attempts'] < 5) { $err('A locked account needs 5 failed sign-ins'); }
+foreach (schedAiModels() as $key => $m) {
+    if (!in_array($m['metric'], ['off_by', 'top3', 'auc'], true)) { $err("AI model $key: unknown metric"); }
+    if ($m['status'] === 'active' && !schedAiModelBeatsRule($m)) { $err("AI model $key is active but does not beat its rule"); }
+    if ($m['rows'] < 100) { $err("AI model $key was trained on fewer than 100 rows (training needs at least 100)"); }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

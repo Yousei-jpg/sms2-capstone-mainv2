@@ -54,7 +54,9 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=9`, `scheduling.js?v=6`, page scripts `?v=6`).
+  (now `scheduling.css?v=10`, `scheduling.js?v=7`, page scripts `?v=6`).
+- Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedChartToggle()`);
+  every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
 ## Design documents (the source of truth for the pages)
 
@@ -82,7 +84,7 @@ Groups 1–5 are built and tested for all six roles. **Group 6 is NOT finished**
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration |
-| 6 | **Not finished.** Only a first P01 Admin Dashboard was built, from the older hi-fi mockup (accounts, failed sign-ins, progress by phase, recent activity) |
+| 6 | **In progress.** Screen 1 done: P01 Admin Dashboard v2 (8 Dec 2026). Still to do: P26 (2 screens), P07 Admin / Staff / AO (+ AI insights tab), P21 Faculty dashboard |
 
 **Group 6 = the 8 screens of `SMS2_Class_Scheduling_Dashboards_AI.pdf`** (this was missed at first):
 1. P01 Admin Dashboard v2 (Super Admin): scorecards incl. sign-ins last 7 days and AI models active,

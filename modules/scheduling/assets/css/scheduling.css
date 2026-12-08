@@ -566,6 +566,68 @@ button.sched-paint-cell:focus-visible { outline: 2px solid var(--sms-primary); o
 .sched-phase-bar.is-on > span { background: var(--sms-primary); }
 .sched-phase-bar.is-low > span { background: var(--sms-warning); }
 @media (max-width: 575.98px) {
-    .sched-phase { grid-template-columns: 1fr 2.8rem 1rem; }
-    .sched-phase-bar, .sched-phase-note { grid-column: 1 / -1; }
+    .sched-phase { grid-template-columns: 1fr 2.8rem 1rem; row-gap: 0.35rem; }
+    .sched-phase-name { grid-area: 1 / 1; }
+    .sched-phase-pct { grid-area: 1 / 2; }
+    .sched-phase > .ti { grid-area: 1 / 3; }
+    .sched-phase-bar { grid-area: 2 / 1 / 3 / -1; }
+    .sched-phase-note { grid-area: 3 / 1 / 4 / -1; }
 }
+
+/* ---------------------------------------------------------------- Group 6: dashboards and AI */
+
+.sched-dash-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+
+/* Charts (includes/charts.php). Colours are theme variables, so dark mode follows. */
+.sched-chart { position: relative; }
+.sched-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sched-chart:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: 4px; border-radius: 8px; }
+.sched-chart-grid { stroke: var(--sms-border); stroke-width: 1; }
+.sched-chart-axis { fill: var(--sms-text-muted); font-size: 12px; }
+.sched-chart-line { fill: none; stroke: var(--sms-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.sched-chart-dot, .sched-chart-focus { fill: var(--sms-primary); stroke: var(--sms-surface-solid); stroke-width: 2; }
+.sched-chart-dot.is-partial { fill: var(--sms-surface-solid); stroke: var(--sms-primary); stroke-width: 2.5; }
+.sched-chart-value { fill: var(--sms-text); font-size: 12px; font-weight: 600; }
+.sched-chart-cross { stroke: var(--sms-text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.sched-chart-hit { fill: transparent; cursor: crosshair; }
+.sched-chart-tip {
+    position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; z-index: 2;
+    background: var(--sms-surface-solid); border: 1px solid var(--sms-border); border-radius: 8px;
+    padding: 0.35rem 0.6rem; font-size: 0.8rem; white-space: nowrap; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+.sched-chart-tip.is-start { transform: translate(-12px, calc(-100% - 12px)); }
+.sched-chart-tip.is-end { transform: translate(calc(-100% + 12px), calc(-100% - 12px)); }
+.sched-chart-tip strong { display: block; font-weight: 500; font-size: 0.75rem; color: var(--sms-text-muted); }
+.sched-chart-tip span { font-weight: 700; color: var(--sms-text); }
+.sched-chart-table { max-height: 15rem; overflow-y: auto; }
+.sched-spark { flex-shrink: 0; }
+.sched-spark polyline { fill: none; stroke: var(--sms-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Horizontal bars: one series, value written beside each bar */
+.sched-barlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.sched-barlist-row {
+    display: grid; grid-template-columns: minmax(6.5rem, 8.5rem) 1fr 3.2rem; align-items: center; gap: 0.6rem;
+    font-size: 0.88rem; color: inherit; text-decoration: none;
+}
+a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-primary-dark, var(--sms-primary)); }
+.sched-barlist-track { display: block; height: 0.65rem; }
+.sched-barlist-track > span { display: block; height: 100%; background: var(--sms-primary); border-radius: 0 4px 4px 0; }
+.sched-barlist-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* AI model status */
+.sched-ai-status { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.78rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.sched-ai-status.is-active { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+.sched-ai-status.is-low { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+.sched-ai-status.is-off { background: rgba(220, 38, 38, 0.1); color: #b91c1c; }
+[data-theme="dark"] .sched-ai-status.is-active { color: #4ade80; }
+[data-theme="dark"] .sched-ai-status.is-low { color: #fbbf24; }
+[data-theme="dark"] .sched-ai-status.is-off { color: #f87171; }
+
+/* Rule-based insights */
+.sched-insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.sched-insights li { display: flex; gap: 0.6rem; font-size: 0.88rem; padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--sms-surface-muted); }
+.sched-insights li > .ti { font-size: 1.1rem; flex-shrink: 0; margin-top: 0.05rem; }
+.sched-insights li.is-warning > .ti { color: var(--sms-warning); }
+.sched-insights li.is-danger > .ti { color: var(--sms-danger); }
+.sched-insights li.is-success > .ti { color: var(--sms-success); }
+.sched-insights li.is-info > .ti { color: var(--sms-info); }

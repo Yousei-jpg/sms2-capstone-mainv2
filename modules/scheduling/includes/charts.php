@@ -1,0 +1,128 @@
+<?php
+/**
+ * SMS 2 - Class Schedule - charts for the dashboards (Group 6).
+ *
+ * Plain SVG and HTML, no chart library. Colours come from theme.css variables
+ * (scheduling.css → .sched-chart*), so dark mode follows the theme.
+ * Every chart has a table view: pass the same data to a table and add a
+ * schedChartToggle() button. Hover and arrow-key reading: scheduling.js.
+ */
+declare(strict_types=1);
+
+/** A "nice" top for an axis that starts at 0, and its tick step (about 4 steps). */
+function schedChartScale(float $max): array
+{
+    if ($max <= 0) {
+        return [4.0, 1.0];
+    }
+    $raw = $max / 4;
+    $pow = 10 ** floor(log10($raw));
+    $step = 10 * $pow;
+    foreach ([1, 2, 2.5, 5] as $m) {
+        if ($m * $pow >= $raw) {
+            $step = $m * $pow;
+            break;
+        }
+    }
+    return [ceil($max / $step) * $step, $step];
+}
+
+/**
+ * One-series line graph.
+ *   $points  list of ['label' => x-axis label ('' = none), 'tip' => tooltip title, 'value' => number]
+ *   $opts    unit (tooltip: "21 sign-ins"), aria (summary for screen readers),
+ *            partial_last (true = the last point is "so far": hollow marker, "so far" in the tooltip)
+ */
+function schedLineChart(string $id, array $points, array $opts = []): string
+{
+    $w = 480; $h = 230; $l = 34; $r = 16; $t = 14; $b = 30;
+    $n = count($points);
+    [$top, $step] = schedChartScale((float) max(array_column($points, 'value') ?: [0]));
+    $x = static fn(int $i): float => $n > 1 ? $l + ($w - $l - $r) * $i / ($n - 1) : $l;
+    $y = static fn(float $v): float => $t + ($h - $t - $b) * (1 - $v / $top);
+    $unit = $opts['unit'] ?? '';
+    $partial = !empty($opts['partial_last']);
+
+    $svg = '';
+    for ($v = 0.0; $v <= $top + 1e-9; $v += $step) {
+        $yy = round($y($v), 1);
+        $svg .= '<line class="sched-chart-grid" x1="' . $l . '" x2="' . ($w - $r) . '" y1="' . $yy . '" y2="' . $yy . '"/>'
+              . '<text class="sched-chart-axis" x="' . ($l - 8) . '" y="' . ($yy + 4) . '" text-anchor="end">' . e((string) (0 + $v)) . '</text>';
+    }
+    $path = '';
+    $tips = [];
+    foreach ($points as $i => $p) {
+        $px = round($x($i), 1);
+        $py = round($y((float) $p['value']), 1);
+        $path .= ($i ? 'L' : 'M') . $px . ' ' . $py;
+        if ($p['label'] !== '') {
+            $svg .= '<text class="sched-chart-axis" x="' . $px . '" y="' . ($h - 8) . '" text-anchor="middle">' . e($p['label']) . '</text>';
+        }
+        $soFar = $partial && $i === $n - 1;
+        $tips[] = ['x' => round($px / $w * 100, 2), 'y' => round($py / $h * 100, 2), 'px' => $px, 'py' => $py,
+                   'title' => $p['tip'], 'text' => $p['value'] . ($unit !== '' ? ' ' . $unit : '') . ($soFar ? ' so far' : '')];
+    }
+    $svg .= '<path class="sched-chart-line" d="' . $path . '"/>';
+    if ($n) {
+        $last = end($tips);
+        $svg .= '<circle class="sched-chart-dot' . ($partial ? ' is-partial' : '') . '" cx="' . $last['px'] . '" cy="' . $last['py'] . '" r="4.5"/>'
+              . '<text class="sched-chart-value" x="' . ($last['px'] - 8) . '" y="' . ($last['py'] - 10) . '" text-anchor="end">'
+              . e(end($points)['value'] . ($partial ? ' so far' : '')) . '</text>';
+    }
+    // Hover layer: a crosshair and a marker moved by scheduling.js, and one wide hit column per point.
+    $svg .= '<line class="sched-chart-cross" x1="0" x2="0" y1="' . $t . '" y2="' . ($h - $b) . '" hidden/>'
+          . '<circle class="sched-chart-focus" cx="0" cy="0" r="5" hidden/>';
+    $colW = $n > 1 ? ($w - $l - $r) / ($n - 1) : $w;
+    foreach ($tips as $i => $tp) {
+        $svg .= '<rect class="sched-chart-hit" data-i="' . $i . '" x="' . round($tp['px'] - $colW / 2, 1) . '" y="0" width="' . round($colW, 1) . '" height="' . $h . '"/>';
+    }
+    $data = array_map(static fn(array $tp): array => array_intersect_key($tp, array_flip(['x', 'y', 'px', 'py', 'title', 'text'])), $tips);
+    return '<div class="sched-chart" id="' . e($id) . '" data-sched-chart="' . e(json_encode($data, JSON_THROW_ON_ERROR)) . '" tabindex="0"'
+        . ' aria-label="' . e(($opts['aria'] ?? 'Line graph') . '. Use the left and right arrow keys to read each point.') . '">'
+        . '<svg viewBox="0 0 ' . $w . ' ' . $h . '" role="img" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' . $svg . '</svg>'
+        . '<div class="sched-chart-tip" role="status" aria-live="polite" hidden></div></div>';
+}
+
+/** A tiny trend line for a scorecard (decoration: the number beside it carries the value). */
+function schedSparkline(array $values): string
+{
+    $w = 96; $h = 28;
+    $n = count($values);
+    $max = max($values ?: [1]) ?: 1;
+    $pts = [];
+    foreach (array_values($values) as $i => $v) {
+        $pts[] = round($n > 1 ? 2 + ($w - 4) * $i / ($n - 1) : $w / 2, 1) . ',' . round($h - 3 - ($h - 6) * $v / $max, 1);
+    }
+    return '<svg class="sched-spark" viewBox="0 0 ' . $w . ' ' . $h . '" width="' . $w . '" height="' . $h . '" aria-hidden="true" focusable="false">'
+        . '<polyline points="' . implode(' ', $pts) . '"/></svg>';
+}
+
+/**
+ * Horizontal bars, one series, largest first is up to the caller.
+ *   $rows list of ['label' => …, 'value' => number, 'url' => optional link]
+ * Each value is written beside its bar, so the bars need no tooltip.
+ */
+function schedBarList(array $rows, string $unit = ''): string
+{
+    $max = max(array_column($rows, 'value') ?: [1]) ?: 1;
+    $out = '<ul class="sched-barlist">';
+    foreach ($rows as $r) {
+        $pct = max(1, round($r['value'] / $max * 100, 1));
+        $value = number_format($r['value']);
+        $inner = '<span class="sched-barlist-label">' . e($r['label']) . '</span>'
+            . '<span class="sched-barlist-track" aria-hidden="true"><span style="width:' . $pct . '%"></span></span>'
+            . '<span class="sched-barlist-value">' . e($value) . '</span>';
+        $aria = $r['label'] . ': ' . $value . ($unit !== '' ? ' ' . $unit : '');
+        $out .= '<li>' . (!empty($r['url'])
+            ? '<a class="sched-barlist-row" href="' . e($r['url']) . '" aria-label="' . e($aria) . '">' . $inner . '</a>'
+            : '<span class="sched-barlist-row">' . $inner . '</span>') . '</li>';
+    }
+    return $out . '</ul>';
+}
+
+/** The "Table view" / "Chart view" switch for a chart and its table (ids without #). */
+function schedChartToggle(string $chartId, string $tableId): string
+{
+    return '<button type="button" class="btn btn-sm btn-outline-secondary sched-chart-toggle" data-sched-chart-toggle="' . e($chartId) . '|' . e($tableId) . '" aria-pressed="false">'
+        . smsIcon('ti-table', ['aria-hidden' => 'true']) . ' <span>Table view</span></button>';
+}

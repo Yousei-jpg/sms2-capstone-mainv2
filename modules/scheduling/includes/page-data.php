@@ -812,13 +812,69 @@ function schedRecentActivity(): array
     ];
 }
 
-/** Failed sign-ins (login attempts), newest first: [at, account, attempts]. */
+/**
+ * Failed sign-ins (login attempts), newest first: [at, account, attempts, locked].
+ * locked = the account was locked after these attempts (5 in a row).
+ */
 function schedFailedSignIns(): array
 {
     return [
-        ['at' => '2026-07-20 07:58', 'account' => 'm.villanueva@bcp.edu.ph', 'attempts' => 2],
-        ['at' => '2026-07-19 21:14', 'account' => 'j.reyes@bcp.edu.ph', 'attempts' => 5],
-        ['at' => '2026-07-17 18:30', 'account' => 'r.flores@bcp.edu.ph', 'attempts' => 1],
+        ['at' => '2026-07-20 07:58', 'account' => 'm.villanueva@bcp.edu.ph', 'attempts' => 2, 'locked' => false],
+        ['at' => '2026-07-19 21:14', 'account' => 'j.reyes@bcp.edu.ph', 'attempts' => 5, 'locked' => true],
+        ['at' => '2026-07-17 18:30', 'account' => 'r.flores@bcp.edu.ph', 'attempts' => 1, 'locked' => false],
+    ];
+}
+
+/**
+ * Successful sign-ins per day for the last 14 days, oldest first ('Y-m-d' => count).
+ * The last day is today so far. Back end: COUNT(*) of successful login attempts GROUP BY DATE.
+ */
+function schedSignInsPerDay(): array
+{
+    $counts = [16, 18, 15, 17, 9, 2, 19, 18, 17, 21, 19, 10, 3, 10];
+    $out = [];
+    foreach ($counts as $i => $n) {
+        $out[date('Y-m-d', strtotime(schedToday() . ' -' . (13 - $i) . ' days'))] = $n;
+    }
+    return $out;
+}
+
+/**
+ * Audit-log entries per role over the last 7 days (today included), role => count.
+ * Back end: COUNT(*) of the activity log GROUP BY the user's role.
+ */
+function schedAuditCountsByRole(): array
+{
+    return ['staff' => 436, 'academic_officer' => 118, 'sms_admin' => 41, 'faculty' => 27, 'superadmin' => 9];
+}
+
+/**
+ * The four prediction models, active version of each (scheduling_ai_models, new table:
+ * see the Dashboards and AI design). metric: off_by (lower is better), top3 (% of cases
+ * where the right person is in the first three suggestions) or auc (0.5 = guessing).
+ * score / rule_score = the model and its simple rule on the held-out term.
+ * rows = training rows; rows_recommended = below this the model shows a low-data label.
+ * status: active, off (switched off by the Super Admin) or none (never trained).
+ */
+function schedAiModels(): array
+{
+    return [
+        'demand' => ['name' => 'Section demand forecast', 'short' => 'Demand', 'version' => 3, 'status' => 'active',
+            'metric' => 'off_by', 'score' => 1.2, 'rule_score' => 2.3, 'rule' => 'Same term last year',
+            'method' => 'Gradient boosting regressor', 'rows' => 144, 'rows_recommended' => 100,
+            'predicts' => 'How many sections each program needs next term, with a likely range'],
+        'teacher_match' => ['name' => 'Teacher match recommender', 'short' => 'Teacher match', 'version' => 2, 'status' => 'active',
+            'metric' => 'top3', 'score' => 81, 'rule_score' => 58, 'rule' => 'Qualified + lowest load',
+            'method' => 'Gradient boosting classifier', 'rows' => 14736, 'rows_recommended' => 1000,
+            'predicts' => 'The best 3 teachers for a subject row, with a match %'],
+        'return_risk' => ['name' => 'Return-risk prediction', 'short' => 'Return risk', 'version' => 1, 'status' => 'active',
+            'metric' => 'auc', 'score' => 0.74, 'rule_score' => 0.50, 'rule' => 'Chance level',
+            'method' => 'Logistic regression', 'rows' => 312, 'rows_recommended' => 1000,
+            'predicts' => 'Chance the Academic Officer returns a submitted section, with the main reason'],
+        'substitute' => ['name' => 'Substitute recommender', 'short' => 'Substitute', 'version' => 1, 'status' => 'active',
+            'metric' => 'top3', 'score' => 76, 'rule_score' => 49, 'rule' => 'Free + qualified + lowest load',
+            'method' => 'Gradient boosting classifier', 'rows' => 268, 'rows_recommended' => 100,
+            'predicts' => 'The best 3 substitutes for each class of an absent teacher'],
     ];
 }
 
@@ -1910,6 +1966,125 @@ function schedSchedulingProgress(): array
          'note' => $published ? 'Published' : 'Due ' . date('D, j M', strtotime((string) (schedDeadline('publishing')['due_date'] ?? schedToday()))),
          'page' => 'publish-schedule', 'query' => []],
     ];
+}
+
+/** Sign-ins of the last 7 days (today so far included) against the 7 days before. */
+function schedSignInSummary(): array
+{
+    $days = array_values(schedSignInsPerDay());
+    $last = array_sum(array_slice($days, -7));
+    $prior = array_sum(array_slice($days, -14, 7));
+    return ['last7' => $last, 'prior7' => $prior, 'change_pct' => $prior > 0 ? (int) round(($last - $prior) / $prior * 100) : null];
+}
+
+/** Failed sign-ins in the 24 hours before now: total, accounts, and the account with the most. */
+function schedFailedSignInSummary(): array
+{
+    $from = date('Y-m-d H:i', strtotime(schedNow()) - 86400);
+    $rows = array_filter(schedFailedSignIns(), static fn(array $f): bool => $f['at'] >= $from);
+    $by = [];
+    foreach ($rows as $f) {
+        $by[$f['account']] ??= ['attempts' => 0, 'locked' => false];
+        $by[$f['account']]['attempts'] += $f['attempts'];
+        $by[$f['account']]['locked'] = $by[$f['account']]['locked'] || $f['locked'];
+    }
+    uasort($by, static fn(array $a, array $b): int => $b['attempts'] <=> $a['attempts']);
+    $top = $by ? reset($by) : null;
+    return ['total' => array_sum(array_column($by, 'attempts')), 'accounts' => count($by),
+            'top_attempts' => $top['attempts'] ?? 0, 'top_locked' => $top['locked'] ?? false];
+}
+
+/** True when a model scores better than its simple rule on the held-out term. */
+function schedAiModelBeatsRule(array $m): bool
+{
+    return $m['metric'] === 'off_by' ? $m['score'] < $m['rule_score'] : $m['score'] > $m['rule_score'];
+}
+
+/** True when a model was trained on fewer rows than recommended (shown as "Low data"). */
+function schedAiModelLowData(array $m): bool
+{
+    return $m['rows'] < $m['rows_recommended'];
+}
+
+/** A model's score next to its rule, e.g. "1.2 vs 2.3 off", "81% vs 58%", "0.74 vs 0.50". */
+function schedAiScoreText(array $m): string
+{
+    return match ($m['metric']) {
+        'off_by' => number_format($m['score'], 1) . ' vs ' . number_format($m['rule_score'], 1) . ' off',
+        'top3' => $m['score'] . '% vs ' . $m['rule_score'] . '%',
+        default => number_format($m['score'], 2) . ' vs ' . number_format($m['rule_score'], 2),
+    };
+}
+
+/** What the score means, for screen readers and the CSV. */
+function schedAiMetricLabel(string $metric): string
+{
+    return match ($metric) {
+        'off_by' => 'sections off per program (lower is better)',
+        'top3' => 'right person in the top 3',
+        default => 'AUC (0.50 = guessing)',
+    };
+}
+
+/**
+ * Pace of section drafts: sections sent for review in the last 7 days, how many are
+ * left, and the day the last one arrives at that pace (null when the pace is zero).
+ */
+function schedDraftPace(): array
+{
+    $counts = schedSectionCounts();
+    $from = date('Y-m-d', strtotime(schedToday() . ' -6 days'));
+    $recent = count(array_filter(schedSectionRows(), static fn(array $s): bool => $s['submitted_at'] !== null && substr($s['submitted_at'], 0, 10) >= $from));
+    $left = $counts['total'] - $counts['submitted'] - $counts['returned'] - $counts['approved'];
+    $finish = $recent > 0 && $left > 0 ? date('Y-m-d', strtotime(schedToday() . ' +' . (int) ceil($left / ($recent / 7)) . ' days')) : null;
+    $due = schedDeadline('staff_drafts')['due_date'] ?? null;
+    return ['recent' => $recent, 'left' => $left, 'finish' => $finish, 'due' => $due,
+            'days_late' => $finish && $due ? (int) round((strtotime($finish) - strtotime($due)) / 86400) : 0];
+}
+
+/**
+ * Super Admin insights: short findings computed by fixed rules (not AI), each with
+ * its number. key tells the page which page to link.
+ */
+function schedAdminInsights(): array
+{
+    $out = [];
+    $pace = schedDraftPace();
+    if ($pace['left'] === 0) {
+        $out[] = ['key' => 'pace', 'icon' => 'ti-circle-check', 'tone' => 'success', 'text' => 'Every section draft has been sent for review.'];
+    } elseif ($pace['finish'] === null) {
+        $out[] = ['key' => 'pace', 'icon' => 'ti-alert-triangle', 'tone' => 'warning',
+            'text' => 'No section was sent for review in the last 7 days; ' . $pace['left'] . ' are still in draft or not started.'];
+    } else {
+        $late = $pace['days_late'] > 0;
+        $out[] = ['key' => 'pace', 'icon' => $late ? 'ti-alert-triangle' : 'ti-trending-up', 'tone' => $late ? 'warning' : 'success',
+            'text' => 'At the pace of the last 7 days (' . $pace['recent'] . ' section' . ($pace['recent'] === 1 ? '' : 's') . '), the last '
+                . $pace['left'] . ' drafts arrive about ' . date('D, j M', strtotime($pace['finish']))
+                . ($late ? ', ' . $pace['days_late'] . ' day' . ($pace['days_late'] === 1 ? '' : 's') . ' after the ' : ', before the ')
+                . date('j M', strtotime((string) $pace['due'])) . ' deadline.'];
+    }
+
+    $submitted = schedAvailabilitySubmissionRows();
+    $owe = array_filter(schedTeacherRows(), static fn(int $id): bool => !isset($submitted[$id]), ARRAY_FILTER_USE_KEY);
+    if ($owe) {
+        $byDept = array_count_values(array_column($owe, 'department'));
+        arsort($byDept);
+        $due = schedDeadline('faculty_availability');
+        $text = count($owe) . ' faculty still owe availability' . ($due ? ' (due ' . date('j M', strtotime($due['due_date'])) . ')' : '');
+        if (count($byDept) > 1 && reset($byDept) > 1) {
+            $text .= '; ' . reset($byDept) . ' are in the ' . key($byDept);
+        }
+        $out[] = ['key' => 'availability', 'icon' => 'ti-calendar-time', 'tone' => 'warning', 'text' => $text . '.'];
+    }
+
+    $failed = schedFailedSignInSummary();
+    if ($failed['total'] > 0) {
+        $text = $failed['accounts'] > 1 && $failed['top_attempts'] * 2 > $failed['total']
+            ? $failed['top_attempts'] . ' of ' . $failed['total'] . ' failed sign-ins in the last 24 h came from one account' . ($failed['top_locked'] ? ', now locked.' : '.')
+            : $failed['total'] . ' failed sign-in' . ($failed['total'] === 1 ? '' : 's') . ' in the last 24 h, from ' . $failed['accounts'] . ' account' . ($failed['accounts'] === 1 ? '' : 's') . '.';
+        $out[] = ['key' => 'security', 'icon' => 'ti-shield-lock', 'tone' => 'danger', 'text' => $text];
+    }
+    return $out;
 }
 
 // ---------------------------------------------------------------- calendar (P25)
