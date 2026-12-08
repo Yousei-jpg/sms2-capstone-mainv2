@@ -676,6 +676,19 @@ a.sched-tab { text-decoration: none; }
 .sched-cover-bar .is-weak, .sched-cover-list .is-weak { background: var(--sms-primary); opacity: 0.25; }
 .sched-cover-bar .is-none, .sched-cover-list .is-none { background: var(--sms-danger); }
 
+/* P21 Faculty Home: columns (hours per day), data and AI notice */
+.sched-cols { list-style: none; margin: 0; padding: 0; display: flex; gap: 0.6rem; }
+.sched-col { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; min-width: 0; }
+.sched-col-track { height: 9.6rem; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.25rem; border-bottom: 1px solid var(--sms-border); }
+.sched-col-value { font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sms-text-muted); }
+.sched-col.is-on .sched-col-value { color: var(--sms-text); }
+.sched-col-bar { display: block; width: 100%; max-width: 3rem; background: var(--sms-text-muted); opacity: 0.35; border-radius: 4px 4px 0 0; }
+.sched-col.is-on .sched-col-bar { background: var(--sms-primary); opacity: 1; }
+.sched-col-label { font-size: 0.8rem; color: var(--sms-text-muted); }
+.sched-col.is-on .sched-col-label { color: var(--sms-text); font-weight: 600; }
+.sched-ai-notice { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid var(--sms-border); background: var(--sms-surface-muted); font-size: 0.88rem; }
+.sched-ai-notice > .ti { font-size: 1.3rem; color: var(--sms-primary); flex-shrink: 0; margin-top: 0.05rem; }
+
 /* P26 AI Model Training */
 .sched-ai-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .sched-ai-models a {

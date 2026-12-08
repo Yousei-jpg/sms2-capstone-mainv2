@@ -767,11 +767,16 @@ function schedExamJob(): ?array
 
 // ================================================================ SOURCE: calendar
 
-/** The teacher's private calendar feed (scheduling_calendar_tokens), or null when none was made yet. */
+/**
+ * The teacher's private calendar feed (scheduling_calendar_tokens), or null when none was made yet.
+ * Only a SHA-256 hash of the token is stored (decided 8 Dec 2026), so the full link can be shown
+ * once, right after Make link / Reset link. token_hint = the token's last 4 characters (change 10),
+ * shown so the teacher can recognise the link in their calendar app.
+ */
 function schedCalendarFeed(int $teacherId): ?array
 {
     return [
-        1 => ['token' => 'f7c1e2d94b0a6c3e8d5f2a1b7c9e0d4f3a6b8c2e5d1f9ab4', 'created_at' => '2026-07-06 10:15', 'last_used_at' => null,
+        1 => ['token_hint' => '9ab4', 'created_at' => '2026-07-06 10:15', 'last_used_at' => null,
               'include' => ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true]],
     ][$teacherId] ?? null;
 }
@@ -2981,6 +2986,133 @@ function schedOfficerInsights(): array
     if ($absences) {
         $out[] = ['key' => 'absences', 'icon' => 'ti-user-x', 'tone' => 'warning',
             'text' => $absences . ' absence request' . ($absences === 1 ? ' still has' : 's still have') . ' classes without a substitute.'];
+    }
+    return $out;
+}
+
+// ---------------------------------------------------------------- Faculty Home dashboard (P21)
+
+/**
+ * A teacher's weekly teaching time per day (Mon = 1 … Sat = 6) from their rows:
+ * day => [hours, first start, last end, classes]. Days without a class have 0 hours.
+ */
+function schedTeacherDayHours(int $teacherId): array
+{
+    $out = [];
+    for ($d = 1; $d <= 6; $d++) {
+        $out[$d] = ['hours' => 0.0, 'first' => null, 'last' => null, 'classes' => 0];
+    }
+    foreach (schedTeacherScheduleRows($teacherId) as $r) {
+        foreach ($r['days'] as $d) {
+            if (!isset($out[$d])) { continue; }
+            $out[$d]['hours'] += (schedMinutes($r['end']) - schedMinutes($r['start'])) / 60;
+            $out[$d]['classes']++;
+            $out[$d]['first'] = $out[$d]['first'] === null || $r['start'] < $out[$d]['first'] ? $r['start'] : $out[$d]['first'];
+            $out[$d]['last'] = $out[$d]['last'] === null || $r['end'] > $out[$d]['last'] ? $r['end'] : $out[$d]['last'];
+        }
+    }
+    return $out;
+}
+
+/** A teacher's units per subject this term, largest first: code => [name, units, sections]. */
+function schedTeacherLoadBySubject(int $teacherId): array
+{
+    $out = [];
+    foreach (schedTeacherScheduleRows($teacherId) as $r) {
+        $out[$r['subject']] ??= ['name' => $r['subject_name'], 'units' => 0, 'sections' => 0];
+        $out[$r['subject']]['units'] += $r['units'];
+        $out[$r['subject']]['sections']++;
+    }
+    uasort($out, static fn(array $a, array $b): int => [$b['units'], $a['name']] <=> [$a['units'], $b['name']]);
+    return $out;
+}
+
+/** Classes a teacher covers for absent colleagues this term (assigned substitute duties). */
+function schedSubstituteDutyCount(int $teacherId): int
+{
+    $n = 0;
+    foreach (schedAbsences() as $a) {
+        foreach ($a['classes'] as $c) {
+            if ($c['substitute_id'] === $teacherId) { $n++; }
+        }
+    }
+    return $n;
+}
+
+/**
+ * Rule-based insights about the teacher's own week, load and preferences: [key, icon, tone, text].
+ * longest = the longest teaching day; prefer_not = classes in hours marked 'prefer not' and how
+ * they stand; room = units left before the limit; leave = coming leave and its cover.
+ */
+function schedFacultyInsights(int $teacherId): array
+{
+    $teacher = schedTeacher($teacherId);
+    if ($teacher === null) {
+        return [];
+    }
+    $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday'];
+    $num = static fn(float $h): string => rtrim(rtrim(number_format($h, 1), '0'), '.');
+    $out = [];
+
+    $hours = schedTeacherDayHours($teacherId);
+    $longest = null;
+    foreach ($hours as $d => $h) {
+        if ($h['hours'] > 0 && ($longest === null || $h['hours'] > $hours[$longest]['hours'])) { $longest = $d; }
+    }
+    if ($longest !== null) {
+        $h = $hours[$longest];
+        $gap = (schedMinutes($h['last']) - schedMinutes($h['first'])) / 60 - $h['hours'];
+        $out[] = ['key' => 'longest', 'icon' => 'ti-calendar-stats', 'tone' => 'info',
+            'text' => $dayNames[$longest] . ' is your longest day: ' . $num($h['hours']) . ' hour' . ($h['hours'] == 1 ? '' : 's') . ', '
+                . schedTimeRange($h['first'], $h['last']) . ($gap > 0 ? ', with a ' . $num($gap) . '-hour break.' : ', with no break.')];
+    }
+
+    $classes = [];
+    foreach (schedConflicts() as $c) {
+        if ($c['type'] === 'outside_preferred_hours' && $c['status'] !== 'resolved' && ($c['row']['teacher_id'] ?? null) === $teacherId) {
+            $classes[$c['row']['id']] = $c;
+        }
+    }
+    if ($classes) {
+        $meetings = 0;
+        $days = [];
+        $from = '23:59';
+        $to = '00:00';
+        $stand = ['accepted' => 0, 'reason' => 0, 'none' => 0];
+        foreach ($classes as $c) {
+            $meetings += count($c['row']['days']);
+            $days = array_merge($days, $c['row']['days']);
+            $from = min($from, $c['row']['start']);
+            $to = max($to, $c['row']['end']);
+            $stand[$c['status'] === 'accepted' ? 'accepted' : (($c['staff_reason'] ?? '') !== '' ? 'reason' : 'none')]++;
+        }
+        $days = array_values(array_unique($days));
+        sort($days);
+        $parts = [];
+        if ($stand['accepted']) { $parts[] = 'the Academic Officer accepted ' . $stand['accepted'] . ' with a reason'; }
+        if ($stand['reason']) { $parts[] = 'Staff gave a reason for ' . $stand['reason'] . ' (still under review)'; }
+        if ($stand['none']) { $parts[] = $stand['none'] . ' still ' . ($stand['none'] === 1 ? 'has' : 'have') . ' no reason'; }
+        $n = count($classes);
+        $out[] = ['key' => 'prefer_not', 'icon' => 'ti-clock-exclamation', 'tone' => 'warning',
+            'text' => $n . ' class' . ($n === 1 ? '' : 'es') . ' (' . $meetings . ' meeting' . ($meetings === 1 ? '' : 's') . ' a week) fall'
+                . ($n === 1 ? 's' : '') . ' in hours you marked \'prefer not\' (' . implode(' and ', array_map(static fn(int $d): string => SCHED_DAY_SHORT[$d], $days))
+                . ', ' . schedTimeRange($from, $to) . '): ' . implode('; ', $parts) . '.'];
+    }
+
+    $left = $teacher['max_units'] - $teacher['load_units'];
+    $out[] = $left > 0
+        ? ['key' => 'room', 'icon' => 'ti-scale', 'tone' => 'success', 'text' => 'You have ' . $left . ' unit' . ($left === 1 ? '' : 's') . ' of room before the ' . $teacher['max_units'] . '-unit limit.']
+        : ['key' => 'room', 'icon' => 'ti-scale', 'tone' => $left < 0 ? 'danger' : 'info',
+           'text' => $left < 0 ? 'You are ' . -$left . ' units over the ' . $teacher['max_units'] . '-unit limit; the Academic Officer moves a class before publishing.'
+                               : 'You are at the ' . $teacher['max_units'] . '-unit limit, so no class can be added.'];
+
+    foreach (schedAbsences($teacherId) as $a) {
+        if ($a['date_to'] < schedToday()) { continue; }
+        $total = count($a['classes']);
+        $covered = (int) $a['covered_count'];
+        $out[] = ['key' => 'leave', 'icon' => 'ti-plane-departure', 'tone' => $covered < $total ? 'warning' : 'success',
+            'text' => 'Your leave on ' . $a['dates_label'] . ' (' . strtolower($a['category']) . '): ' . $total . ' class' . ($total === 1 ? '' : 'es') . ', '
+                . ($covered === 0 ? 'no substitute yet.' : ($covered < $total ? $covered . ' covered so far.' : 'all covered.'))];
     }
     return $out;
 }

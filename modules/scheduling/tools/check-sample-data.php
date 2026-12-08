@@ -571,6 +571,26 @@ foreach ($ranked as $w) {
 }
 if (schedReturnStats()['avg_review_days'] <= 0) { $err('Return stats: average review days must be above 0'); }
 
+// 20. Faculty Home dashboard (P21): hours per day, load by subject and duties agree with the rows.
+foreach ($teachers as $tid => $t) {
+    $tRows = array_filter($rows, static fn(array $r): bool => $r['teacher_id'] === $tid);
+    $weekHours = 0.0;
+    foreach ($tRows as $r) { $weekHours += count($r['days']) * (schedMinutes($r['end']) - schedMinutes($r['start'])) / 60; }
+    $perDay = array_sum(array_column(schedTeacherDayHours($tid), 'hours'));
+    if (abs($perDay - $weekHours) > 0.001) { $err("Faculty Home: hours per day of {$t['name']} do not add up to the week"); }
+    $bySub = schedTeacherLoadBySubject($tid);
+    if (array_sum(array_column($bySub, 'sections')) !== count($tRows)) { $err("Faculty Home: load by subject of {$t['name']} misses a class"); }
+}
+$me = schedCurrentTeacherId();
+if (array_sum(array_column(schedTeacherLoadBySubject($me), 'units')) !== $teachers[$me]['load_units']) {
+    $err('Faculty Home: units per subject of the signed-in teacher differ from the load');
+}
+$duties = 0;
+foreach ($teachers as $tid => $t) { $duties += schedSubstituteDutyCount($tid); }
+$assigned = 0;
+foreach (schedAbsences() as $a) { foreach ($a['classes'] as $c) { if ($c['substitute_id'] !== null) { $assigned++; } } }
+if ($duties !== $assigned) { $err('Substitute duties do not add up to the covered classes'); }
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

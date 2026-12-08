@@ -11,11 +11,11 @@ The front end is built in groups of pages. Each page reads its data from
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration | built |
-| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — P01 v2, P26 (both screens), the P07 Admin, Staff and Academic Officer dashboards (+ AI insights tab) built; the P21 dashboard still to do |
+| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | built |
 
 P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the existing **User Management**
 module (User Accounts, Activity Logs, Module Security); the Admin Dashboard links there.
-Next: finish Group 6, then the back end (below), then the API connections.
+Next: the back end (below), then the API connections.
 
 ## Files
 
@@ -32,7 +32,7 @@ Next: finish Group 6, then the back end (below), then the API connections.
 | `pages/submitted-drafts.php` | P20 Submitted Drafts (Staff: status tabs, officer comments, Returned to me) |
 | `pages/approval-queue.php` | P18 Approval Queue (tabs, waiting list, item details, Approve / Approve selected, Return to Staff modal) |
 | `pages/publish-schedule.php` | P19 Publish Schedule (5 readiness checks, timetable preview, version history, Confirm Publish modal) |
-| `pages/faculty-home.php` | P21 Faculty Home (deadline banner, this week, load, quick links, notices) |
+| `pages/faculty-home.php` | P21 Faculty Home dashboard (deadline banner; teaching load, class meetings, contact hours, substitute duties; teaching hours per day; today's classes, or the first day of classes before they start; load by subject; insights; data and AI notice; quick links, notices) |
 | `pages/my-teaching-schedule.php` | P22 My Schedule (week by week or list, dated leave changes, load, print) |
 | `pages/availability-preferences.php` | P23 Availability & Preferences (paint the week, ranked subjects, load and note) |
 | `pages/my-absences-coverage.php` | P24 My Absences & Coverage (absences from FM and Attendance, affected classes, substitutes) |
@@ -45,7 +45,7 @@ Next: finish Group 6, then the back end (below), then the API connections.
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
-| `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys, optional dashed second line), sparkline, bar list (optional grey / red bars), range plot (dot, range, compare ring), heatmap (a real table; hover, arrow keys), Table view switch |
+| `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys, optional dashed second line), sparkline, bar list (optional grey / red bars), range plot (dot, range, compare ring), columns, heatmap (a real table; hover, arrow keys), Table view switch |
 | `includes/partials/overview-admin.php` | P07 Overview, Admin dashboard (room use, computer lab use, maintenance, flagged rows, rooms-in-use heatmap, use by room type, next-term rooms forecast from the demand model, insights, setup checklist, deadlines; Export CSV is in `index.php`) |
 | `includes/partials/overview-staff.php` | P07 Overview, Staff dashboard (my sections, submitted or approved, returned to me, days to deadline, pace graph against the pace needed + table view, insights, return risk of my drafts from the return-risk model, teacher suggestions for an empty row from the teacher-match model, my sections table, returned to me, quick links) |
 | `includes/partials/overview-officer.php` | P07 Overview, Academic Officer dashboard in two tabs (`?tab=ai`). Overview: waiting, hard conflicts, approved, average review time, publish readiness, sent vs reviewed graph + table view, faculty teaching load, open conflicts by type, insights, progress by program, deadlines. AI insights: check these first (return risk), sections needed next term (demand, range plot + table view), teacher match for empty rows, how AI is used. The Registrar sees the Overview tab only |
@@ -194,9 +194,10 @@ Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied); add 
    `student_count SMALLINT UNSIGNED NULL` (students of a petition before their names are listed in
    `scheduling_special_class_students`).
 10. `scheduling_calendar_tokens`: add `include_substitute`, `include_proctor`, `include_room_section`
-    (`TINYINT(1) NOT NULL DEFAULT 1`) for "What the feed includes". The table keeps only a hash of the
-    token, so P25 can show the full link only right after Make link / Reset link — or add
-    `token_encrypted VARBINARY(255)` (key in `.env`) to show it again later. Decide before the back end.
+    (`TINYINT(1) NOT NULL DEFAULT 1`) for "What the feed includes", and `token_hint CHAR(4) NOT NULL`
+    (the token's last 4 characters, to show the link masked). **Decided (8 Dec 2026): hash only.** The
+    table keeps only the SHA-256 hash of the token, so P25 shows the full link once, right after
+    Make link / Reset link, and masked afterwards; a lost link is reset. No encrypted copy is stored.
 11. `scheduling_solver_jobs`: add `settings_json JSON NULL` (exam settings: slots per day, room set,
     class teacher proctors, max exams per day). Exam slots are 1.5 h, so set `exam_minutes` to 90.
 12. New tables `scheduling_ai_models` (one row per version: model, version, method, data range, rows,

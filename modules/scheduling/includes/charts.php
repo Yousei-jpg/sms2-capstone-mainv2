@@ -160,6 +160,27 @@ function schedChartToggle(string $chartId, string $tableId): string
 }
 
 /**
+ * Columns, one series (e.g. teaching hours per day). The value is written above each column, so
+ * the chart needs no tooltip; each column also carries its full text for screen readers.
+ *   $rows list of ['label' => …, 'value' => number, 'display' => text above the column,
+ *                  'aria' => full text, 'highlight' => true for the column to stand out]
+ * The highlighted column is in the theme colour, the others grey.
+ */
+function schedColumnChart(string $id, array $rows): string
+{
+    $max = max(array_merge([0.0001], array_map('floatval', array_column($rows, 'value'))));
+    $out = '<ul class="sched-cols" id="' . e($id) . '">';
+    foreach ($rows as $r) {
+        $pct = $r['value'] > 0 ? max(3, round($r['value'] / $max * 100, 1)) : 0;
+        $out .= '<li class="sched-col' . (!empty($r['highlight']) ? ' is-on' : '') . '"><span class="visually-hidden">' . e($r['aria']) . '</span>'
+            . '<span class="sched-col-track" aria-hidden="true"><span class="sched-col-value">' . e($r['display']) . '</span>'
+            . '<span class="sched-col-bar" style="height:' . round($pct * 0.08, 2) . 'rem"></span></span>'
+            . '<span class="sched-col-label" aria-hidden="true">' . e($r['label']) . '</span></li>';
+    }
+    return $out . '</ul>';
+}
+
+/**
  * Range plot: one row per item with a dot (the value), a bar (its likely range) and an
  * optional ring (a value to compare with, e.g. this term). The numbers are written beside
  * each row, so the plot needs no tooltip; the caller adds a Table view with the same numbers.

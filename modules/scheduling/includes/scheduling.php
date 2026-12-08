@@ -192,7 +192,7 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=14" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=15" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=8" defer></script>' . "\n";
 }
 

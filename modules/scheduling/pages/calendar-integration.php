@@ -6,7 +6,9 @@
  *   Download .ics   one-time iCalendar file (RFC 5545) of the published classes.
  *   Google Calendar subscribes Google to the private link (leaves SMS 2).
  *   Private link    token link that always serves the latest published schedule;
- *                   Reset makes a new token and the old link stops at once.
+ *                   Reset makes a new token and the old link stops at once. Only a hash of
+ *                   the token is stored, so the full link is shown once, right after Make link
+ *                   or Reset link; afterwards the page shows it masked (last 4 characters).
  * ?download=ics returns the file (only after the schedule is published).
  * The subscription endpoint itself is built in the API phase.
  */
@@ -47,11 +49,13 @@ renderBreadcrumbs($breadcrumbs);
 schedRequirePage('calendar-integration');
 
 $due = schedDeadline('publishing');
-$feedUrl = $feed ? rtrim((string) (defined('APP_URL') ? APP_URL : ''), '/') . BASE_URL . '/modules/scheduling/ics.php?t=' . $feed['token'] : '';
+// The stored token is a hash, so the link is shown masked: only its last 4 characters.
+$feedUrl = $feed ? rtrim((string) (defined('APP_URL') ? APP_URL : ''), '/') . BASE_URL . '/modules/scheduling/ics.php?t=' : '';
 if ($feed && !preg_match('#^https?://#', $feedUrl)) {
     $feedUrl = (isset($_SERVER['HTTP_HOST']) ? ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST']) : '')
-        . BASE_URL . '/modules/scheduling/ics.php?t=' . $feed['token'];
+        . BASE_URL . '/modules/scheduling/ics.php?t=';
 }
+$feedUrl .= $feed ? str_repeat('•', 12) . $feed['token_hint'] : '';
 $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true];
 ?>
 
@@ -85,10 +89,10 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
         <span class="sched-cal-icon is-google"><?= smsIcon('ti-brand-google', ['aria-hidden' => 'true']) ?></span>
         <div class="flex-grow-1">
             <h2 class="h6 mb-1" id="sched-cal-g-h">Add to Google Calendar</h2>
-            <p class="small text-muted mb-0">Subscribes Google Calendar to your private link, so changes appear automatically (Google refreshes every few hours).</p>
+            <p class="small text-muted mb-0">Subscribes Google Calendar to your private link, so changes appear automatically (Google refreshes every few hours). Do it right after you make or reset your link, while the full link is shown.</p>
         </div>
         <button type="button" class="btn btn-primary flex-shrink-0" <?= $feed ? '' : 'disabled' ?>
-                data-sched-action="Preview only: Google Calendar opens with your private link once the calendar feed is live (API phase).">
+                data-sched-action="Preview only: Google Calendar opens with your private link right after you make or reset it, once the calendar feed is live (API phase).">
             <?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> Add to Google Calendar</button>
     </div>
 </section>
@@ -98,12 +102,13 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
         <div class="sched-card-head"><h2 id="sched-cal-link-h"><?= smsIcon('ti-link', ['aria-hidden' => 'true']) ?> Private subscription link</h2></div>
         <?php if ($feed): ?>
             <div class="d-flex flex-wrap gap-2">
-                <label class="visually-hidden" for="calLink">Subscription link</label>
+                <label class="visually-hidden" for="calLink">Subscription link (hidden except its last 4 characters)</label>
                 <input class="form-control font-monospace flex-grow-1 w-auto" id="calLink" value="<?= e($feedUrl) ?>" readonly>
-                <button type="button" class="btn btn-light" data-sched-copy="#calLink"><?= smsIcon('ti-copy', ['aria-hidden' => 'true']) ?> Copy</button>
                 <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#schedResetLinkModal"><?= smsIcon('ti-refresh', ['aria-hidden' => 'true']) ?> Reset link</button>
             </div>
-            <p class="small text-muted mt-2 mb-0">Use this link in Outlook or Apple Calendar (“Subscribe to calendar”). Anyone with the link can see your schedule — reset it if it was shared.
+            <p class="small text-muted mt-2 mb-0">For your safety SMS 2 keeps only a fingerprint of the link, so the full link is shown once, right after you make or reset it.
+                Lost it? Reset the link and subscribe again (the old one stops at once).</p>
+            <p class="small text-muted mt-1 mb-0">Use the link in Outlook or Apple Calendar (“Subscribe to calendar”). Anyone with the link can see your schedule — reset it if it was shared.
                 The Super Admin can also revoke it. Made <?= e(schedShortDate(substr($feed['created_at'], 0, 10))) ?><?= $feed['last_used_at'] ? ' · last used ' . e(schedWhen($feed['last_used_at'])) : ' · not used yet' ?>.</p>
         <?php else: ?>
             <p class="text-muted">You don't have a private link yet.</p>
@@ -150,6 +155,7 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
                 <ul class="sched-effects mb-0">
                     <li><?= smsIcon('ti-link-off', ['aria-hidden' => 'true']) ?><span>The old link stops working at once, in every calendar that uses it.</span></li>
                     <li><?= smsIcon('ti-refresh', ['aria-hidden' => 'true']) ?><span>Subscribe again with the new link (Google Calendar: remove the old calendar first).</span></li>
+                    <li><?= smsIcon('ti-eye', ['aria-hidden' => 'true']) ?><span>The new link is shown once: copy it before you leave the page.</span></li>
                 </ul>
             </div>
             <div class="modal-footer">
