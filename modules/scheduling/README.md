@@ -174,9 +174,14 @@ In the API phase, the P11 live check (`section-assignment.js`, function `check`)
 server, which runs the same rules inside a transaction (`SELECT … FOR UPDATE`) so two people cannot book
 one slot.
 
-### Database changes the mockups need (new migration in the back-end phase)
+### Database changes the mockups need (migration `database/2026-12-08-scheduling-mockup-ai-changes.sql`)
 
-Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied); add a new dated file.
+Do **not** edit `2026-12-03-scheduling-schema.sql` (it is already applied). The 14 changes below are in
+`database/2026-12-08-scheduling-mockup-ai-changes.sql` (written 8 Dec 2026, run by `database/migrate.php`
+after the 2026-12-03 files; safe to run again). It also adds checks: a returned section or special class
+needs its `return_reason` (and a special class its `review_comment`), `token_hint` must be 4 characters,
+at most one active version per AI model, and `settings_json` / the AI JSON columns must be valid JSON.
+`exam_minutes` now defaults to 90.
 
 1. `scheduling_term_deadlines.deadline_type`: add `'setup_data'` (Admin's setup deadline).
 2. `scheduling_academic_terms`: add `campus VARCHAR(100)`.

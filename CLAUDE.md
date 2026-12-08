@@ -132,6 +132,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
 ## Next
 
 0. Group 6 is done: the front end is complete. Next is the back-end phase below.
+   Step 1 (the migration) is written: `database/2026-12-08-scheduling-mockup-ai-changes.sql`,
+   tested on a scratch database; not yet applied to the user's database.
 
 ## Then: back-end phase
 

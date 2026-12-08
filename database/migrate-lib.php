@@ -299,12 +299,14 @@ function sms2RunMigrations(array $options = []): array
 
     // Class Schedule (rebuild, December 2026). The first file removes the v1
     // tables on databases that still have them; the second creates the new
-    // schema; the third adds the scheduling roles. Never edit an applied file:
+    // schema; the third adds the scheduling roles; the fourth adds the 14 changes
+    // from the mockups and the AI design. Never edit an applied file:
     // add a new one to this list instead.
     foreach ([
         '2026-12-03-drop-scheduling-v1' => 'Remove Class Schedule v1 tables',
         '2026-12-03-scheduling-schema' => 'Class Schedule schema',
         '2026-12-03-scheduling-roles' => 'Class Schedule roles and module access',
+        '2026-12-08-scheduling-mockup-ai-changes' => 'Class Schedule changes from the mockups and AI',
     ] as $file => $label) {
         $targets[] = [
             'label' => 'SMS2 ' . $label,
