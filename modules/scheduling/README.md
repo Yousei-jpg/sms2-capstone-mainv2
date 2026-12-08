@@ -11,7 +11,7 @@ The front end is built in groups of pages. Each page reads its data from
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule | built |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage | built |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration | built |
-| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — P01 v2 and P26 (both screens) built; the P07 dashboards and the P21 dashboard still to do |
+| 6 | Dashboards and AI (`SMS2_Class_Scheduling_Dashboards_AI.pdf`): P01 v2, P26 AI Model Training, P07 Admin / Staff / Academic Officer dashboards (+ AI insights tab), P21 Faculty dashboard | **in progress** — P01 v2, P26 (both screens) and the P07 Admin dashboard built; P07 Staff, P07 Academic Officer (+ AI insights tab) and the P21 dashboard still to do |
 
 P02 User & Role Management, P04 Audit Logs and P05 Security Settings are the existing **User Management**
 module (User Accounts, Activity Logs, Module Security); the Admin Dashboard links there.
@@ -45,7 +45,8 @@ Next: finish Group 6, then the back end (below), then the API connections.
 | `includes/scheduling.php` | Who can open each page (full / draft / view), links, badges, dates, live-check data, the week grid (`schedRenderWeekGrid()`) |
 | `includes/page-data.php` | **The only place with sample data.** "Source" functions + "derived" helpers |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
-| `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys), sparkline, bar list, Table view switch |
+| `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys), sparkline, bar list, heatmap (a real table; hover, arrow keys), Table view switch |
+| `includes/partials/overview-admin.php` | P07 Overview, Admin dashboard (room use, computer lab use, maintenance, flagged rows, rooms-in-use heatmap, use by room type, next-term rooms forecast from the demand model, insights, setup checklist, deadlines; Export CSV is in `index.php`) |
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
 | `assets/css/scheduling.css` | Styles for every scheduling page |
 | `assets/js/scheduling.js` | Shared: preview forms, filters, search, CSV export, time-block overlap check, room drawer |
@@ -153,6 +154,8 @@ Keep the same keys. Tables are in `database/2026-12-03-scheduling-schema.sql`.
 | `schedAiModels()` | `scheduling_ai_models` (new table from the Dashboards and AI design: one row per version; the active one per model) |
 | `schedAiModelDetails()` | `scheduling_ai_models` (every version of a model) + the test results and drivers saved by its training job |
 | `schedAiTrainingJobs()` | `scheduling_solver_jobs` (job_type `ai_training`, see change 13) |
+| `schedRoomUseHistory()` | room use of each closed term (booked and open hours per room group), saved when the term closes |
+| `schedSectionForecast()` | `scheduling_ai_predictions` of the demand model (sections per program next term, with a range) |
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
 | `schedToday()`, `schedNow()`, `schedCurrentStaffName()` | `date('Y-m-d')`, `date('Y-m-d H:i')`, the signed-in user |
 

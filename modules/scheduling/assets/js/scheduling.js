@@ -484,4 +484,60 @@
             if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
         });
     });
+    // Heatmaps (includes/charts.php): hover or focus shows a cell's tooltip; arrow keys move
+    // between cells, so the grid is one Tab stop; Enter opens the cell's link.
+    document.querySelectorAll('[data-sched-heat]').forEach(function (box) {
+        var tip = box.querySelector('.sched-chart-tip');
+        var grid = Array.prototype.map.call(box.querySelectorAll('tbody tr'), function (tr) {
+            return Array.prototype.slice.call(tr.querySelectorAll('td > a, td > span'));
+        });
+        var cells = [].concat.apply([], grid);
+        if (!cells.length) { return; }
+        cells.forEach(function (c, i) { c.tabIndex = i === 0 ? 0 : -1; });
+        function show(c) {
+            var t = c.getAttribute('data-tip-title');
+            if (!t) { return; }
+            tip.textContent = '';
+            var title = document.createElement('strong');
+            title.textContent = t + ' ';
+            var value = document.createElement('span');
+            value.textContent = c.getAttribute('data-tip');
+            tip.appendChild(title);
+            tip.appendChild(value);
+            var r = c.getBoundingClientRect();
+            var b = box.getBoundingClientRect();
+            var x = r.left - b.left + r.width / 2;
+            tip.style.left = x + 'px';
+            tip.style.top = (r.top - b.top) + 'px';
+            tip.classList.toggle('is-start', x < 110);
+            tip.classList.toggle('is-end', x > b.width - 110);
+            tip.hidden = false;
+        }
+        function hide() { tip.hidden = true; }
+        cells.forEach(function (c) {
+            c.addEventListener('mouseenter', function () { show(c); });
+            c.addEventListener('focus', function () {
+                cells.forEach(function (o) { o.tabIndex = o === c ? 0 : -1; });
+                show(c);
+            });
+            c.addEventListener('blur', hide);
+        });
+        box.addEventListener('mouseleave', function () { if (!box.contains(document.activeElement)) { hide(); } });
+        box.addEventListener('keydown', function (e) {
+            var r = -1, k = -1;
+            grid.forEach(function (row, ri) { var ci = row.indexOf(document.activeElement); if (ci >= 0) { r = ri; k = ci; } });
+            if (r < 0) { return; }
+            var moves = { ArrowLeft: [r, k - 1], ArrowRight: [r, k + 1], ArrowUp: [r - 1, k], ArrowDown: [r + 1, k],
+                          Home: [r, 0], End: [r, grid[r].length - 1] };
+            if (e.key in moves) {
+                e.preventDefault();
+                var to = moves[e.key];
+                var nr = Math.max(0, Math.min(grid.length - 1, to[0]));
+                var nc = Math.max(0, Math.min(grid[nr].length - 1, to[1]));
+                grid[nr][nc].focus();
+            } else if (e.key === 'Escape') {
+                hide();
+            }
+        });
+    });
 })();

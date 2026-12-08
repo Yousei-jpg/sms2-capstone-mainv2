@@ -101,10 +101,11 @@ function schedSparkline(array $values): string
  * Horizontal bars, one series, largest first is up to the caller.
  *   $rows list of ['label' => …, 'value' => number, 'url' => optional link, 'display' => optional text, e.g. '41%']
  * Each value is written beside its bar, so the bars need no tooltip.
+ * $max sets the full-width value (e.g. 100 for percentages); default = the largest value.
  */
-function schedBarList(array $rows, string $unit = ''): string
+function schedBarList(array $rows, string $unit = '', ?float $max = null): string
 {
-    $max = max(array_column($rows, 'value') ?: [1]) ?: 1;
+    $max = $max ?? (max(array_column($rows, 'value') ?: [1]) ?: 1);
     $out = '<ul class="sched-barlist">';
     foreach ($rows as $r) {
         $pct = max(1, round($r['value'] / $max * 100, 1));
@@ -125,4 +126,35 @@ function schedChartToggle(string $chartId, string $tableId): string
 {
     return '<button type="button" class="btn btn-sm btn-outline-secondary sched-chart-toggle" data-sched-chart-toggle="' . e($chartId) . '|' . e($tableId) . '" aria-pressed="false">'
         . smsIcon('ti-table', ['aria-hidden' => 'true']) . ' <span>Table view</span></button>';
+}
+
+/**
+ * Heatmap as a real table (it is its own table view): rows × columns of cells, darker = higher.
+ *   $cells[row][col] = ['value' => 0..1, 'label' => visible text, 'title' => tooltip title,
+ *                       'text' => tooltip text, 'aria' => full text for screen readers, 'url' => link]
+ * Hover, focus and arrow keys show the tooltip (scheduling.js); a cell link opens its detail.
+ */
+function schedHeatmap(string $id, array $rowLabels, array $colLabels, array $cells, string $caption): string
+{
+    $out = '<div class="sched-heat" id="' . e($id) . '" data-sched-heat><div class="table-responsive">'
+        . '<table class="sched-heat-table"><caption class="visually-hidden">' . e($caption) . '. Use the arrow keys to move between cells.</caption>'
+        . '<thead><tr><td></td>';
+    foreach ($colLabels as $c) {
+        $out .= '<th scope="col">' . e($c) . '</th>';
+    }
+    $out .= '</tr></thead><tbody>';
+    foreach ($rowLabels as $r => $rowLabel) {
+        $out .= '<tr><th scope="row">' . e($rowLabel) . '</th>';
+        foreach (array_keys($colLabels) as $c) {
+            $cell = $cells[$r][$c] ?? ['value' => 0, 'label' => '', 'title' => '', 'text' => '', 'aria' => '', 'url' => null];
+            $v = max(0.0, min(1.0, (float) $cell['value']));
+            $inner = e($cell['label']);
+            $attrs = ' aria-label="' . e($cell['aria']) . '" data-tip-title="' . e($cell['title']) . '" data-tip="' . e($cell['text']) . '"';
+            $out .= '<td style="--heat:' . round($v * 100) . '%"' . ($v >= 0.65 ? ' class="is-dark"' : '') . '>'
+                . ($cell['url'] ? '<a href="' . e($cell['url']) . '"' . $attrs . '>' . $inner . '</a>' : '<span tabindex="0"' . $attrs . '>' . $inner . '</span>')
+                . '</td>';
+        }
+        $out .= '</tr>';
+    }
+    return $out . '</tbody></table></div><div class="sched-chart-tip" role="status" aria-live="polite" hidden></div></div>';
 }

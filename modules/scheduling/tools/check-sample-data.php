@@ -458,6 +458,41 @@ foreach (schedAiTrainingJobs() as $job) {
 $solverIds = array_merge([schedAutoAssignProposal()['job_id'] ?? 0, schedExamJob()['job_id'] ?? 0], array_column(schedAiTrainingJobs(), 'job_id'));
 if (count($solverIds) !== count(array_unique($solverIds))) { $err('Solver and training jobs share a job number (they are one table)'); }
 
+// 17. Overview, Admin dashboard (P07): room use history, heatmap and the section forecast.
+$termsById = array_column(schedTerms(), null, 'id');
+$weekHours = schedRoomWeekHours();
+foreach (schedRoomUseHistory() as $tid => $h) {
+    if (($termsById[$tid]['status'] ?? '') !== 'closed') { $err("Room use history for term $tid, which is not a closed term"); }
+    foreach ($h['groups'] as $g => [$booked, $open]) {
+        if ($booked < 0 || $booked > $open) { $err("Term $tid $g: booked hours outside 0..open hours"); }
+        if (fmod($open, $weekHours) != 0.0) { $err("Term $tid $g: open hours are not whole rooms of $weekHours h"); }
+    }
+}
+$cloneSrc = schedCloneSource(1);
+if ($cloneSrc && (schedRoomUseHistory()[1]['sections'] ?? -1) !== array_sum(array_column($cloneSrc['programs'], 0))) { $err('Room use history term 1: sections differ from the cloning source'); }
+$fcast = schedSectionForecast();
+$lastT = $termsById[$fcast['same_term_last_year']] ?? null;
+if (!$lastT || $lastT['semester'] !== $fcast['term']['semester']
+    || (int) substr($lastT['academic_year'], 0, 4) !== (int) substr($fcast['term']['academic_year'], 0, 4) - 1) { $err('Forecast: same term last year is not the same semester one year earlier'); }
+$demandTest = schedAiModelDetails()['demand']['test'] ?? [];
+if ((schedRoomUseHistory()[$fcast['same_term_last_year']]['sections'] ?? -1) !== array_sum(array_column($demandTest, 'actual'))) { $err('Sections of the same term last year differ from the demand test actuals'); }
+if ((schedAiModels()[$fcast['model']]['status'] ?? '') !== 'active') { $err('The section forecast comes from a model that is not active'); }
+foreach ($fcast['programs'] as $prog => [$p, $lo, $hi]) {
+    if (!isset(schedPrograms()[$prog])) { $err("Forecast for unknown program $prog"); }
+    if (!($lo <= $p && $p <= $hi) || $lo < 0) { $err("Forecast for $prog: predicted outside its range"); }
+}
+$heat = schedRoomHeatmap();
+foreach ($heat['cells'] as $d => $byHour) {
+    foreach ($byHour as $h => $codes) {
+        if (count($codes) > $heat['open_rooms']) { $err("Heatmap day $d hour $h: more rooms booked than open"); }
+    }
+}
+$useNow = schedRoomUseNow();
+if (abs(array_sum(array_column($useNow['groups'], 'booked')) - $useNow['all']['booked']) > 0.001) { $err('Room use: groups do not add up to all rooms'); }
+$cellHours = 0;
+foreach ($heat['cells'] as $byHour) { foreach ($byHour as $codes) { $cellHours += count($codes); } }
+if ($cellHours < $useNow['all']['booked']) { $err('Heatmap shows fewer room-hours than the booked hours'); }
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

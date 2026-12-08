@@ -861,7 +861,7 @@ function schedAiModels(): array
 {
     return [
         'demand' => ['name' => 'Section demand forecast', 'short' => 'Demand', 'version' => 3, 'status' => 'active',
-            'metric' => 'off_by', 'score' => 1.2, 'rule_score' => 2.3, 'rule' => 'Same term last year',
+            'metric' => 'off_by', 'score' => 0.5, 'rule_score' => 1.2, 'rule' => 'Same term last year',
             'method' => 'Gradient boosting regressor', 'rows' => 144, 'rows_recommended' => 100,
             'predicts' => 'How many sections each program needs next term, with a likely range'],
         'teacher_match' => ['name' => 'Teacher match recommender', 'short' => 'Teacher match', 'version' => 2, 'status' => 'active',
@@ -909,19 +909,19 @@ function schedAiModelDetails(): array
             'source' => 'Registrar enrolment counts (CSV import), then each closed term',
             'test_term' => $testTerm,
             'test' => [
-                ['program' => 'BSIT', 'predicted' => 25, 'rule' => 23, 'actual' => 26],
-                ['program' => 'BSCS', 'predicted' => 11, 'rule' => 9, 'actual' => 10],
-                ['program' => 'BSBA', 'predicted' => 26, 'rule' => 25, 'actual' => 28],
-                ['program' => 'BSHM', 'predicted' => 21, 'rule' => 18, 'actual' => 20],
-                ['program' => 'BSCrim', 'predicted' => 29, 'rule' => 27, 'actual' => 30],
-                ['program' => 'BSEd', 'predicted' => 25, 'rule' => 24, 'actual' => 26],
+                ['program' => 'BSIT', 'predicted' => 12, 'rule' => 10, 'actual' => 13],
+                ['program' => 'BSCS', 'predicted' => 2, 'rule' => 3, 'actual' => 2],
+                ['program' => 'BSBA', 'predicted' => 2, 'rule' => 1, 'actual' => 1],
+                ['program' => 'BSHM', 'predicted' => 1, 'rule' => 2, 'actual' => 1],
+                ['program' => 'BSCrim', 'predicted' => 1, 'rule' => 1, 'actual' => 2],
+                ['program' => 'BSEd', 'predicted' => 0, 'rule' => 1, 'actual' => 0],
             ],
             'drivers' => ['Same term last year' => 41, 'Sections this term' => 24, '1st-year applicants' => 17,
                           'Students who stay' => 11, 'Program trend' => 7],
             'versions' => [
-                ['version' => 3, 'trained_at' => '2026-07-03', 'by' => $sa, 'terms' => 6, 'score' => 1.2, 'status' => 'active'],
-                ['version' => 2, 'trained_at' => '2026-01-12', 'by' => $sa, 'terms' => 5, 'score' => 1.5, 'status' => 'previous'],
-                ['version' => 1, 'trained_at' => '2025-07-10', 'by' => $sa, 'terms' => 4, 'score' => 1.9, 'status' => 'retired'],
+                ['version' => 3, 'trained_at' => '2026-07-03', 'by' => $sa, 'terms' => 6, 'score' => 0.5, 'status' => 'active'],
+                ['version' => 2, 'trained_at' => '2026-01-12', 'by' => $sa, 'terms' => 5, 'score' => 0.7, 'status' => 'previous'],
+                ['version' => 1, 'trained_at' => '2025-07-10', 'by' => $sa, 'terms' => 4, 'score' => 0.9, 'status' => 'retired'],
             ],
             'train' => [
                 'data' => ['6 terms · AY 2023-2024 to 2025-2026' => 144, '5 terms · AY 2023-2024 2nd Sem to 2025-2026' => 120],
@@ -1010,6 +1010,36 @@ function schedAiTrainingJobs(): array
              ['label' => 'Largest share of suggestions for one teacher', 'rule' => null, 'active' => 7, 'new' => 6, 'unit' => '%'],
          ],
          'fair_share' => 6],
+    ];
+}
+
+/**
+ * Room use of closed terms (from their schedule rows): sections, and per room group the booked
+ * hours and open hours a week, Mon-Sat. Back end: computed once when a term closes.
+ */
+function schedRoomUseHistory(): array
+{
+    return [
+        1 => ['sections' => 17, 'groups' => ['Computer labs' => [150, 336], 'Lecture rooms' => [140, 420], 'Other rooms' => [24, 252]]],
+        2 => ['sections' => 19, 'groups' => ['Computer labs' => [160, 336], 'Lecture rooms' => [150, 420], 'Other rooms' => [28, 252]]],
+        3 => ['sections' => 4, 'groups' => ['Computer labs' => [30, 336], 'Lecture rooms' => [20, 336], 'Other rooms' => [0, 252]]],
+    ];
+}
+
+/**
+ * Next term's section forecast from the demand model (scheduling_ai_predictions, target type
+ * program): program => [predicted, low, high]. Same-term-last-year is term 2.
+ */
+function schedSectionForecast(): array
+{
+    return [
+        'term' => ['academic_year' => '2026-2027', 'semester' => '2nd'],
+        'same_term_last_year' => 2,
+        'model' => 'demand',
+        'programs' => [
+            'BSIT' => [14, 13, 15], 'BSCS' => [2, 2, 3], 'BSBA' => [1, 1, 2],
+            'BSHM' => [1, 1, 2], 'BSCrim' => [2, 1, 2], 'BSEd' => [0, 0, 1],
+        ],
     ];
 }
 
@@ -2141,7 +2171,7 @@ function schedAiModelLowData(array $m): bool
     return $m['rows'] < $m['rows_recommended'];
 }
 
-/** A model's score next to its rule, e.g. "1.2 vs 2.3 off", "81% vs 58%", "0.74 vs 0.50". */
+/** A model's score next to its rule, e.g. "0.5 vs 1.2 off", "81% vs 58%", "0.74 vs 0.50". */
 function schedAiScoreText(array $m): string
 {
     return match ($m['metric']) {
@@ -2161,7 +2191,7 @@ function schedAiMetricLabel(string $metric): string
     };
 }
 
-/** A score in a model's metric: 1.2 (sections off), 81% (top 3) or 0.74 (AUC). */
+/** A score in a model's metric: 0.5 (sections off), 81% (top 3) or 0.74 (AUC). */
 function schedAiValueText(string $metric, float|int|null $v): string
 {
     if ($v === null) {
@@ -2213,6 +2243,241 @@ function schedAiActiveVersion(array $details): ?array
         }
     }
     return null;
+}
+
+/** Room group used on the dashboards: Computer labs, Lecture rooms or Other rooms. */
+function schedRoomGroup(string $roomType): string
+{
+    return match ($roomType) {
+        'Computer lab' => 'Computer labs',
+        'Lecture' => 'Lecture rooms',
+        default => 'Other rooms',
+    };
+}
+
+/** Open hours of one room in a week: campus hours, Monday to Saturday. */
+function schedRoomWeekHours(): float
+{
+    return (schedMinutes(SCHED_CAMPUS_CLOSE) - schedMinutes(SCHED_CAMPUS_OPEN)) / 60 * 6;
+}
+
+/** % of a [booked, open] pair, whole number. */
+function schedUsePct(float $booked, float $open): int
+{
+    return $open > 0 ? (int) round($booked / $open * 100) : 0;
+}
+
+/**
+ * Room use of the open term: rows (drafts to approved) in rooms open today, booked hours over
+ * open hours. Rows in a closed room are left out (they are flagged and need another room).
+ * Returns groups => [name => [rooms, booked, open, pct]] and all => [rooms, booked, open, pct].
+ */
+function schedRoomUseNow(): array
+{
+    $open = array_filter(schedRooms(), static fn(array $r): bool => $r['status'] === 'available');
+    $groups = ['Computer labs' => [0, 0.0], 'Lecture rooms' => [0, 0.0], 'Other rooms' => [0, 0.0]];
+    $groupOf = [];
+    foreach ($open as $r) {
+        $g = schedRoomGroup($r['room_type']);
+        $groups[$g][0]++;
+        $groupOf[$r['code']] = $g;
+    }
+    foreach (schedScheduleRows() as $row) {
+        if (!isset($groupOf[$row['room']]) || $row['start'] === '') {
+            continue;
+        }
+        $groups[$groupOf[$row['room']]][1] += (schedMinutes($row['end']) - schedMinutes($row['start'])) / 60 * count($row['days']);
+    }
+    $out = [];
+    $all = [0, 0.0, 0.0];
+    foreach ($groups as $g => [$rooms, $booked]) {
+        $hours = $rooms * schedRoomWeekHours();
+        $out[$g] = ['rooms' => $rooms, 'booked' => $booked, 'open' => $hours, 'pct' => schedUsePct($booked, $hours)];
+        $all = [$all[0] + $rooms, $all[1] + $booked, $all[2] + $hours];
+    }
+    return ['groups' => $out, 'all' => ['rooms' => $all[0], 'booked' => $all[1], 'open' => $all[2], 'pct' => schedUsePct($all[1], $all[2])]];
+}
+
+/** Use of a closed term: groups => [name => pct], all => pct. */
+function schedRoomUseOfTerm(int $termId): ?array
+{
+    $h = schedRoomUseHistory()[$termId] ?? null;
+    if ($h === null) {
+        return null;
+    }
+    $booked = array_sum(array_column($h['groups'], 0));
+    $open = array_sum(array_column($h['groups'], 1));
+    return ['groups' => array_map(static fn(array $p): int => schedUsePct($p[0], $p[1]), $h['groups']), 'all' => schedUsePct($booked, $open)];
+}
+
+/** The closed term with the same semester one academic year earlier, or null. */
+function schedSameTermLastYear(array $term): ?array
+{
+    $year = (int) substr((string) $term['academic_year'], 0, 4) - 1;
+    $want = $year . '-' . ($year + 1);
+    foreach (schedTerms() as $t) {
+        if ($t['academic_year'] === $want && $t['semester'] === $term['semester']) {
+            return $t;
+        }
+    }
+    return null;
+}
+
+/**
+ * Rooms booked per day (1-6) and hour (campus hours): [day][hour] => room codes.
+ * Rows in closed rooms are left out, as in schedRoomUseNow().
+ */
+function schedRoomHeatmap(): array
+{
+    $open = [];
+    foreach (schedRooms() as $r) {
+        if ($r['status'] === 'available') {
+            $open[$r['code']] = true;
+        }
+    }
+    $first = intdiv(schedMinutes(SCHED_CAMPUS_OPEN), 60);
+    $last = intdiv(schedMinutes(SCHED_CAMPUS_CLOSE), 60) - 1;
+    $cells = [];
+    for ($d = 1; $d <= 6; $d++) {
+        for ($h = $first; $h <= $last; $h++) {
+            $cells[$d][$h] = [];
+        }
+    }
+    foreach (schedScheduleRows() as $row) {
+        if (!isset($open[$row['room']]) || $row['start'] === '') {
+            continue;
+        }
+        $a = schedMinutes($row['start']);
+        $b = schedMinutes($row['end']);
+        foreach ($row['days'] as $d) {
+            for ($h = $first; $h <= $last; $h++) {
+                if ($a < ($h + 1) * 60 && $h * 60 < $b && isset($cells[$d][$h])) {
+                    $cells[$d][$h][$row['room']] = true;
+                }
+            }
+        }
+    }
+    foreach ($cells as $d => $hours) {
+        foreach ($hours as $h => $rooms) {
+            $codes = array_keys($rooms);
+            sort($codes);
+            $cells[$d][$h] = $codes;
+        }
+    }
+    return ['open_rooms' => count($open), 'cells' => $cells];
+}
+
+/**
+ * Next term's room needs: the forecast's sections against the same term last year,
+ * applied to that term's booked hours, over the rooms open by the end of this term.
+ * Returns total, low, high, last_year (sections), groups => [name => [rooms, pct]], all => pct.
+ */
+function schedRoomForecast(): ?array
+{
+    $f = schedSectionForecast();
+    $last = schedRoomUseHistory()[$f['same_term_last_year']] ?? null;
+    $term = schedCurrentTerm();
+    if ($last === null || $term === null || $last['sections'] === 0) {
+        return null;
+    }
+    $total = array_sum(array_column($f['programs'], 0));
+    $factor = $total / $last['sections'];
+    $rooms = ['Computer labs' => 0, 'Lecture rooms' => 0, 'Other rooms' => 0];
+    foreach (schedRooms() as $r) {
+        if ($r['status'] !== 'inactive' && schedRoomOpenOn($r, $term['classes_end'])) {
+            $rooms[schedRoomGroup($r['room_type'])]++;
+        }
+    }
+    $groups = [];
+    $b = 0.0;
+    $o = 0.0;
+    foreach ($rooms as $g => $n) {
+        $booked = ($last['groups'][$g][0] ?? 0) * $factor;
+        $open = $n * schedRoomWeekHours();
+        $groups[$g] = ['rooms' => $n, 'pct' => schedUsePct($booked, $open)];
+        $b += $booked;
+        $o += $open;
+    }
+    return ['total' => $total, 'low' => array_sum(array_column($f['programs'], 1)), 'high' => array_sum(array_column($f['programs'], 2)),
+            'last_year' => $last['sections'], 'groups' => $groups, 'all' => schedUsePct($b, $o)];
+}
+
+/**
+ * Rule-based insights for the Admin overview: [key, icon, tone, text].
+ * peak = busiest hour against Saturday afternoon; closed = rooms under repair and the rows
+ * that still need another room; evening = no class late while the campus is open;
+ * blocks = active time blocks with no class.
+ */
+function schedAdminOverviewInsights(): array
+{
+    $out = [];
+    $map = schedRoomHeatmap();
+    $openRooms = max(1, $map['open_rooms']);
+    $max = 0;
+    foreach ($map['cells'] as $hours) {
+        foreach ($hours as $codes) {
+            $max = max($max, count($codes));
+        }
+    }
+    if ($max > 0) {
+        $byHour = [];
+        foreach ($map['cells'] as $d => $hours) {
+            foreach ($hours as $h => $codes) {
+                if (count($codes) === $max) {
+                    $byHour[$h][] = $d;
+                }
+            }
+        }
+        uasort($byHour, static fn(array $a, array $b): int => count($b) <=> count($a));
+        $h = array_key_first($byHour);
+        $days = $byHour[$h];
+        $dayText = count($days) >= 5 && $days === range($days[0], $days[0] + count($days) - 1)
+            ? SCHED_DAY_SHORT[$days[0]] . ' to ' . SCHED_DAY_SHORT[end($days)]
+            : implode(', ', array_map(static fn(int $d): string => SCHED_DAY_SHORT[$d], $days));
+        $sat = array_filter($map['cells'][6] ?? [], static fn(int $hr): bool => $hr >= 13 && $hr < 17, ARRAY_FILTER_USE_KEY);
+        $satPct = $sat ? (int) round(array_sum(array_map('count', $sat)) / count($sat) / $openRooms * 100) : 0;
+        $out[] = ['key' => 'peak', 'icon' => 'ti-flame', 'tone' => 'warning',
+            'text' => 'Busiest hour: ' . schedTimeRange(sprintf('%02d:00', $h), sprintf('%02d:00', $h + 1)) . ', ' . $dayText . ': '
+                . $max . ' of ' . $openRooms . ' open rooms (' . (int) round($max / $openRooms * 100) . '%) are booked, while Saturday ' . schedTimeRange('13:00', '17:00') . ' averages ' . $satPct . '%.'];
+    }
+    $needRoom = [];
+    foreach (schedConflicts() as $c) {
+        if ($c['type'] === 'room_unavailable' && $c['status'] === 'open') {
+            $needRoom[$c['room']] = ($needRoom[$c['room']] ?? 0) + 1;
+        }
+    }
+    foreach (schedRooms() as $r) {
+        if ($r['status'] === 'under_repair') {
+            $n = $needRoom[$r['code']] ?? 0;
+            $out[] = ['key' => 'closed', 'icon' => 'ti-tool', 'tone' => $n ? 'danger' : 'info',
+                'text' => $r['code'] . ' is closed' . ($r['unavailable_until'] ? ' until ' . date('j M', strtotime($r['unavailable_until'])) : '')
+                    . ($r['note'] !== '' ? ' (' . $r['note'] . ')' : '') . '; '
+                    . ($n ? $n . ' row' . ($n === 1 ? '' : 's') . ' still need' . ($n === 1 ? 's' : '') . ' another room.' : 'no row uses it.')];
+        }
+    }
+    $latest = 0;
+    $used = [];
+    foreach (schedScheduleRows() as $row) {
+        if ($row['end'] !== '') {
+            $latest = max($latest, schedMinutes($row['end']));
+        }
+        $used[$row['block']] = true;
+    }
+    $close = schedMinutes(SCHED_CAMPUS_CLOSE);
+    if ($latest > 0 && $close - $latest >= 120) {
+        $offEvening = array_filter(schedTimeBlocks(), static fn(array $b): bool => (int) $b['is_active'] === 0 && schedMinutes($b['start_time']) >= 17 * 60);
+        $out[] = ['key' => 'evening', 'icon' => 'ti-moon', 'tone' => 'info',
+            'text' => 'No class ends after ' . schedTime(schedHm($latest)) . ', though the campus is open until ' . schedTime(SCHED_CAMPUS_CLOSE) . '.'
+                . ($offEvening ? ' ' . count($offEvening) . ' evening block' . (count($offEvening) === 1 ? ' is' : 's are') . ' switched off ('
+                    . implode(', ', array_column($offEvening, 'label')) . ').' : '')];
+    }
+    $active = array_filter(schedTimeBlocks(), static fn(array $b): bool => (int) $b['is_active'] === 1);
+    $unused = array_filter($active, static fn(array $b): bool => !isset($used[$b['label']]));
+    if ($unused) {
+        $out[] = ['key' => 'blocks', 'icon' => 'ti-clock-off', 'tone' => 'info',
+            'text' => count($unused) . ' of ' . count($active) . ' time blocks have no class this term, e.g. ' . reset($unused)['label'] . '.'];
+    }
+    return $out;
 }
 
 /**

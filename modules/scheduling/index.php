@@ -3,12 +3,14 @@
  * SMS 2 - Class Schedule - Overview (P07)
  *
  * The home page of the module. Each role sees its own view:
- *   Admin            - setup checklist and term deadlines   (mockup p17)
- *   Super Admin      - the Admin view, read only            (p17)
+ *   Admin            - dashboard: room use, heatmap, use by room type, next-term
+ *                      forecast (AI), insights, setup checklist, deadlines (Dashboards and AI 04)
+ *   Super Admin      - the Admin view, read only
  *   Staff            - my sections and what was returned   (p21)
  *   Academic Officer - queues waiting for a decision        (p28)
  *   Registrar        - the Academic Officer view, read only
  * Faculty members are sent to Faculty Home (P21).
+ * ?export=csv downloads the Admin dashboard (Admin and Super Admin).
  */
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/includes/scheduling.php';
@@ -40,11 +42,99 @@ $pageBannerIcon = 'ti-chart-pie';
 $pageBannerDescription = match ($view) {
     'staff' => 'Home page of the scheduling module. Your sections and what needs attention.',
     'officer' => 'Home page of the scheduling module. What is waiting for your decision.',
-    'admin' => 'Home page of the scheduling module. Your setup tasks for the term.',
+    'admin' => 'Rooms, time blocks and setup: scorecards, graphs, forecast and insights.',
     default => 'Home page of the scheduling module.',
 };
 
 schedPreflight('overview');
+
+// ------------------------------------------------------------------ Admin dashboard data (page and CSV)
+$adm = null;
+$term = schedCurrentTerm();
+if ($view === 'admin' && $term !== null) {
+    $adm = ['use' => schedRoomUseNow(), 'map' => schedRoomHeatmap(), 'forecast' => schedRoomForecast(),
+            'insights' => schedAdminOverviewInsights(), 'last_year_term' => schedSameTermLastYear($term),
+            'sections_now' => schedSectionCounts()['total'], 'demand_version' => schedAiModels()['demand']['version'] ?? 0];
+    $counts = schedSectionCounts();
+    $stillComing = $counts['approved'] < $counts['total'] ? 'drafts still coming in' : 'all sections approved';
+    $ly = $adm['last_year_term'] ? schedRoomUseOfTerm($adm['last_year_term']['id']) : null;
+    $lyLabel = $adm['last_year_term'] ? schedTermLabel($adm['last_year_term'], true) : '';
+    $adm['note_all'] = ($ly ? $ly['all'] . '% in ' . $lyLabel . ' · ' : '') . $stillComing;
+    $adm['note_labs'] = $ly ? ($ly['groups']['Computer labs'] ?? 0) . '% in ' . $lyLabel : $stillComing;
+    // Trend: closed 1st and 2nd Semesters (oldest first), then this term so far.
+    $trendAll = [];
+    $trendLabs = [];
+    foreach (array_reverse(schedTerms()) as $t) {
+        $u = $t['status'] === 'closed' && $t['semester'] !== 'Summer' ? schedRoomUseOfTerm($t['id']) : null;
+        if ($u) {
+            $trendAll[] = $u['all'];
+            $trendLabs[] = $u['groups']['Computer labs'] ?? 0;
+        }
+    }
+    $trendAll[] = $adm['use']['all']['pct'];
+    $trendLabs[] = $adm['use']['groups']['Computer labs']['pct'];
+    $adm['spark_all'] = count($trendAll) > 1 ? schedSparkline($trendAll) : null;
+    $adm['spark_labs'] = count($trendLabs) > 1 ? schedSparkline($trendLabs) : null;
+    $f = schedSectionForecast();
+    $adm['forecast_term'] = schedTermLabel($f['term']);
+    $lastT = null;
+    foreach (schedTerms() as $t) {
+        if ($t['id'] === $f['same_term_last_year']) { $lastT = $t; }
+    }
+    $adm['forecast_last_year_label'] = $lastT ? schedTermLabel($lastT, true) : 'the same term last year';
+}
+
+// ------------------------------------------------------------------ Export CSV (Admin dashboard)
+// Runs before layout-start.php, which checks sign-in, and schedPreflight() only sets the 403
+// code, so sign-in and access are checked here.
+if (($_GET['export'] ?? '') === 'csv') {
+    requireAuth();
+}
+if (($_GET['export'] ?? '') === 'csv' && $adm !== null && schedAccess('overview') !== null) {
+    $termLabel = schedTermLabel($term);
+    $flags = schedSetupFlags();
+    $repair = array_filter(schedRooms(), static fn(array $r): bool => $r['status'] === 'under_repair');
+    $out = [['Section', 'Item', 'Value', 'Detail']];
+    $out[] = ['Scorecards · ' . $termLabel, 'Room use', $adm['use']['all']['pct'] . '%', $adm['note_all']];
+    $out[] = ['Scorecards · ' . $termLabel, 'Computer lab use', $adm['use']['groups']['Computer labs']['pct'] . '%', $adm['note_labs']];
+    $out[] = ['Scorecards · ' . $termLabel, 'Rooms under maintenance', count($repair), implode(', ', array_column($repair, 'code'))];
+    $out[] = ['Scorecards · ' . $termLabel, 'Rows flagged by setup changes', $flags['flagged'], $flags['detail']];
+    foreach ($adm['map']['cells'] as $d => $byHour) {
+        foreach ($byHour as $h => $codes) {
+            $out[] = ['Rooms in use by day and hour', SCHED_DAY_SHORT[$d] . ' ' . schedTimeRange(sprintf('%02d:00', $h), sprintf('%02d:00', $h + 1)),
+                (int) round(count($codes) / max(1, $adm['map']['open_rooms']) * 100) . '%', count($codes) . ' of ' . $adm['map']['open_rooms'] . ' rooms' . ($codes ? ': ' . implode(' ', $codes) : '')];
+        }
+    }
+    foreach ($adm['use']['groups'] as $g => $x) {
+        $out[] = ['Use by room type', $g . ' (' . $x['rooms'] . ')', $x['pct'] . '%', round($x['booked'], 1) . ' of ' . round($x['open']) . ' hours a week'];
+    }
+    $out[] = ['Use by room type', 'All rooms together', $adm['use']['all']['pct'] . '%', round($adm['use']['all']['booked'], 1) . ' of ' . round($adm['use']['all']['open']) . ' hours a week'];
+    if ($adm['forecast']) {
+        $fc = $adm['forecast'];
+        $out[] = ['Next term forecast (AI · Demand v' . $adm['demand_version'] . ') · ' . $adm['forecast_term'], 'Sections', $fc['total'], 'range ' . $fc['low'] . '–' . $fc['high'] . ' · ' . $fc['last_year'] . ' in ' . $adm['forecast_last_year_label']];
+        foreach (schedSectionForecast()['programs'] as $prog => [$p, $lo, $hi]) {
+            $out[] = ['Next term forecast · sections per program', $prog, $p, 'range ' . $lo . '–' . $hi];
+        }
+        foreach ($fc['groups'] as $g => $x) {
+            $out[] = ['Next term forecast · rooms needed', $g . ' (' . $x['rooms'] . ')', $x['pct'] . '%', 'of open hours'];
+        }
+        $out[] = ['Next term forecast · rooms needed', 'All rooms together', $fc['all'] . '%', 'of open hours'];
+    }
+    foreach ($adm['insights'] as $i) {
+        $out[] = ['Insights (rule-based)', '', '', $i['text']];
+    }
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="overview-admin-' . schedToday() . '.csv"');
+    header('Cache-Control: no-store');
+    $fh = fopen('php://output', 'wb');
+    fwrite($fh, "\xEF\xBB\xBF");
+    foreach ($out as $r) {
+        fputcsv($fh, $r, ',', '"', '');
+    }
+    fclose($fh);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../includes/layout-start.php';
 schedAssets();
@@ -78,96 +168,7 @@ $daysLeft = static fn(string $ymd): int => (int) floor((strtotime($ymd) - strtot
 <?php schedViewOnlyNotice('overview'); ?>
 
 <?php if ($view === 'admin'): ?>
-    <?php
-    $setup = schedDeadline('setup_data');
-    $counts = schedSectionCounts();
-    $rooms = schedRooms();
-    $roomsAvailable = count(array_filter($rooms, static fn(array $r): bool => $r['status'] === 'available'));
-    $roomsRepair = count(array_filter($rooms, static fn(array $r): bool => $r['status'] === 'under_repair'));
-    $blocks = schedTimeBlocks();
-    $activeBlocks = array_values(array_filter($blocks, static fn(array $b): bool => (int) $b['is_active'] === 1));
-    $blockDays = [];
-    foreach ($activeBlocks as $b) { foreach ($b['days'] as $d) { $blockDays[$d] = true; } }
-    ksort($blockDays);
-    $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
-    $dayKeys = array_keys($blockDays);
-    $daySpan = $dayKeys ? $dayNames[$dayKeys[0]] . '–' . $dayNames[end($dayKeys)] : 'No days';
-    $flags = schedSetupFlags();
-    $checklist = schedSetupChecklist();
-    $allDone = !in_array(false, array_column($checklist, 'done'), true);
-    ?>
-    <?php if ($setup !== null): ?>
-        <div class="alert <?= $allDone ? 'alert-success' : 'alert-warning' ?> sched-alert d-flex gap-2" role="status">
-            <?= smsIcon($allDone ? 'ti-circle-check' : 'ti-alert-triangle', ['aria-hidden' => 'true']) ?>
-            <span>
-                <strong><?= e($termLabel) ?></strong> is open. Setup data
-                <?= $daysLeft($setup['due_date']) < 0 ? 'was' : 'is' ?> due <strong><?= e(schedShortDate($setup['due_date'])) ?></strong>
-                <?php if ($allDone): ?>
-                    — all tasks are done. Changes are still allowed; affected drafts are flagged automatically.
-                <?php else: ?>
-                    — finish the open tasks below.
-                <?php endif; ?>
-            </span>
-        </div>
-    <?php endif; ?>
-
-    <div class="row g-3">
-        <?php
-        $kpis = [
-            ['primary', 'ti-users-group', $counts['total'], 'Sections', $counts['approved'] . ' approved'],
-            ['info', 'ti-door', count($rooms), 'Rooms', $roomsAvailable . ' available'],
-            ['success', 'ti-clock', count($activeBlocks), 'Time blocks', $daySpan],
-            ['warning', 'ti-alert-triangle', $flags['flagged'], 'Rows flagged by setup changes', $flags['detail']],
-        ];
-        foreach ($kpis as [$tone, $icon, $value, $label, $note]): ?>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="card stat-card sched-kpi <?= e($tone) ?> h-100">
-                    <div class="card-body d-flex align-items-center">
-                        <div class="stat-icon me-3"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?></div>
-                        <div>
-                            <h4 class="mb-0 fw-bold"><?= e((string) $value) ?></h4>
-                            <h6 class="text-muted mb-0 small"><?= e($label) ?></h6>
-                            <p class="sched-kpi-note"><?= e($note) ?></p>
-                        </div>
-                    </div>
-                </section>
-            </div>
-        <?php endforeach; ?>
-    </div>
-
-    <div class="row g-3">
-        <div class="col-12 col-xl-5">
-            <section class="card sched-card h-100" aria-labelledby="sched-checklist-h">
-                <div class="card-body">
-                    <div class="sched-card-head">
-                        <h2 id="sched-checklist-h"><?= smsIcon('ti-list-check', ['aria-hidden' => 'true']) ?> Setup checklist</h2>
-                    </div>
-                    <ul class="sched-checklist">
-                        <?php foreach ($checklist as $item):
-                            $detail = $item['detail'];
-                            if ($detail === null && $item['page'] === 'time-block-customizer') {
-                                $detail = count($activeBlocks) . ' blocks for the term';
-                            } elseif ($detail === null && $item['page'] === 'room-management') {
-                                $detail = count($rooms) . ' rooms · ' . $roomsRepair . ' under maintenance';
-                            }
-                            ?>
-                            <li>
-                                <?= smsIcon($item['done'] ? 'ti-circle-check-filled' : 'ti-circle-dashed', ['class' => 'sched-check' . ($item['done'] ? '' : ' is-open'), 'aria-hidden' => 'true']) ?>
-                                <div class="flex-grow-1">
-                                    <strong><?= e($item['task']) ?> <span class="visually-hidden"><?= $item['done'] ? '(done)' : '(not done)' ?></span></strong>
-                                    <small><?= e((string) $detail) ?></small>
-                                </div>
-                                <?= schedPageLink($item['page'], 'Open ' . $item['page_label']) ?>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
-                </div>
-            </section>
-        </div>
-        <div class="col-12 col-xl-7">
-            <?php require __DIR__ . '/includes/partials/term-deadlines.php'; ?>
-        </div>
-    </div>
+    <?php require __DIR__ . '/includes/partials/overview-admin.php'; ?>
 
 <?php elseif ($view === 'staff'): ?>
     <?php

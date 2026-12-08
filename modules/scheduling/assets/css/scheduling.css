@@ -658,3 +658,29 @@ a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-pr
 @media (min-width: 1200px) {
     .sched-ai-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
 }
+
+/* Heatmap (P07 Admin): one hue, darker = busier; the cells are a real table */
+.sched-heat { position: relative; }
+.sched-heat-table { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 40rem; font-size: 0.72rem; }
+.sched-heat-table th { font-weight: 500; color: var(--sms-text-muted); text-align: center; padding: 0 0.1rem; white-space: nowrap; }
+.sched-heat-table tbody th { text-align: left; padding-right: 0.35rem; font-size: 0.8rem; }
+.sched-heat-table td {
+    padding: 0; height: 2rem; border-radius: 4px;
+    background: color-mix(in srgb, var(--sms-primary) var(--heat, 0%), var(--sms-surface-muted));
+}
+.sched-heat-table td > a, .sched-heat-table td > span {
+    display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
+    color: var(--sms-text); text-decoration: none; font-weight: 600; border-radius: 4px; font-variant-numeric: tabular-nums;
+}
+.sched-heat-table td.is-dark > a, .sched-heat-table td.is-dark > span { color: #fff; }
+.sched-heat-table td > a:hover { box-shadow: inset 0 0 0 2px var(--sms-text); }
+.sched-heat-table td > a:focus-visible, .sched-heat-table td > span:focus-visible { outline: 2px solid var(--sms-text); outline-offset: 1px; }
+.sched-heat-legend { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--sms-text-muted); margin-top: 0.5rem; }
+.sched-heat-legend > i { display: inline-block; width: 7rem; height: 0.6rem; border-radius: 999px; background: linear-gradient(90deg, var(--sms-surface-muted), var(--sms-primary)); border: 1px solid var(--sms-border); }
+.sched-dash-big { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+/* Phones: the checklist link goes under its task instead of squeezing it */
+@media (max-width: 575.98px) {
+    .sched-checklist li { flex-wrap: wrap; }
+    .sched-checklist li > .flex-grow-1 { flex-basis: calc(100% - 2.5rem); }
+    .sched-checklist .sched-link, .sched-checklist .sched-link--soon { margin-left: 2rem; }
+}
