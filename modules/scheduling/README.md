@@ -150,7 +150,9 @@ Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from 
 `schedAvailabilitySubmissionRows()`, `schedPublishedVersions()`, and `schedCurrentStaffName()` (the
 signed-in user's full name); third slice: `schedSpecialClassRows()`, `schedAbsenceRows()`,
 `schedCurrentTeacherId()`, `schedTeacherNoticeRows()`, and `schedFacultyDutyRows()` (empty in database
-mode until Faculty Management sends duties in the API phase).
+mode until Faculty Management sends duties in the API phase); fourth slice: `schedCloneSource()`,
+`schedLastClone()`, `schedExamPeriods()`, `schedExamJob()` and `schedCalendarFeed()`.
+`schedExamTimetable()` stays derived (worked out from the rows) until the exam solver saves its result.
 
 Notes on the second slice:
 
@@ -186,6 +188,25 @@ Notes on the third slice:
 - `check-db-source.php` leaves out a section that only a special class names (BSHM-42001 is outside the
   sample's slice of sections) and compares special-class keys sorted (the sample lists them in different
   orders).
+
+Notes on the fourth slice:
+
+- Cloning reads only closed terms. The source version is the term's newest published version, else its
+  latest. Per active program: the term's sections and the version's rows; the weekly approved special
+  classes are counted (one-time ones are not copied). A row needs review when its teacher is inactive,
+  its time block's label has no active block in the open term ("Time block … no longer exists"), or its
+  room is inactive (first match wins). The sample's reason text was shortened to match:
+  "Teacher Mr. Dan Uy is inactive" (no "(resigned)": the database does not store why).
+- Last clone: the open term's newest version with `cloned_from_schedule_id`; its new sections are the
+  open term's section codes the source term did not have.
+- Exam periods: the open term's `scheduling_exam_periods` (names from `SCHED_EXAM_PERIOD_NAMES`). The
+  exam job is the newest finished (`done`) `exam_timetable` job of the term; it ran "on the published
+  schedule" when the term had a published version when the job was made. Its settings come from
+  `settings_json`, with the defaults the page uses when a setting is missing.
+- Calendar link: the teacher login's newest link that is not revoked (a reset revokes the old one);
+  classes are always in the feed.
+- `check-db-source.php` also checks `schedCloneSource()` for every term and `schedCalendarFeed()` for
+  every teacher, and leaves out of the room list an inactive room that only an old term's row uses.
 
 | Function | Source |
 |---|---|

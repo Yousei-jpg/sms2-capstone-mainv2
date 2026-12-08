@@ -726,3 +726,200 @@ function schedDbTeacherNoticeRows(): array
         return $out;
     });
 }
+
+// ================================================================ schedule cloning
+
+/**
+ * What cloning a closed term would copy: sections and rows per active program of
+ * the term's source version, its weekly approved special classes, and the rows that
+ * need review. null when the term is not closed or has no version.
+ */
+function schedDbCloneSource(int $termId): ?array
+{
+    return schedDbMemo('clone_source_' . $termId, static function () use ($termId): ?array {
+        $src = schedDbRows(
+            "SELECT s.id FROM scheduling_schedules s
+               JOIN scheduling_academic_terms t ON t.id = s.term_id
+              WHERE s.term_id = ? AND t.status = 'closed'
+              ORDER BY (s.published_at IS NOT NULL) DESC, s.version_no DESC
+              LIMIT 1",
+            [$termId]
+        );
+        if (!$src) {
+            return null;
+        }
+        $scheduleId = (int) $src[0]['id'];
+        $programs = [];
+        foreach (schedDbRows(
+            'SELECT p.code,
+                    (SELECT COUNT(*) FROM scheduling_sections sec WHERE sec.term_id = ? AND sec.program_id = p.id) AS sections,
+                    (SELECT COUNT(*) FROM scheduling_schedule_entries e
+                       JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+                       JOIN scheduling_sections sec ON sec.id = ss.section_id
+                      WHERE e.schedule_id = ? AND sec.program_id = p.id) AS entries
+               FROM scheduling_programs p
+              WHERE p.is_active = 1
+              ORDER BY p.id',
+            [$termId, $scheduleId]
+        ) as $p) {
+            $programs[(string) $p['code']] = [(int) $p['sections'], (int) $p['entries']];
+        }
+        $special = (int) schedDbRows(
+            "SELECT COUNT(*) AS n FROM scheduling_special_classes sc
+              WHERE sc.term_id = ? AND sc.status = 'approved'
+                AND NOT EXISTS (SELECT 1 FROM scheduling_special_class_meetings m
+                                 WHERE m.special_class_id = sc.id AND m.meeting_date IS NOT NULL)",
+            [$termId]
+        )[0]['n'];
+        $review = [];
+        foreach (schedDbRows(
+            "SELECT p.code AS program, sec.code AS section, s.code AS subject,
+                    f.status AS teacher_status, TRIM(CONCAT_WS(' ', f.title, f.first_name, f.last_name)) AS teacher,
+                    r.status AS room_status, r.code AS room, tb.label, tb.start_time, tb.end_time,
+                    EXISTS (SELECT 1 FROM scheduling_time_blocks cb
+                             WHERE cb.term_id = ? AND cb.label = tb.label AND cb.is_active = 1) AS block_ok
+               FROM scheduling_schedule_entries e
+               JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+               JOIN scheduling_programs p ON p.id = sec.program_id
+               JOIN scheduling_subjects s ON s.id = ss.subject_id
+               LEFT JOIN scheduling_faculty f ON f.id = e.faculty_id
+               LEFT JOIN scheduling_rooms r ON r.id = e.room_id
+               LEFT JOIN (SELECT entry_id, MIN(time_block_id) AS time_block_id
+                            FROM scheduling_schedule_entry_meetings GROUP BY entry_id) m ON m.entry_id = e.id
+               LEFT JOIN scheduling_time_blocks tb ON tb.id = m.time_block_id
+              WHERE e.schedule_id = ?
+              ORDER BY p.id, sec.code, e.id",
+            [schedDbTermId(), $scheduleId]
+        ) as $r) {
+            $reason = match (true) {
+                $r['teacher_status'] === 'inactive' => 'Teacher ' . $r['teacher'] . ' is inactive',
+                $r['label'] !== null && !(int) $r['block_ok'] => 'Time block ' . $r['label'] . ' ('
+                    . schedTimeRange(schedDbTime($r['start_time']), schedDbTime($r['end_time'])) . ') no longer exists',
+                $r['room_status'] === 'inactive' => 'Room ' . $r['room'] . ' is inactive',
+                default => null,
+            };
+            if ($reason !== null) {
+                $review[] = ['program' => (string) $r['program'], 'section' => (string) $r['section'],
+                             'subject' => (string) $r['subject'], 'reason' => $reason];
+            }
+        }
+        return ['programs' => $programs, 'special' => $special, 'review' => $review];
+    });
+}
+
+function schedDbLastClone(): ?array
+{
+    return schedDbMemo('last_clone', static function (): ?array {
+        $termId = schedDbTermId();
+        $rows = schedDbRows(
+            'SELECT s.created_at, u.full_name AS created_by, src.term_id AS from_term_id
+               FROM scheduling_schedules s
+               JOIN scheduling_schedules src ON src.id = s.cloned_from_schedule_id
+               LEFT JOIN users u ON u.id = s.created_by
+              WHERE s.term_id = ?
+              ORDER BY s.created_at DESC, s.id DESC
+              LIMIT 1',
+            [$termId]
+        );
+        if (!$rows) {
+            return null;
+        }
+        $c = $rows[0];
+        return [
+            'from_term_id' => (int) $c['from_term_id'],
+            'at' => (string) schedDbMinute($c['created_at']),
+            'by' => (string) ($c['created_by'] ?? ''),
+            'new_sections' => array_map('strval', array_column(schedDbRows(
+                'SELECT code FROM scheduling_sections
+                  WHERE term_id = ? AND code NOT IN (SELECT code FROM scheduling_sections WHERE term_id = ?)
+                  ORDER BY id',
+                [$termId, (int) $c['from_term_id']]
+            ), 'code')),
+        ];
+    });
+}
+
+// ================================================================ exams
+
+function schedDbExamPeriods(): array
+{
+    return schedDbMemo('exam_periods', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT period, start_date, end_date FROM scheduling_exam_periods
+              WHERE term_id = ? ORDER BY FIELD(period, 'prelim', 'midterm', 'prefinal', 'final')",
+            [schedDbTermId()]
+        ) as $p) {
+            $out[(string) $p['period']] = ['name' => SCHED_EXAM_PERIOD_NAMES[$p['period']] ?? ucfirst((string) $p['period']),
+                                           'from' => (string) $p['start_date'], 'to' => (string) $p['end_date']];
+        }
+        return $out;
+    });
+}
+
+function schedDbExamJob(): ?array
+{
+    return schedDbMemo('exam_job', static function (): ?array {
+        $rows = schedDbRows(
+            "SELECT j.id, j.finished_at, TIMESTAMPDIFF(SECOND, j.started_at, j.finished_at) AS seconds, j.settings_json,
+                    p.period, p.published_at, p.max_exams_per_day,
+                    EXISTS (SELECT 1 FROM scheduling_schedules s
+                             WHERE s.term_id = p.term_id AND s.published_at IS NOT NULL AND s.published_at <= j.created_at) AS on_published
+               FROM scheduling_solver_jobs j
+               JOIN scheduling_exam_periods p ON p.id = j.exam_period_id
+              WHERE j.job_type = 'exam_timetable' AND j.status = 'done' AND p.term_id = ?
+              ORDER BY j.finished_at DESC, j.id DESC
+              LIMIT 1",
+            [schedDbTermId()]
+        );
+        if (!$rows) {
+            return null;
+        }
+        $j = $rows[0];
+        $s = json_decode((string) ($j['settings_json'] ?? ''), true);
+        $s = is_array($s) ? $s : [];
+        return [
+            'job_id' => (int) $j['id'],
+            'finished_at' => (string) schedDbMinute($j['finished_at']),
+            'seconds' => (int) ($j['seconds'] ?? 0),
+            'on' => (int) $j['on_published'] ? 'published' : 'draft',
+            'published_at' => schedDbMinute($j['published_at']),
+            'settings' => [
+                'period' => (string) $j['period'],
+                'slots_per_day' => (int) ($s['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)),
+                'rooms' => (string) ($s['rooms'] ?? 'lecture_lab'),
+                'own_teacher_proctors' => (bool) ($s['own_teacher_proctors'] ?? true),
+                'max_per_day' => (int) ($s['max_per_day'] ?? $j['max_exams_per_day']),
+            ],
+        ];
+    });
+}
+
+// ================================================================ calendar
+
+function schedDbCalendarFeed(int $teacherId): ?array
+{
+    return schedDbMemo('calendar_feed_' . $teacherId, static function () use ($teacherId): ?array {
+        $rows = schedDbRows(
+            "SELECT t.token_hint, t.created_at, t.last_used_at, t.include_substitute, t.include_proctor, t.include_room_section
+               FROM scheduling_calendar_tokens t
+               JOIN scheduling_faculty f ON f.user_id = t.user_id
+              WHERE f.id = ? AND t.scope = 'faculty' AND t.revoked_at IS NULL
+              ORDER BY t.created_at DESC, t.id DESC
+              LIMIT 1",
+            [$teacherId]
+        );
+        if (!$rows) {
+            return null;
+        }
+        $t = $rows[0];
+        return [
+            'token_hint' => (string) $t['token_hint'],
+            'created_at' => (string) schedDbMinute($t['created_at']),
+            'last_used_at' => schedDbMinute($t['last_used_at']),
+            'include' => ['classes' => true, 'substitute' => (bool) $t['include_substitute'],
+                          'proctor' => (bool) $t['include_proctor'], 'room_section' => (bool) $t['include_room_section']],
+        ];
+    });
+}

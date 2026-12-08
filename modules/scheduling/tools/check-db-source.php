@@ -121,6 +121,9 @@ $pairs = [
     'schedSpecialClassRows' => 'schedDbSpecialClassRows',
     'schedAbsenceRows' => 'schedDbAbsenceRows',
     'schedTeacherNoticeRows' => 'schedDbTeacherNoticeRows',
+    'schedLastClone' => 'schedDbLastClone',
+    'schedExamPeriods' => 'schedDbExamPeriods',
+    'schedExamJob' => 'schedDbExamJob',
 ];
 
 // ---------------------------------------------------------------- 2. empty tables
@@ -130,7 +133,7 @@ foreach ($pairs as $sampleFn => $dbFn) {
     try {
         $value = $dbFn();
         $ok = match ($dbFn) {
-            'schedDbCurrentTerm' => $value === null,
+            'schedDbCurrentTerm', 'schedDbLastClone', 'schedDbExamJob' => $value === null,
             'schedDbTermDeadlines' => count($value) === 5 && array_column($value, 'due_date') === array_fill(0, 5, ''),
             'schedDbConflictTypes' => count($value) === 13, // reference rows from the schema migration
             'schedDbLastConflictCheck' => $value === '',
@@ -200,13 +203,6 @@ foreach (schedRoomRows() as $r) {
     ]);
 }
 
-$oldTermId = 0;
-foreach (schedTerms() as $t) {
-    if ($t['id'] !== $current['id']) {
-        $oldTermId = $t['id'];
-        break;
-    }
-}
 $lastId = static fn(): int => (int) $pdo->lastInsertId();
 
 // Departments: the teachers' departments, plus Education for BSEd.
@@ -276,6 +272,7 @@ foreach (array_reverse(schedPublishedVersions()) as $v) {
     $insert('scheduling_schedules', ['term_id' => $v['term_id'], 'version_no' => $v['version'],
                                      'status' => $newest[$v['term_id']] === $v['version'] ? 'published' : 'archived',
                                      'published_at' => $v['published_at'], 'published_by' => $userId[$v['published_by']]]);
+    $versionId[$v['term_id']][$v['version']] = $lastId();
 }
 
 $curriculum = schedCurriculum();
@@ -305,10 +302,8 @@ foreach (schedSectionRows() as $code => $s) {
         ]);
     }
 }
-// A section of another term (with a subject) must not show up, nor change the curriculum.
-$insert('scheduling_sections', ['term_id' => $oldTermId, 'program_id' => $programId['BSIT'], 'code' => 'BSIT-OLD', 'year_level' => 1, 'expected_students' => 40]);
-$insert('scheduling_section_subjects', ['section_id' => $lastId(), 'subject_id' => $subjectId['GE305'], 'component' => 'lecture',
-                                        'weekly_minutes' => 180, 'sessions_per_week' => 1, 'required_room_type_id' => $roomTypeId['Lecture']]);
+// Sections of other terms (with subjects) come with the cloning sources below: they must not show up,
+// nor change the curriculum.
 // A submission of the archived version must not change a section's status.
 $insert('scheduling_section_submissions', ['schedule_id' => $oldScheduleId, 'section_id' => $sectionId['BSIT-41008'], 'status' => 'submitted',
                                            'submitted_at' => '2026-07-01 08:00:00']);
@@ -447,9 +442,10 @@ $insert('scheduling_absence_requests', ['id' => 498, 'faculty_id' => 2, 'source'
 $insert('scheduling_absence_requests', ['id' => 499, 'faculty_id' => 2, 'source' => 'leave', 'fms_ref' => 'LV-499', 'date_from' => '2026-01-15',
                                         'date_to' => '2026-01-16', 'reason' => 'sick']);
 
-// The teachers' logins and their notices, written oldest first as they arrived.
+// The teachers' logins and their notices, written oldest first as they arrived
+// (teacher 2 also signs in: no notices, and only a revoked calendar link below).
 $teacherUser = [];
-foreach (schedTeacherNoticeRows() + [schedCurrentTeacherId() => []] as $tid => $notices) {
+foreach (schedTeacherNoticeRows() + [schedCurrentTeacherId() => [], 2 => []] as $tid => $notices) {
     $insert('users', ['username' => 'teacher' . $tid, 'email' => 'teacher' . $tid . '@example.test', 'password_hash' => '!',
                       'full_name' => schedTeacherRows()[$tid]['name'], 'role_key' => 'faculty']);
     $teacherUser[$tid] = $lastId();
@@ -466,6 +462,208 @@ foreach (schedTeacherNoticeRows() + [schedCurrentTeacherId() => []] as $tid => $
 // A notice to a user who is not a teacher must not show up.
 $insert('scheduling_notifications', ['recipient_user_id' => $userId['Ana Cruz'], 'category' => 'return', 'title' => 'not a teacher',
                                      'message' => 'x', 'created_at' => '2026-07-20 09:00']);
+
+// Cloning sources: each closed term's sections and rows per program, its weekly special classes and the
+// rows that need review. A room named only by a review row is outside the sample's rooms: it is added
+// (inactive) and left out when comparing rooms.
+$lastClone = schedLastClone();
+$newSections = $lastClone['new_sections'] ?? [];
+$activeBlock = array_values(array_filter(schedTimeBlockRows(), static fn(array $b): bool => (bool) $b['is_active']))[0];
+$openRoom = array_values(array_filter(schedRoomRows(), static fn(array $r): bool => $r['status'] === 'available'))[0];
+$parseRange = static function (string $range): array {
+    [$a, $b] = explode(' – ', $range);
+    if (!preg_match('/[AP]M$/', $a)) {
+        $a .= substr($b, -3);
+    }
+    return [date('H:i', strtotime($a)), date('H:i', strtotime($b))];
+};
+$daysOfLabel = static fn(string $label): array => match (true) {
+    str_starts_with($label, 'MWF') => [1, 3, 5], str_starts_with($label, 'TTh') => [2, 4], str_starts_with($label, 'SAT') => [6], default => [1],
+};
+$outsideRooms = [];
+$inactiveTeacher = [];
+$sourceScheduleId = [];
+$sectionsOfProgram = [];
+foreach (schedSectionRows() as $code => $s) {
+    if (!in_array($code, $newSections, true)) {
+        $sectionsOfProgram[$s['program']][] = $code;
+    }
+}
+foreach (schedTerms() as $t) {
+    $src = schedCloneSource($t['id']);
+    if ($src === null) {
+        continue;
+    }
+    $tid = $t['id'];
+    if (!empty($versionId[$tid])) {
+        krsort($versionId[$tid]);
+        $sourceScheduleId[$tid] = reset($versionId[$tid]);
+    } else {
+        $insert('scheduling_schedules', ['term_id' => $tid, 'version_no' => 1, 'status' => 'archived']);
+        $sourceScheduleId[$tid] = $lastId();
+    }
+    $blocks = [];
+    $addBlock = static function (string $label, array $days, string $start, string $end) use (&$blocks, $insert, $lastId, $tid): void {
+        $insert('scheduling_time_blocks', ['term_id' => $tid, 'label' => $label, 'block_type' => 'lecture', 'start_time' => $start, 'end_time' => $end, 'is_active' => 1]);
+        $blocks[$label] = ['id' => $lastId(), 'days' => $days];
+        foreach ($days as $day) {
+            $insert('scheduling_time_block_days', ['time_block_id' => $blocks[$label]['id'], 'day_of_week' => $day]);
+        }
+    };
+    $addBlock($activeBlock['label'], $activeBlock['days'], $activeBlock['start_time'], $activeBlock['end_time']);
+    // What each review row needs: [teacher id, room id, block label].
+    $problem = [];
+    foreach ($src['review'] as $rv) {
+        $need = [1, $roomId[$openRoom['code']], $activeBlock['label']];
+        if (preg_match('/^Teacher (.+) is inactive$/', $rv['reason'], $m)) {
+            if (!isset($inactiveTeacher[$m[1]])) {
+                [$title, $first, $last] = explode(' ', $m[1], 3);
+                $fid = 98 - count($inactiveTeacher);
+                $insert('scheduling_faculty', ['id' => $fid, 'employee_no' => 'T-' . $fid, 'title' => $title, 'first_name' => $first, 'last_name' => $last,
+                                               'department_id' => $deptId['College of Computer Studies'], 'status' => 'inactive']);
+                $inactiveTeacher[$m[1]] = $fid;
+            }
+            $need[0] = $inactiveTeacher[$m[1]];
+        } elseif (preg_match('/^Time block (\S+) \((.+)\) no longer exists$/', $rv['reason'], $m)) {
+            if (!isset($blocks[$m[1]])) {
+                [$start, $end] = $parseRange($m[2]);
+                $addBlock($m[1], $daysOfLabel($m[1]), $start, $end);
+            }
+            $need[2] = $m[1];
+        } elseif (preg_match('/^Room (\S+) is inactive$/', $rv['reason'], $m)) {
+            if (!isset($roomId[$m[1]])) {
+                $insert('scheduling_rooms', ['building_id' => $openRoom['building_id'], 'room_type_id' => $openRoom['room_type_id'], 'code' => $m[1],
+                                             'floor' => 1, 'capacity' => 40, 'status' => 'inactive']);
+                $roomId[$m[1]] = $lastId();
+                $outsideRooms[] = $m[1];
+            }
+            $need[1] = $roomId[$m[1]];
+        } else {
+            throw new RuntimeException("Clone review reason not understood: {$rv['reason']}");
+        }
+        $problem[$rv['section'] . '|' . $rv['subject']] = $need;
+    }
+    $subjectCodes = array_keys(schedSubjects());
+    foreach ($src['programs'] as $prog => [$nSec, $nRows]) {
+        $codes = array_values(array_unique(array_merge(
+            array_column(array_filter($src['review'], static fn(array $rv): bool => $rv['program'] === $prog), 'section'),
+            $sectionsOfProgram[$prog] ?? []
+        )));
+        for ($i = count($codes) + 1; count($codes) < $nSec; $i++) {
+            $codes[] = "$prog-T$tid-$i";
+        }
+        $codes = array_slice($codes, 0, $nSec);
+        $secIds = [];
+        foreach ($codes as $code) {
+            $insert('scheduling_sections', ['term_id' => $tid, 'program_id' => $programId[$prog], 'code' => $code,
+                                            'year_level' => preg_match('/-4(\d)/', $code, $m) ? (int) $m[1] : 1, 'expected_students' => 40]);
+            $secIds[$code] = $lastId();
+        }
+        // Rows: the review rows first, then round-robin over the sections with subjects they do not have yet.
+        $pairsOf = array_keys(array_filter($problem, static fn(string $k): bool => in_array(explode('|', $k)[0], $codes, true), ARRAY_FILTER_USE_KEY));
+        $used = [];
+        foreach ($pairsOf as $k) {
+            $used[$k] = true;
+        }
+        for ($i = 0; count($pairsOf) < $nRows; $i++) {
+            $code = $codes[$i % count($codes)];
+            foreach ($subjectCodes as $sub) {
+                if (!isset($used["$code|$sub"])) {
+                    $used["$code|$sub"] = true;
+                    $pairsOf[] = "$code|$sub";
+                    break;
+                }
+            }
+        }
+        foreach ($pairsOf as $k) {
+            [$code, $sub] = explode('|', $k);
+            [$fid, $rid, $label] = $problem[$k] ?? [1, $roomId[$openRoom['code']], $activeBlock['label']];
+            $insert('scheduling_section_subjects', ['section_id' => $secIds[$code], 'subject_id' => $subjectId[$sub], 'component' => 'lecture',
+                                                    'weekly_minutes' => 180, 'sessions_per_week' => 1, 'required_room_type_id' => $openRoom['room_type_id']]);
+            $ss = $lastId();
+            $insert('scheduling_schedule_entries', ['schedule_id' => $sourceScheduleId[$tid], 'section_subject_id' => $ss, 'faculty_id' => $fid, 'room_id' => $rid]);
+            $eid = $lastId();
+            foreach ($blocks[$label]['days'] as $day) {
+                $insert('scheduling_schedule_entry_meetings', ['entry_id' => $eid, 'time_block_id' => $blocks[$label]['id'], 'day_of_week' => $day]);
+            }
+            // A row in an older version of the term must not be counted.
+            if (count($versionId[$tid] ?? []) > 1 && $k === $pairsOf[0]) {
+                $older = array_values($versionId[$tid])[1];
+                $insert('scheduling_schedule_entries', ['schedule_id' => $older, 'section_subject_id' => $ss, 'faculty_id' => 1, 'room_id' => $rid]);
+            }
+        }
+    }
+    // Weekly approved special classes count; a one-time one does not.
+    $firstDay = $termDates($t)[0];
+    for ($i = 0; $i <= $src['special']; $i++) {
+        $oneTime = $i === $src['special'];
+        $day = $activeBlock['days'][0];
+        $date = $firstDay;
+        while ((int) date('N', strtotime($date)) !== $day) {
+            $date = date('Y-m-d', strtotime($date . ' +1 day'));
+        }
+        $insert('scheduling_special_classes', ['term_id' => $tid, 'class_type' => 'petition', 'subject_id' => $subjectId['GE301'], 'student_count' => 10,
+                                               'reason' => $oneTime ? 'one-time' : 'weekly', 'status' => 'approved']);
+        $insert('scheduling_special_class_meetings', ['special_class_id' => $lastId(), 'time_block_id' => $blocks[$activeBlock['label']]['id'],
+                                                     'day_of_week' => $day, 'meeting_date' => $oneTime ? $date : null]);
+    }
+}
+// The last clone into the open term: its working version was copied from the source term's version.
+if ($lastClone) {
+    $insert('users', ['username' => 'cloner', 'email' => 'cloner@example.test', 'password_hash' => '!', 'full_name' => $lastClone['by'], 'role_key' => 'sms_admin']);
+    $pdo->prepare('UPDATE scheduling_schedules SET cloned_from_schedule_id = ?, created_at = ?, created_by = ? WHERE id = ?')
+        ->execute([$sourceScheduleId[$lastClone['from_term_id']], $lastClone['at'], $lastId(), $scheduleId]);
+}
+
+// Exam periods of the open term (and one of an earlier term, which must not show up).
+$periodId = [];
+foreach (schedExamPeriods() as $key => $ep) {
+    if ((SCHED_EXAM_PERIOD_NAMES[$key] ?? null) !== $ep['name']) {
+        throw new RuntimeException("Exam period $key: name {$ep['name']} is not the standard name");
+    }
+    $insert('scheduling_exam_periods', ['term_id' => $current['id'], 'period' => $key, 'start_date' => $ep['from'], 'end_date' => $ep['to']]);
+    $periodId[$key] = $lastId();
+}
+$insert('scheduling_exam_periods', ['term_id' => 1, 'period' => 'prelim', 'start_date' => '2025-09-22', 'end_date' => '2025-09-27']);
+$oldPeriod = $lastId();
+// Exam jobs: the sample's latest, an older one, a later failed one and a later one of another term.
+$examJob = schedExamJob();
+if ($examJob) {
+    $settings = $examJob['settings'];
+    unset($settings['period']);
+    $finished = $examJob['finished_at'] . ':00';
+    $jobRow = static fn(int $id, int $period, string $status, string $finishedAt, int $seconds, array $settings): array => [
+        'id' => $id, 'job_type' => 'exam_timetable', 'exam_period_id' => $period, 'status' => $status, 'input_revision' => 0,
+        'settings_json' => json_encode($settings), 'created_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds - 30),
+        'started_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds), 'finished_at' => $finishedAt,
+    ];
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] - 1, $periodId['prelim'], 'done', date('Y-m-d H:i:s', strtotime($finished) - 86400), 9, ['slots_per_day' => 3] + $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'], $periodId[$examJob['settings']['period']], 'done', $finished, $examJob['seconds'], $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 1, $periodId['prelim'], 'failed', date('Y-m-d H:i:s', strtotime($finished) + 600), 2, $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 2, $oldPeriod, 'done', date('Y-m-d H:i:s', strtotime($finished) + 900), 4, $settings));
+}
+
+// Calendar links: a teacher with a link has a revoked old one and the sample's current one;
+// a teacher with a login but no link has only a revoked one (so has no link).
+foreach (array_keys(schedTeacherRows()) as $tid) {
+    $feed = schedCalendarFeed($tid);
+    if ($feed === null) {
+        if (isset($teacherUser[$tid])) {
+            $insert('scheduling_calendar_tokens', ['user_id' => $teacherUser[$tid], 'scope' => 'faculty', 'token_hash' => hash('sha256', "gone-$tid"), 'token_hint' => 'gone',
+                                                   'created_at' => '2026-07-10 08:00', 'revoked_at' => '2026-07-12 09:00']);
+        }
+        continue;
+    }
+    if (!isset($teacherUser[$tid])) {
+        throw new RuntimeException("Teacher $tid has a calendar link but no login in the loader");
+    }
+    $insert('scheduling_calendar_tokens', ['user_id' => $teacherUser[$tid], 'scope' => 'faculty', 'token_hash' => hash('sha256', "old-$tid"), 'token_hint' => 'old1',
+                                           'created_at' => '2026-06-01 08:00', 'revoked_at' => '2026-07-06 10:14']);
+    $insert('scheduling_calendar_tokens', ['user_id' => $teacherUser[$tid], 'scope' => 'faculty', 'token_hash' => hash('sha256', "new-$tid"),
+                                           'token_hint' => $feed['token_hint'], 'created_at' => $feed['created_at'], 'last_used_at' => $feed['last_used_at'],
+                                           'include_substitute' => (int) $feed['include']['substitute'], 'include_proctor' => (int) $feed['include']['proctor'],
+                                           'include_room_section' => (int) $feed['include']['room_section']]);
+}
 schedDbForget();
 
 // ---------------------------------------------------------------- 4. compare
@@ -483,6 +681,8 @@ schedDbForget();
  *   slice of sections) is left out.
  * - schedSpecialClassRows: the sample's rows list their keys in different orders, so
  *   keys are compared sorted.
+ * - schedRoomRows: an inactive room named only by a cloning review row is left out.
+ * - schedLastClone: a section outside the slice is not listed as new.
  */
 $normalise = [
     'schedTeacherRows' => static function (array $teachers, bool $sample): array {
@@ -509,6 +709,9 @@ $normalise = [
         return $types;
     },
     'schedSectionRows' => static fn(array $rows, bool $sample): array => array_diff_key($rows, array_flip($outsideSlice)),
+    'schedLastClone' => static fn(?array $c, bool $sample): ?array => $c === null ? null
+        : ['new_sections' => array_values(array_diff($c['new_sections'], $outsideSlice))] + $c,
+    'schedRoomRows' => static fn(array $rows, bool $sample): array => array_values(array_filter($rows, static fn(array $r): bool => !in_array($r['code'], $outsideRooms, true))),
     'schedSpecialClassRows' => static fn(array $rows, bool $sample): array => array_map(static function (array $r): array {
         ksort($r);
         return $r;
@@ -523,6 +726,18 @@ foreach ($pairs as $sampleFn => $dbFn) {
         $say($diff === '', "$dbFn() = $sampleFn()", $diff);
     } catch (Throwable $e) {
         $say(false, "$dbFn() = $sampleFn()", $e->getMessage());
+    }
+}
+
+// Functions that take an argument: every term's cloning source, every teacher's calendar link.
+foreach (schedTerms() as $t) {
+    $diff = firstDiff(schedCloneSource($t['id']), schedDbCloneSource($t['id']));
+    $say($diff === '', "schedDbCloneSource({$t['id']}) = schedCloneSource({$t['id']})", $diff);
+}
+foreach (array_keys(schedTeacherRows()) as $tid) {
+    $diff = firstDiff(schedCalendarFeed($tid), schedDbCalendarFeed($tid));
+    if ($diff !== '' || $tid === 1) {
+        $say($diff === '', "schedDbCalendarFeed($tid) = schedCalendarFeed($tid)" . ($tid === 1 ? ' (and every other teacher)' : ''), $diff);
     }
 }
 

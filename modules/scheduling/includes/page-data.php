@@ -825,15 +825,21 @@ function schedRoomClosureHistory(): array
  * term's sections and rows), its weekly special classes, and the rows that need review because their
  * teacher, room or time block no longer exists. Back end: COUNT(*) over the
  * source term's scheduling_schedule_entries joined to faculty, rooms and blocks.
+ * Database: closed terms only; the source is the term's latest published version (else its latest);
+ * a row needs review when its teacher is inactive, its block's label has no active block in the
+ * open term, or its room is inactive (first match).
  */
 function schedCloneSource(int $termId): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbCloneSource($termId);
+    }
     $sources = [
         1 => [
             'programs' => ['BSIT' => [12, 70], 'BSCS' => [2, 11], 'BSBA' => [1, 8], 'BSHM' => [1, 5], 'BSCrim' => [1, 3], 'BSEd' => [0, 0]],
             'special' => 1,
             'review' => [
-                ['program' => 'BSIT', 'section' => 'BSIT-41004', 'subject' => 'IT303', 'reason' => 'Teacher Mr. Dan Uy is inactive (resigned)'],
+                ['program' => 'BSIT', 'section' => 'BSIT-41004', 'subject' => 'IT303', 'reason' => 'Teacher Mr. Dan Uy is inactive'],
                 ['program' => 'BSIT', 'section' => 'BSIT-42004', 'subject' => 'IT222', 'reason' => 'Time block TTh-D (12:00 – 1:30 PM) no longer exists'],
                 ['program' => 'BSBA', 'section' => 'BSBA-41005', 'subject' => 'BA103', 'reason' => 'Room MB-108 is inactive'],
             ],
@@ -842,7 +848,7 @@ function schedCloneSource(int $termId): ?array
             'programs' => ['BSIT' => [11, 64], 'BSCS' => [2, 10], 'BSBA' => [1, 8], 'BSHM' => [1, 5], 'BSCrim' => [1, 3], 'BSEd' => [0, 0]],
             'special' => 2,
             'review' => [
-                ['program' => 'BSIT', 'section' => 'BSIT-42002', 'subject' => 'IT305', 'reason' => 'Teacher Mr. Dan Uy is inactive (resigned)'],
+                ['program' => 'BSIT', 'section' => 'BSIT-42002', 'subject' => 'IT305', 'reason' => 'Teacher Mr. Dan Uy is inactive'],
             ],
         ],
         3 => [
@@ -854,17 +860,29 @@ function schedCloneSource(int $termId): ?array
     return $sources[$termId] ?? null;
 }
 
-/** The last clone into the open term (scheduling_clone_jobs), or null when it was never cloned. */
+/**
+ * The last clone into the open term, or null when it was never cloned. Database: the open term's
+ * latest version with cloned_from_schedule_id; new_sections = its sections the source term did not have.
+ */
 function schedLastClone(): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbLastClone();
+    }
     return ['from_term_id' => 1, 'at' => '2026-07-07 14:10', 'by' => 'Admin', 'new_sections' => ['BSIT-41008', 'BSIT-42005']];
 }
 
 // ================================================================ SOURCE: exams
 
+/** Names of the exam periods (scheduling_exam_periods.period). */
+const SCHED_EXAM_PERIOD_NAMES = ['prelim' => 'Prelim', 'midterm' => 'Midterm', 'prefinal' => 'Pre-final', 'final' => 'Final'];
+
 /** Exam periods of the open term (scheduling_exam_periods). */
 function schedExamPeriods(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbExamPeriods();
+    }
     return [
         'prelim' => ['name' => 'Prelim', 'from' => '2026-09-21', 'to' => '2026-09-26'],
         'midterm' => ['name' => 'Midterm', 'from' => '2026-10-19', 'to' => '2026-10-24'],
@@ -892,9 +910,15 @@ const SCHED_EXAMS_TRIAL_ON_DRAFT = true;
 /**
  * The latest exam solver job (scheduling_solver_jobs, kind 'exam') with the
  * settings it ran with, or null. on = 'draft' (trial) or 'published'.
+ * Database: the latest finished exam_timetable job of the open term; settings from settings_json;
+ * on = 'published' when the term had a published version when the job was queued;
+ * published_at = when the job's exam period was published.
  */
 function schedExamJob(): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbExamJob();
+    }
     return [
         'job_id' => 58, 'finished_at' => '2026-07-20 08:12', 'seconds' => 6, 'on' => 'draft', 'published_at' => null,
         'settings' => ['period' => 'prelim', 'slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2],
@@ -908,9 +932,13 @@ function schedExamJob(): ?array
  * Only a SHA-256 hash of the token is stored (decided 8 Dec 2026), so the full link can be shown
  * once, right after Make link / Reset link. token_hint = the token's last 4 characters (change 10),
  * shown so the teacher can recognise the link in their calendar app.
+ * Database: the teacher's latest link that is not revoked; the feed always carries the classes.
  */
 function schedCalendarFeed(int $teacherId): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbCalendarFeed($teacherId);
+    }
     return [
         1 => ['token_hint' => '9ab4', 'created_at' => '2026-07-06 10:15', 'last_used_at' => null,
               'include' => ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true]],
