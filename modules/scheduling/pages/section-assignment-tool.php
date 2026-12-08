@@ -231,7 +231,7 @@ schedPageScript('section-assignment');
         <?php endif; ?>
     </div>
 
-    <?php if ($isOfficer): $job = schedAutoAssignProposal(); ?>
+    <?php $job = $isOfficer ? schedAutoAssignProposal() : null; if ($job !== null): ?>
         <div class="alert alert-success sched-alert d-flex align-items-center gap-2 py-2" role="status">
             <?= smsIcon('ti-bell-ringing', ['aria-hidden' => 'true']) ?>
             <span>Auto-Assign job #<?= (int) $job['job_id'] ?> finished at <?= e(date('g:i A', strtotime($job['finished_at']))) ?> (<?= count($job['sections']) ?> sections).</span>
@@ -522,7 +522,7 @@ schedPageScript('section-assignment');
     </div>
 </div>
 
-<?php $job = schedAutoAssignProposal(); $teachers = schedTeachers(); ?>
+<?php $job = schedAutoAssignProposal(); if ($job !== null): $teachers = schedTeachers(); ?>
 <div class="modal fade" id="schedProposalModal" tabindex="-1" aria-labelledby="schedProposalTitle" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <form class="modal-content" method="post" novalidate data-no-loader data-sched-preview="Preview only: the proposal rows are not written yet.">
@@ -574,6 +574,7 @@ schedPageScript('section-assignment');
         </form>
     </div>
 </div>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

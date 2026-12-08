@@ -141,7 +141,10 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    (README changes 15–19), applied to the local `sms2_db` on 8 Dec 2026 (backup in `storage/backups/`).
    Third slice: special classes, absences and substitutions, current teacher,
    notices (Faculty Management duties are empty in database mode until the API phase). Fourth slice:
-   cloning, exams (the exam timetable stays derived), calendar link. Next: the dashboard and AI sources (and the setup checklist / room closure history).
+   cloning, exams (the exam timetable stays derived), calendar link. Fifth slice: setup checklist,
+   Auto-Assign proposal, the Super Admin dashboard's sign-in / audit / account sources. Next: the AI
+   sources, room use history, room closure history and return stats (these need history the tables do
+   not keep yet: likely one more migration; ask the user first).
 
 ## Then: back-end phase
 

@@ -124,6 +124,13 @@ $pairs = [
     'schedLastClone' => 'schedDbLastClone',
     'schedExamPeriods' => 'schedDbExamPeriods',
     'schedExamJob' => 'schedDbExamJob',
+    'schedSetupChecklist' => 'schedDbSetupChecklist',
+    'schedAutoAssignProposal' => 'schedDbAutoAssignProposal',
+    'schedAccountCounts' => 'schedDbAccountCounts',
+    'schedSignInsPerDay' => 'schedDbSignInsPerDay',
+    'schedAuditCountsByRole' => 'schedDbAuditCountsByRole',
+    'schedFailedSignIns' => 'schedDbFailedSignIns',
+    'schedAccountRequests' => 'schedDbAccountRequests',
 ];
 
 // ---------------------------------------------------------------- 2. empty tables
@@ -133,7 +140,10 @@ foreach ($pairs as $sampleFn => $dbFn) {
     try {
         $value = $dbFn();
         $ok = match ($dbFn) {
-            'schedDbCurrentTerm', 'schedDbLastClone', 'schedDbExamJob' => $value === null,
+            'schedDbCurrentTerm', 'schedDbLastClone', 'schedDbExamJob', 'schedDbAutoAssignProposal' => $value === null,
+            'schedDbSetupChecklist' => array_column($value, 'done') === [false, false, false],
+            'schedDbAccountCounts' => $value === array_fill_keys(SCHED_DASHBOARD_ROLES, 0),
+            'schedDbSignInsPerDay' => count($value) === 14 && array_key_last($value) === schedToday() && array_sum($value) === 0,
             'schedDbTermDeadlines' => count($value) === 5 && array_column($value, 'due_date') === array_fill(0, 5, ''),
             'schedDbConflictTypes' => count($value) === 13, // reference rows from the schema migration
             'schedDbLastConflictCheck' => $value === '',
@@ -626,7 +636,8 @@ foreach (schedExamPeriods() as $key => $ep) {
 }
 $insert('scheduling_exam_periods', ['term_id' => 1, 'period' => 'prelim', 'start_date' => '2025-09-22', 'end_date' => '2025-09-27']);
 $oldPeriod = $lastId();
-// Exam jobs: the sample's latest, an older one, a later failed one and a later one of another term.
+// Exam jobs: the sample's latest, an older one, a later failed one and a later one of another term
+// (test-only jobs are numbered away from the sample's other jobs: one table holds them all).
 $examJob = schedExamJob();
 if ($examJob) {
     $settings = $examJob['settings'];
@@ -637,10 +648,10 @@ if ($examJob) {
         'settings_json' => json_encode($settings), 'created_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds - 30),
         'started_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds), 'finished_at' => $finishedAt,
     ];
-    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] - 1, $periodId['prelim'], 'done', date('Y-m-d H:i:s', strtotime($finished) - 86400), 9, ['slots_per_day' => 3] + $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 101, $periodId['prelim'], 'done', date('Y-m-d H:i:s', strtotime($finished) - 86400), 9, ['slots_per_day' => 3] + $settings));
     $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'], $periodId[$examJob['settings']['period']], 'done', $finished, $examJob['seconds'], $settings));
-    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 1, $periodId['prelim'], 'failed', date('Y-m-d H:i:s', strtotime($finished) + 600), 2, $settings));
-    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 2, $oldPeriod, 'done', date('Y-m-d H:i:s', strtotime($finished) + 900), 4, $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 102, $periodId['prelim'], 'failed', date('Y-m-d H:i:s', strtotime($finished) + 600), 2, $settings));
+    $insert('scheduling_solver_jobs', $jobRow($examJob['job_id'] + 103, $oldPeriod, 'done', date('Y-m-d H:i:s', strtotime($finished) + 900), 4, $settings));
 }
 
 // Calendar links: a teacher with a link has a revoked old one and the sample's current one;
@@ -664,6 +675,113 @@ foreach (array_keys(schedTeacherRows()) as $tid) {
                                            'include_substitute' => (int) $feed['include']['substitute'], 'include_proctor' => (int) $feed['include']['proctor'],
                                            'include_room_section' => (int) $feed['include']['room_section']]);
 }
+
+// Auto-Assign: the sample's job on the working version, with its sections and proposal (as ids,
+// plus a row whose section subject is gone, which is left out); an older job, a later failed one
+// and a later one of the archived version must not be the one shown.
+$auto = schedAutoAssignProposal();
+if ($auto) {
+    $autoRow = static fn(int $id, int $schedule, string $status, string $finishedAt, int $seconds, ?array $payload): array => [
+        'id' => $id, 'job_type' => 'auto_assign', 'schedule_id' => $schedule, 'status' => $status, 'input_revision' => 0,
+        'result_payload' => $payload === null ? null : json_encode($payload), 'created_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds - 20),
+        'started_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds), 'finished_at' => $finishedAt,
+    ];
+    $payload = ['rows_total' => $auto['rows_total'], 'proposed' => $auto['proposed'], 'locked_kept' => $auto['locked_kept'],
+                'hard' => $auto['hard'], 'soft' => $auto['soft'], 'rows' => []];
+    foreach ($auto['rows'] as [$sec, $sub, $tid, $room, $block, $result]) {
+        $payload['rows'][] = ['section_subject_id' => $ssId[$sec][$sub], 'faculty_id' => $tid, 'room_id' => $roomId[$room],
+                              'time_block_id' => $blockByLabel[$block]['id'], 'result' => $result];
+    }
+    $payload['rows'][] = ['section_subject_id' => 999999, 'faculty_id' => 1, 'room_id' => $roomId[$auto['rows'][0][3]],
+                          'time_block_id' => $blockByLabel[$auto['rows'][0][4]]['id'], 'result' => 'proposed'];
+    $finished = $auto['finished_at'] . ':00';
+    $insert('scheduling_solver_jobs', $autoRow($auto['job_id'] + 201, $scheduleId, 'done', date('Y-m-d H:i:s', strtotime($finished) - 86400), 30, ['rows' => []] + $payload));
+    $insert('scheduling_solver_jobs', $autoRow($auto['job_id'], $scheduleId, 'done', $finished, $auto['seconds'], $payload));
+    foreach (array_reverse($auto['sections']) as $code) {
+        $insert('scheduling_solver_job_sections', ['job_id' => $auto['job_id'], 'section_id' => $sectionId[$code]]);
+    }
+    $insert('scheduling_solver_job_sections', ['job_id' => $auto['job_id'] + 201, 'section_id' => $sectionId['BSIT-41005']]);
+    $insert('scheduling_solver_jobs', $autoRow($auto['job_id'] + 202, $scheduleId, 'failed', date('Y-m-d H:i:s', strtotime($finished) + 600), 3, null));
+    $insert('scheduling_solver_jobs', $autoRow($auto['job_id'] + 203, $oldScheduleId, 'done', date('Y-m-d H:i:s', strtotime($finished) + 900), 5, $payload));
+}
+
+// Users of the dashboard: the accounts named by failed sign-ins and requests, then enough
+// active accounts per role to match the sample's counts; an inactive account and a
+// Registrar (not one of the dashboard's roles) must not be counted.
+$emailUser = [];
+$accountUser = static function (string $email) use (&$emailUser, $insert, $lastId): int {
+    if (!isset($emailUser[$email])) {
+        $insert('users', ['username' => strtok($email, '@'), 'email' => $email, 'password_hash' => '!', 'full_name' => $email, 'role_key' => 'faculty']);
+        $emailUser[$email] = $lastId();
+    }
+    return $emailUser[$email];
+};
+foreach (schedFailedSignIns() as $f) {
+    $accountUser($f['account']);
+}
+foreach (schedAccountRequests() as $r) {
+    if ($r['type'] === 'Password reset') {
+        $accountUser($r['for']);
+    }
+}
+$insert('users', ['username' => 'gone', 'email' => 'gone@example.test', 'password_hash' => '!', 'full_name' => 'Gone', 'role_key' => 'faculty', 'status' => 'inactive']);
+$insert('users', ['username' => 'registrar', 'email' => 'registrar@example.test', 'password_hash' => '!', 'full_name' => 'Registrar', 'role_key' => 'registrar']);
+$have = $pdo->query("SELECT role_key, COUNT(*) FROM users WHERE status = 'active' GROUP BY role_key")->fetchAll(PDO::FETCH_KEY_PAIR);
+foreach (schedAccountCounts() as $role => $n) {
+    $need = $n - (int) ($have[$role] ?? 0);
+    if ($need < 0) {
+        throw new RuntimeException("The loader made more active $role accounts than the sample counts");
+    }
+    for ($i = 1; $i <= $need; $i++) {
+        $insert('users', ['username' => "$role-$i", 'email' => "$role-$i@example.test", 'password_hash' => '!', 'full_name' => "$role $i", 'role_key' => $role]);
+    }
+}
+
+// The activity log. Sign-ins per day (each a Staff login), with one sign-in the day before the
+// 14 days and a sign-out today, which must not count.
+$log = static function (string $action, ?int $user, ?string $role, string $at, string $detail = 'test') use ($insert): void {
+    $insert('activity_logs', ['user_id' => $user, 'user_name' => $user === null ? 'Unknown' : 'user ' . $user, 'role_key' => $role,
+                              'action' => $action, 'module_key' => 'System', 'detail' => $detail, 'created_at' => $at]);
+};
+$staffUser = $userId['Ana Cruz'];
+foreach (schedSignInsPerDay() as $day => $n) {
+    for ($i = 0; $i < $n; $i++) {
+        $log('login', $staffUser, 'staff', $day . ' ' . sprintf('08:%02d:00', $i));
+    }
+}
+$log('login', $staffUser, 'staff', date('Y-m-d 23:00:00', strtotime(array_key_first(schedSignInsPerDay()) . ' -1 day')));
+$log('logout', $staffUser, 'staff', schedToday() . ' 08:59:00');
+// Actions per role over the 7 days; one the day before, one by a Registrar and one by the
+// system must not count (nor the sign-ins above).
+$i = 0;
+foreach (schedAuditCountsByRole() as $role => $n) {
+    for ($k = 0; $k < $n; $k++, $i++) {
+        $log('update', $staffUser, $role, date('Y-m-d', strtotime(schedToday() . ' -' . ($i % 7) . ' days')) . ' 08:30:00');
+    }
+}
+$log('update', $staffUser, 'staff', date('Y-m-d 23:59:00', strtotime(schedToday() . ' -7 days')));
+$log('update', $emailUser ? reset($emailUser) : null, 'registrar', schedToday() . ' 08:31:00');
+$log('update', null, null, schedToday() . ' 08:32:00');
+// Failed sign-ins: one log entry per attempt, ending at the sample's time, and the lockout;
+// an unknown login the day before the 7 days must not show up.
+foreach (schedFailedSignIns() as $f) {
+    $end = strtotime($f['at'] . ':00');
+    for ($k = $f['attempts'] - 1; $k >= 0; $k--) {
+        $log('login_failed', $emailUser[$f['account']], 'faculty', date('Y-m-d H:i:s', $end - $k * 40), 'Invalid password');
+    }
+    if ($f['locked']) {
+        $log('lockout', $emailUser[$f['account']], 'faculty', date('Y-m-d H:i:s', $end), 'Login locked after failed attempts');
+    }
+}
+$log('login_failed', null, null, date('Y-m-d 22:00:00', strtotime(schedToday() . ' -7 days')), 'Invalid login attempt (unknown credentials)');
+// Password-reset requests waiting for the Admin; one already approved must not show up.
+foreach (schedAccountRequests() as $r) {
+    if ($r['type'] === 'Password reset') {
+        $insert('password_reset_requests', ['user_id' => $emailUser[$r['for']], 'module_key' => 'scheduling', 'reason' => 'test', 'created_at' => $r['at'] . ':00']);
+    }
+}
+$insert('password_reset_requests', ['user_id' => $staffUser, 'module_key' => 'scheduling', 'reason' => 'done', 'status' => 'approved',
+                                    'created_at' => '2026-07-15 08:00:00', 'resolved_at' => '2026-07-15 09:00:00']);
 schedDbForget();
 
 // ---------------------------------------------------------------- 4. compare
@@ -683,6 +801,8 @@ schedDbForget();
  *   keys are compared sorted.
  * - schedRoomRows: an inactive room named only by a cloning review row is left out.
  * - schedLastClone: a section outside the slice is not listed as new.
+ * - schedAccountRequests: the system keeps only password-reset requests (no forwarding),
+ *   so only the sample's password resets are compared.
  */
 $normalise = [
     'schedTeacherRows' => static function (array $teachers, bool $sample): array {
@@ -712,6 +832,7 @@ $normalise = [
     'schedLastClone' => static fn(?array $c, bool $sample): ?array => $c === null ? null
         : ['new_sections' => array_values(array_diff($c['new_sections'], $outsideSlice))] + $c,
     'schedRoomRows' => static fn(array $rows, bool $sample): array => array_values(array_filter($rows, static fn(array $r): bool => !in_array($r['code'], $outsideRooms, true))),
+    'schedAccountRequests' => static fn(array $rows, bool $sample): array => array_values(array_filter($rows, static fn(array $r): bool => $r['type'] === 'Password reset')),
     'schedSpecialClassRows' => static fn(array $rows, bool $sample): array => array_map(static function (array $r): array {
         ksort($r);
         return $r;
@@ -747,6 +868,39 @@ $say(schedDbCurrentTeacherId() === schedCurrentTeacherId(), 'schedDbCurrentTeach
 $_SESSION['user_id'] = $userId['Ana Cruz'];
 $say(schedDbCurrentTeacherId() === 0, 'schedDbCurrentTeacherId() is 0 for a login with no teacher record');
 unset($_SESSION['user_id']);
+
+// Edge cases the sample cannot show, each inside a transaction that is rolled back.
+$edge = static function (string $label, callable $change, callable $check) use ($pdo, $say): void {
+    $pdo->beginTransaction();
+    try {
+        $change();
+        schedDbForget();
+        $say((bool) $check(), $label);
+    } catch (Throwable $e) {
+        $say(false, $label, $e->getMessage());
+    } finally {
+        $pdo->rollBack();
+        schedDbForget();
+    }
+};
+$edge('Setup checklist: time blocks not done when every block of the open term is switched off',
+    static fn() => $pdo->prepare('UPDATE scheduling_time_blocks SET is_active = 0 WHERE term_id = ?')->execute([$current['id']]),
+    static fn(): bool => schedDbSetupChecklist()[0]['done'] === false && schedDbSetupChecklist()[1]['done'] === true);
+$edge('Setup checklist: rooms not done when no room can be booked',
+    static fn() => $pdo->exec("UPDATE scheduling_rooms SET status = 'under_repair' WHERE status = 'available'"),
+    static fn(): bool => schedDbSetupChecklist()[1]['done'] === false && schedDbSetupChecklist()[0]['done'] === true);
+$firstFail = schedFailedSignIns()[0] ?? null;
+if ($firstFail) {
+    $earlier = date('Y-m-d 10:00:00', strtotime(schedToday() . ' -3 days'));
+    $edge('Failed sign-ins: the same account on an earlier day is a line of its own',
+        static fn() => $insert('activity_logs', ['user_id' => $emailUser[$firstFail['account']], 'role_key' => 'faculty', 'action' => 'login_failed',
+                                                 'detail' => 'Invalid password', 'created_at' => $earlier]),
+        static fn(): bool => schedDbFailedSignIns() === array_merge(
+            array_values(array_filter(schedFailedSignIns(), static fn(array $f): bool => $f['at'] > substr($earlier, 0, 16))),
+            [['at' => substr($earlier, 0, 16), 'account' => $firstFail['account'], 'attempts' => 1, 'locked' => false]],
+            array_values(array_filter(schedFailedSignIns(), static fn(array $f): bool => $f['at'] < substr($earlier, 0, 16))),
+        ));
+}
 
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';

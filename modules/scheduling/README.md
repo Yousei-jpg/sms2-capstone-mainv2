@@ -153,6 +153,10 @@ signed-in user's full name); third slice: `schedSpecialClassRows()`, `schedAbsen
 mode until Faculty Management sends duties in the API phase); fourth slice: `schedCloneSource()`,
 `schedLastClone()`, `schedExamPeriods()`, `schedExamJob()` and `schedCalendarFeed()`.
 `schedExamTimetable()` stays derived (worked out from the rows) until the exam solver saves its result.
+Fifth slice: `schedSetupChecklist()`, `schedAutoAssignProposal()`, and the Super Admin dashboard's
+`schedAccountCounts()`, `schedSignInsPerDay()`, `schedAuditCountsByRole()`, `schedFailedSignIns()` and
+`schedAccountRequests()`. Still from the sample: the AI sources, `schedRoomUseHistory()`,
+`schedRoomClosureHistory()` and `schedReturnStats()` (they need history the tables do not keep yet).
 
 Notes on the second slice:
 
@@ -208,6 +212,26 @@ Notes on the fourth slice:
 - `check-db-source.php` also checks `schedCloneSource()` for every term and `schedCalendarFeed()` for
   every teacher, and leaves out of the room list an inactive room that only an old term's row uses.
 
+Notes on the fifth slice:
+
+- Setup checklist: time blocks are done when the open term has an active block, rooms when a room can
+  be booked (`available`), the clone when the working version was copied from a closed term.
+- Auto-Assign: the newest finished (`done`) job of the working version. P11 shows no job alert or
+  proposal when there is none (`schedAutoAssignProposal()` returns null). The solver writes its result
+  into `result_payload` as JSON: `rows_total`, `proposed`, `locked_kept`, `hard`, `soft`, and `rows`
+  (each `section_subject_id`, `faculty_id`, `room_id`, `time_block_id`, `result` = proposed / soft /
+  locked); a row whose section subject, room or block is gone is left out.
+- Super Admin dashboard (system tables): active accounts = `users` with status `active` for the five
+  roles; sign-ins = the activity log's `login` entries per day (14 days); actions by role = the activity
+  log of the last 7 days without sign-in entries (`login`, `logout`, `login_failed`, `lockout`); failed
+  sign-ins = `login_failed` entries per account and day (locked = a `lockout` that day; a login with no
+  account shows as "Unknown account"); account requests = pending `password_reset_requests`. The system
+  has no new-account or role-change requests and no forwarding, so none shows as forwarded.
+- The unused `schedRecentActivity()` was removed.
+- `check-db-source.php` compares only the sample's password-reset requests, and checks three cases the
+  sample cannot show inside a rolled-back transaction (no active block, no bookable room, the same
+  account failing on two days).
+
 | Function | Source |
 |---|---|
 | `schedCurrentTerm()`, `schedTerms()` | `scheduling_academic_terms` |
@@ -219,7 +243,7 @@ Notes on the fourth slice:
 | `schedTeacherRows()` | `scheduling_faculty` (+ `title`, change 17), `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
 | `schedScheduleRowsSource()` | `scheduling_schedule_entries` + `scheduling_schedule_entry_meetings` |
 | `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types`, `scheduling_schedules.last_conflict_check_at` (change 19) |
-| `schedAutoAssignProposal()` | `scheduling_solver_jobs` (+ the job's proposal) |
+| `schedAutoAssignProposal()` | `scheduling_solver_jobs` (job_type `auto_assign`, `result_payload`) + `scheduling_solver_job_sections` |
 | `schedSpecialClassRows()` | `scheduling_special_classes` + `scheduling_special_class_meetings` (status `pending` = submitted; `title` = subject code + kind) |
 | `schedPublishedVersions()` | `scheduling_schedules` where `status` is published or archived |
 | `schedCurrentTeacherId()` | `scheduling_faculty` where `user_id` = the signed-in user |
@@ -230,8 +254,9 @@ Notes on the fourth slice:
 | `schedExamPeriods()`, `schedExamJob()` | `scheduling_exam_periods`, `scheduling_solver_jobs` (job_type `exam_timetable`) |
 | `schedExamTimetable()` | `scheduling_exams` + `scheduling_exam_rooms` (the solver's result). The sample places exams first-fit from the rows |
 | `schedCalendarFeed()` | `scheduling_calendar_tokens` (see change 10) |
-| `schedAccountCounts()`, `schedRecentActivity()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, the activity log, sign-in attempts and account requests of the system (User Management) |
-| `schedSignInsPerDay()`, `schedAuditCountsByRole()` | successful sign-ins per day (14 days); activity-log entries per role (7 days) |
+| `schedAccountCounts()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, `activity_logs` (`login_failed`, `lockout`), `password_reset_requests` of the system (User Management) |
+| `schedSignInsPerDay()`, `schedAuditCountsByRole()` | `activity_logs`: `login` entries per day (14 days); entries per role without sign-ins (7 days) |
+| `schedSetupChecklist()` | active time blocks of the open term, bookable rooms, `scheduling_schedules.cloned_from_schedule_id` |
 | `schedAiModels()` | `scheduling_ai_models` (new table from the Dashboards and AI design: one row per version; the active one per model) |
 | `schedAiModelDetails()` | `scheduling_ai_models` (every version of a model) + the test results and drivers saved by its training job |
 | `schedAiTrainingJobs()` | `scheduling_solver_jobs` (job_type `ai_training`, see change 13) |

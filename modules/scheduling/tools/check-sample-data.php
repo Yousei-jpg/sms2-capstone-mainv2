@@ -369,10 +369,7 @@ foreach (schedTerms() as $t) {
     }
 }
 
-// 14. Super Admin dashboard: activity happened before now and matches the rows it names.
-foreach (schedRecentActivity() as $act) {
-    if ($act['at'] > schedNow()) { $err("Activity '{$act['action']}' is in the future"); }
-}
+// 14. Super Admin dashboard: nothing happened after now; availability matches the teachers.
 foreach (schedSectionRows() as $code => $s) {
     if ($s['submitted_at'] && $s['submitted_at'] > schedNow()) { $err("$code submitted in the future"); }
 }

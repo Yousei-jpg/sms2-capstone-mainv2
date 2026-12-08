@@ -595,9 +595,15 @@ function schedLastConflictCheck(): string
 
 // ================================================================ SOURCE: Auto-Assign
 
-/** The latest finished Auto-Assign job and its proposal (scheduling_solver_jobs). */
-function schedAutoAssignProposal(): array
+/**
+ * The latest finished Auto-Assign job of the working version and its proposal
+ * (scheduling_solver_jobs). null = no job has finished yet.
+ */
+function schedAutoAssignProposal(): ?array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAutoAssignProposal();
+    }
     return [
         'job_id' => 57, 'finished_at' => '2026-07-20 07:40', 'seconds' => 41,
         'sections' => ['BSIT-41006', 'BSIT-41008', 'BSIT-42001', 'BSIT-42005'],
@@ -802,9 +808,16 @@ function schedTeacherNoticeRows(): array
     ];
 }
 
-/** Admin setup checklist items. */
+/**
+ * Admin setup checklist items. Database: time blocks and rooms are done when the open term
+ * has an active block and the campus a room that can be booked; the clone when the open
+ * term's working version was copied from a closed term.
+ */
 function schedSetupChecklist(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSetupChecklist();
+    }
     return [
         ['task' => 'Time blocks', 'done' => true, 'page' => 'time-block-customizer', 'page_label' => 'Time Block Customizer', 'detail' => null],
         ['task' => 'Rooms', 'done' => true, 'page' => 'room-management', 'page_label' => 'Room Management', 'detail' => null],
@@ -954,11 +967,14 @@ function schedNow(): string
 }
 
 /**
- * Active accounts per role (users, is_active = 1). Back end: GROUP BY role.
+ * Active accounts per role of the module (users with status active), every role listed.
  * Staff and Faculty follow the sample's encoders and teachers so every page agrees.
  */
 function schedAccountCounts(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAccountCounts();
+    }
     return [
         'superadmin' => 1,
         'sms_admin' => 2,
@@ -968,28 +984,16 @@ function schedAccountCounts(): array
     ];
 }
 
-/** Latest audit entries (activity logs), newest first. role null = the system or an unknown user. */
-function schedRecentActivity(): array
-{
-    return [
-        ['at' => '2026-07-20 09:02', 'user' => 'System', 'role' => null, 'action' => 'Leave received from Faculty Management: Prof. Mark Villanueva, Wed 26 Aug'],
-        ['at' => '2026-07-20 08:41', 'user' => 'System', 'role' => null, 'action' => 'AI training job #59 finished (Teacher match recommender v3, waiting for a decision)'],
-        ['at' => '2026-07-20 08:29', 'user' => 'Dr. Elena Ramos', 'role' => 'academic_officer', 'action' => 'Ran the full conflict check'],
-        ['at' => '2026-07-20 08:24', 'user' => 'Ana Cruz', 'role' => 'staff', 'action' => 'Submitted BSIT-41003 for review'],
-        ['at' => '2026-07-20 08:12', 'user' => 'System', 'role' => null, 'action' => 'Exam solver job #58 finished (Prelim trial on the draft)'],
-        ['at' => '2026-07-20 07:40', 'user' => 'System', 'role' => null, 'action' => 'Auto-Assign job #57 finished (4 sections)'],
-        ['at' => '2026-07-20 07:25', 'user' => 'Nina Torres', 'role' => 'staff', 'action' => 'Submitted special class HM205 lab'],
-        ['at' => '2026-07-19 21:14', 'user' => 'Unknown', 'role' => null, 'action' => '5 failed sign-ins for j.reyes@bcp.edu.ph'],
-        ['at' => '2026-07-19 14:10', 'user' => 'Carlo Santos', 'role' => 'staff', 'action' => 'Submitted special class CJ311 petition'],
-    ];
-}
-
 /**
- * Failed sign-ins (login attempts), newest first: [at, account, attempts, locked].
+ * Failed sign-ins of the last 7 days, newest first: [at, account, attempts, locked].
  * locked = the account was locked after these attempts (5 in a row).
+ * Database: the activity log's login_failed and lockout entries, one line per account and day.
  */
 function schedFailedSignIns(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbFailedSignIns();
+    }
     return [
         ['at' => '2026-07-20 07:58', 'account' => 'm.villanueva@bcp.edu.ph', 'attempts' => 2, 'locked' => false],
         ['at' => '2026-07-19 21:14', 'account' => 'j.reyes@bcp.edu.ph', 'attempts' => 5, 'locked' => true],
@@ -999,10 +1003,13 @@ function schedFailedSignIns(): array
 
 /**
  * Successful sign-ins per day for the last 14 days, oldest first ('Y-m-d' => count).
- * The last day is today so far. Back end: COUNT(*) of successful login attempts GROUP BY DATE.
+ * The last day is today so far. Database: the activity log's login entries per day.
  */
 function schedSignInsPerDay(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSignInsPerDay();
+    }
     $counts = [16, 18, 15, 17, 9, 2, 19, 18, 17, 21, 19, 10, 3, 10];
     $out = [];
     foreach ($counts as $i => $n) {
@@ -1012,11 +1019,14 @@ function schedSignInsPerDay(): array
 }
 
 /**
- * Audit-log entries per role over the last 7 days (today included), role => count.
- * Back end: COUNT(*) of the activity log GROUP BY the user's role.
+ * Audit-log entries per role over the last 7 days (today included), role => count, most first.
+ * Database: the activity log of the module's roles, sign-ins and sign-outs left out.
  */
 function schedAuditCountsByRole(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAuditCountsByRole();
+    }
     return ['staff' => 436, 'academic_officer' => 118, 'sms_admin' => 41, 'faculty' => 27, 'superadmin' => 9];
 }
 
@@ -1287,9 +1297,16 @@ function schedTeacherMatchBest(): array
     ];
 }
 
-/** Open account requests (new account, password reset, role change). forwarded = sent on by the Admin. */
+/**
+ * Open account requests (new account, password reset, role change). forwarded = sent on by the Admin.
+ * Database: the system keeps only password-reset requests (password_reset_requests, pending),
+ * which the module's Admin decides, so none is forwarded.
+ */
 function schedAccountRequests(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAccountRequests();
+    }
     return [
         ['type' => 'New account', 'for' => 'Ms. Lea Santos (Staff)', 'at' => '2026-07-18 10:20', 'forwarded' => true],
         ['type' => 'Role change', 'for' => 'Ms. Rina Flores → Academic Officer', 'at' => '2026-07-19 09:15', 'forwarded' => true],

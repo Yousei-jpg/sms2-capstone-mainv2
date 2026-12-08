@@ -923,3 +923,205 @@ function schedDbCalendarFeed(int $teacherId): ?array
         ];
     });
 }
+
+// ================================================================ setup checklist and Auto-Assign
+
+function schedDbSetupChecklist(): array
+{
+    return schedDbMemo('setup_checklist', static function (): array {
+        $count = static fn(string $sql, array $params = []): int => (int) schedDbRows($sql, $params)[0]['n'];
+        $clone = schedDbLastClone();
+        $detail = null;
+        if ($clone !== null) {
+            $from = null;
+            foreach (schedDbTerms() as $t) {
+                if ($t['id'] === $clone['from_term_id']) {
+                    $from = $t;
+                }
+            }
+            $detail = ($from ? str_replace(' · ', ' ', schedTermLabel($from, true)) : 'Last term')
+                . ' cloned as drafts · ' . date('j M', strtotime($clone['at']));
+        }
+        $blocks = $count('SELECT COUNT(*) AS n FROM scheduling_time_blocks WHERE term_id = ? AND is_active = 1', [schedDbTermId()]);
+        $rooms = $count("SELECT COUNT(*) AS n FROM scheduling_rooms WHERE status = 'available'");
+        return [
+            ['task' => 'Time blocks', 'done' => $blocks > 0, 'page' => 'time-block-customizer', 'page_label' => 'Time Block Customizer', 'detail' => null],
+            ['task' => 'Rooms', 'done' => $rooms > 0, 'page' => 'room-management', 'page_label' => 'Room Management', 'detail' => null],
+            ['task' => 'Clone last term', 'done' => $clone !== null, 'page' => 'schedule-cloning-tool', 'page_label' => 'Schedule Cloning Tool', 'detail' => $detail],
+        ];
+    });
+}
+
+/**
+ * The latest finished Auto-Assign job of the working version. Its result_payload (written by
+ * the solver) holds the counts and the proposed rows as ids:
+ *   {"rows_total": 26, "proposed": 24, "locked_kept": 2, "hard": 0, "soft": 3,
+ *    "rows": [{"section_subject_id": 1, "faculty_id": 4, "room_id": 3, "time_block_id": 2,
+ *              "result": "proposed" | "soft" | "locked"}, …]}
+ * A row whose section subject, room or block no longer exists is left out.
+ */
+function schedDbAutoAssignProposal(): ?array
+{
+    return schedDbMemo('auto_assign', static function (): ?array {
+        $jobs = schedDbRows(
+            "SELECT id, finished_at, TIMESTAMPDIFF(SECOND, started_at, finished_at) AS seconds, result_payload
+               FROM scheduling_solver_jobs
+              WHERE job_type = 'auto_assign' AND status = 'done' AND schedule_id = ?
+              ORDER BY finished_at DESC, id DESC
+              LIMIT 1",
+            [schedDbScheduleId()]
+        );
+        if (!$jobs) {
+            return null;
+        }
+        $j = $jobs[0];
+        $p = json_decode((string) ($j['result_payload'] ?? ''), true);
+        $p = is_array($p) ? $p : [];
+        $sectionSubject = [];
+        foreach (schedDbRows(
+            'SELECT ss.id, sec.code AS section, s.code AS subject
+               FROM scheduling_section_subjects ss
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+               JOIN scheduling_subjects s ON s.id = ss.subject_id
+              WHERE sec.term_id = ?',
+            [schedDbTermId()]
+        ) as $r) {
+            $sectionSubject[(int) $r['id']] = [(string) $r['section'], (string) $r['subject']];
+        }
+        $rooms = array_column(schedDbRows('SELECT id, code FROM scheduling_rooms'), 'code', 'id');
+        $blocks = array_column(schedDbRows('SELECT id, label FROM scheduling_time_blocks WHERE term_id = ?', [schedDbTermId()]), 'label', 'id');
+        $rows = [];
+        foreach (is_array($p['rows'] ?? null) ? $p['rows'] : [] as $r) {
+            $ss = $sectionSubject[(int) ($r['section_subject_id'] ?? 0)] ?? null;
+            $room = $rooms[(int) ($r['room_id'] ?? 0)] ?? null;
+            $block = $blocks[(int) ($r['time_block_id'] ?? 0)] ?? null;
+            if ($ss === null || $room === null || $block === null) {
+                continue;
+            }
+            $rows[] = [$ss[0], $ss[1], (int) ($r['faculty_id'] ?? 0), (string) $room, (string) $block, (string) ($r['result'] ?? 'proposed')];
+        }
+        return [
+            'job_id' => (int) $j['id'],
+            'finished_at' => (string) schedDbMinute($j['finished_at']),
+            'seconds' => (int) ($j['seconds'] ?? 0),
+            'sections' => array_map('strval', array_column(schedDbRows(
+                'SELECT sec.code FROM scheduling_solver_job_sections js
+                   JOIN scheduling_sections sec ON sec.id = js.section_id
+                  WHERE js.job_id = ?
+                  ORDER BY sec.code',
+                [(int) $j['id']]
+            ), 'code')),
+            'rows_total' => (int) ($p['rows_total'] ?? count($rows)),
+            'proposed' => (int) ($p['proposed'] ?? 0),
+            'locked_kept' => (int) ($p['locked_kept'] ?? 0),
+            'hard' => (int) ($p['hard'] ?? 0),
+            'soft' => (int) ($p['soft'] ?? 0),
+            'rows' => $rows,
+        ];
+    });
+}
+
+// ================================================================ Super Admin dashboard (system tables)
+
+/** The module's roles the dashboard counts, in the order it lists them. */
+const SCHED_DASHBOARD_ROLES = ['superadmin', 'sms_admin', 'academic_officer', 'staff', 'faculty'];
+
+/** Activity-log actions of signing in and out (not counted as actions by role). */
+const SCHED_SIGN_IN_ACTIONS = ['login', 'logout', 'login_failed', 'lockout'];
+
+/** 'Y-m-d 00:00:00' of the day $days before today (negative = after). */
+function schedDbDayStart(int $days): string
+{
+    return date('Y-m-d', strtotime(schedToday() . ' ' . ($days >= 0 ? '-' : '+') . abs($days) . ' days')) . ' 00:00:00';
+}
+
+function schedDbAccountCounts(): array
+{
+    return schedDbMemo('account_counts', static function (): array {
+        $out = array_fill_keys(SCHED_DASHBOARD_ROLES, 0);
+        foreach (schedDbRows(
+            "SELECT role_key, COUNT(*) AS n FROM users
+              WHERE status = 'active' AND role_key IN (" . implode(', ', array_fill(0, count(SCHED_DASHBOARD_ROLES), '?')) . ')
+              GROUP BY role_key',
+            SCHED_DASHBOARD_ROLES
+        ) as $r) {
+            $out[(string) $r['role_key']] = (int) $r['n'];
+        }
+        return $out;
+    });
+}
+
+function schedDbSignInsPerDay(): array
+{
+    return schedDbMemo('sign_ins_per_day', static function (): array {
+        $out = [];
+        for ($i = 13; $i >= 0; $i--) {
+            $out[substr(schedDbDayStart($i), 0, 10)] = 0;
+        }
+        foreach (schedDbRows(
+            "SELECT DATE(created_at) AS d, COUNT(*) AS n FROM activity_logs
+              WHERE action = 'login' AND created_at >= ? AND created_at < ?
+              GROUP BY DATE(created_at)",
+            [schedDbDayStart(13), schedDbDayStart(-1)]
+        ) as $r) {
+            $out[(string) $r['d']] = (int) $r['n'];
+        }
+        return $out;
+    });
+}
+
+function schedDbAuditCountsByRole(): array
+{
+    return schedDbMemo('audit_counts_by_role', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            'SELECT role_key, COUNT(*) AS n FROM activity_logs
+              WHERE created_at >= ? AND created_at < ?
+                AND role_key IN (' . implode(', ', array_fill(0, count(SCHED_DASHBOARD_ROLES), '?')) . ')
+                AND action NOT IN (' . implode(', ', array_fill(0, count(SCHED_SIGN_IN_ACTIONS), '?')) . ')
+              GROUP BY role_key
+              ORDER BY n DESC, role_key',
+            array_merge([schedDbDayStart(6), schedDbDayStart(-1)], SCHED_DASHBOARD_ROLES, SCHED_SIGN_IN_ACTIONS)
+        ) as $r) {
+            $out[(string) $r['role_key']] = (int) $r['n'];
+        }
+        return $out;
+    });
+}
+
+function schedDbFailedSignIns(): array
+{
+    return schedDbMemo('failed_sign_ins', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT MAX(l.created_at) AS at, u.email, SUM(l.action = 'login_failed') AS attempts, MAX(l.action = 'lockout') AS locked
+               FROM activity_logs l
+               LEFT JOIN users u ON u.id = l.user_id
+              WHERE l.action IN ('login_failed', 'lockout') AND l.created_at >= ? AND l.created_at < ?
+              GROUP BY l.user_id, u.email, DATE(l.created_at)
+             HAVING attempts > 0
+              ORDER BY at DESC, l.user_id",
+            [schedDbDayStart(6), schedDbDayStart(-1)]
+        ) as $r) {
+            $out[] = ['at' => (string) schedDbMinute($r['at']), 'account' => (string) ($r['email'] ?? 'Unknown account'),
+                      'attempts' => (int) $r['attempts'], 'locked' => (bool) (int) $r['locked']];
+        }
+        return $out;
+    });
+}
+
+function schedDbAccountRequests(): array
+{
+    return schedDbMemo('account_requests', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT r.created_at, u.email FROM password_reset_requests r
+               JOIN users u ON u.id = r.user_id
+              WHERE r.status = 'pending'
+              ORDER BY r.created_at, r.id"
+        ) as $r) {
+            $out[] = ['type' => 'Password reset', 'for' => (string) $r['email'], 'at' => (string) schedDbMinute($r['created_at']), 'forwarded' => false];
+        }
+        return $out;
+    });
+}
