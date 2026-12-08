@@ -1047,6 +1047,9 @@ function schedAuditCountsByRole(): array
  */
 function schedAiModels(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAiModels();
+    }
     return [
         'demand' => ['name' => 'Section demand forecast', 'short' => 'Demand', 'version' => 3, 'status' => 'active',
             'metric' => 'off_by', 'score' => 0.5, 'rule_score' => 1.2, 'rule' => 'Same term last year',
@@ -1088,6 +1091,9 @@ const SCHED_AI_FAIR_SHARE_MAX = 10;
  */
 function schedAiModelDetails(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAiModelDetails();
+    }
     $sa = 'Roberto Lim';
     $testTerm = 'AY 2025-2026 · 2nd Semester';
     return [
@@ -1188,6 +1194,9 @@ function schedAiModelDetails(): array
  */
 function schedAiTrainingJobs(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAiTrainingJobs();
+    }
     return [
         ['job_id' => 59, 'model' => 'teacher_match', 'version' => 3, 'status' => 'finished',
          'started_at' => '2026-07-20 08:40', 'finished_at' => '2026-07-20 08:41', 'by' => 'Roberto Lim',
@@ -1224,6 +1233,9 @@ function schedRoomUseHistory(): array
  */
 function schedSectionForecast(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSectionForecast();
+    }
     return [
         'term' => ['academic_year' => '2026-2027', 'semester' => '2nd'],
         'same_term_last_year' => 2,
@@ -1257,6 +1269,9 @@ const SCHED_RISK_MEDIUM = 30;
  */
 function schedReturnRiskScores(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbReturnRiskScores();
+    }
     return [
         'BSIT-41005' => 61, 'BSIT-42004' => 52, 'BSIT-42003' => 47, 'BSCS-41002' => 44, 'BSCS-42002' => 41,
         'BSCrim-42001' => 38, 'BSIT-42001' => 34, 'BSIT-42002' => 31, 'BSIT-42006' => 29, 'BSBA-41005' => 27,
@@ -1288,6 +1303,9 @@ function schedReturnStats(): array
  */
 function schedTeacherSuggestions(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTeacherSuggestions();
+    }
     return [
         ['section' => 'BSIT-41006', 'subject' => 'IT302', 'candidates' => [[3, 88, 4], [2, 74, 6]]],
     ];
@@ -1305,6 +1323,9 @@ const SCHED_MATCH_FAIR = 60;
  */
 function schedTeacherMatchBest(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTeacherMatchBest();
+    }
     return [
         'GE301' => 82, 'GE302' => 82, 'GE303' => 77, 'GE305' => 80, 'PE301' => 91, 'PE302' => 90,
         'IT221' => 72, 'IT222' => 64, 'IT231' => 83, 'IT301' => 84, 'IT302' => 88, 'IT303' => 86,
@@ -2483,12 +2504,21 @@ function schedAiModelBeatsRule(array $m): bool
 /** True when a model was trained on fewer rows than recommended (shown as "Low data"). */
 function schedAiModelLowData(array $m): bool
 {
-    return $m['rows'] < $m['rows_recommended'];
+    return $m['status'] !== 'none' && $m['rows'] < $m['rows_recommended'];
+}
+
+/** A model's short name and version, e.g. 'Demand v3'; just the name when it has no version yet. */
+function schedAiModelLabel(array $m): string
+{
+    return $m['short'] . ($m['version'] > 0 ? ' v' . $m['version'] : '');
 }
 
 /** A model's score next to its rule, e.g. "0.5 vs 1.2 off", "81% vs 58%", "0.74 vs 0.50". */
 function schedAiScoreText(array $m): string
 {
+    if ($m['status'] === 'none') {
+        return '—';
+    }
     return match ($m['metric']) {
         'off_by' => number_format($m['score'], 1) . ' vs ' . number_format($m['rule_score'], 1) . ' off',
         'top3' => $m['score'] . '% vs ' . $m['rule_score'] . '%',
@@ -2692,7 +2722,7 @@ function schedRoomForecast(): ?array
     $f = schedSectionForecast();
     $last = schedRoomUseHistory()[$f['same_term_last_year']] ?? null;
     $term = schedCurrentTerm();
-    if ($last === null || $term === null || $last['sections'] === 0) {
+    if ($last === null || $term === null || $last['sections'] === 0 || !$f['programs']) {
         return null;
     }
     $total = array_sum(array_column($f['programs'], 0));

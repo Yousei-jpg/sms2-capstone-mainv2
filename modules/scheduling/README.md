@@ -156,7 +156,11 @@ mode until Faculty Management sends duties in the API phase); fourth slice: `sch
 Fifth slice: `schedSetupChecklist()`, `schedAutoAssignProposal()`, and the Super Admin dashboard's
 `schedAccountCounts()`, `schedSignInsPerDay()`, `schedAuditCountsByRole()`, `schedFailedSignIns()` and
 `schedAccountRequests()`. Sixth slice (needs changes 20–22 below): `schedRoomClosureHistory()`,
-`schedRoomUseHistory()` and `schedReturnStats()`. Still from the sample: the AI sources.
+`schedRoomUseHistory()` and `schedReturnStats()`. Seventh slice (needs change 23): the AI sources
+`schedAiModels()`, `schedAiModelDetails()`, `schedAiTrainingJobs()`, `schedSectionForecast()`,
+`schedReturnRiskScores()`, `schedTeacherSuggestions()` and `schedTeacherMatchBest()`. **Every source now
+has a database version** (step 2 is complete). What stays empty in database mode until the API phase:
+Faculty Management duties, suggested conflict fixes, and the Train form's data choices.
 
 Notes on the second slice:
 
@@ -248,6 +252,27 @@ Notes on the sixth slice:
 - The test loader adds sections of the old program to the closed terms to match the sample's section
   counts, and spreads the sample's 312 reviews over the closed terms' sections.
 
+Notes on the seventh slice:
+
+- What each model is (name, simple rule, what it predicts, data source, Train-form methods, rows
+  recommended) is `SCHED_AI_MODEL_INFO` in `db-source.php`; the checker compares it with the sample.
+- A model shows its active version. With none active it shows Off with the newest version that was in use
+  (a roll back makes an older version active again); with no version at all its status is `none`: the
+  pages say "Not trained" / "no version yet" instead of "v0", and it never shows Low data.
+- Training jobs: `settings_json` holds the method; `result_payload` holds `measures` and `fair_share`. The
+  decision is null while the version the job made (`scheduling_ai_models.training_job_id`) is a
+  candidate, then `activated` or `kept`.
+- Predictions are read only from the model's active version: demand per program (the forecast is for
+  the regular term after the open one), return risk per submission of the working version, teacher match
+  per empty row (target type `section_subject`, change 23; `reasons_json.terms_taught` from Teaching
+  History). The best match of a subject is the highest top candidate among its empty rows.
+- The Train form's data choices come from the training data the Python service holds (API phase): in
+  database mode the list is empty, the form says so and Start training is disabled.
+- The pages also say "No forecast yet" when the demand model has no prediction for next term.
+- `check-db-source.php` compares the teacher-match subjects sorted (pages look them up), only the
+  sample's suggestion rows, and the details without the Train-form data; four rolled-back cases check
+  a roll back, a model switched off, and an activated or kept training job.
+
 | Function | Source |
 |---|---|
 | `schedCurrentTerm()`, `schedTerms()` | `scheduling_academic_terms` |
@@ -273,16 +298,16 @@ Notes on the sixth slice:
 | `schedAccountCounts()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, `activity_logs` (`login_failed`, `lockout`), `password_reset_requests` of the system (User Management) |
 | `schedSignInsPerDay()`, `schedAuditCountsByRole()` | `activity_logs`: `login` entries per day (14 days); entries per role without sign-ins (7 days) |
 | `schedSetupChecklist()` | active time blocks of the open term, bookable rooms, `scheduling_schedules.cloned_from_schedule_id` |
-| `schedAiModels()` | `scheduling_ai_models` (new table from the Dashboards and AI design: one row per version; the active one per model) |
-| `schedAiModelDetails()` | `scheduling_ai_models` (every version of a model) + the test results and drivers saved by its training job |
-| `schedAiTrainingJobs()` | `scheduling_solver_jobs` (job_type `ai_training`, see change 13) |
+| `schedAiModels()` | `scheduling_ai_models` (one row per version: the active one per model, else the newest used; status `none` when never trained) + `SCHED_AI_MODEL_INFO` |
+| `schedAiModelDetails()` | `scheduling_ai_models` (every version of a model; `test_results_json`, `drivers_json` of the shown one) |
+| `schedAiTrainingJobs()` | `scheduling_solver_jobs` (job_type `ai_training`, see change 13; `settings_json`, `result_payload`) + the version it made |
 | `schedRoomUseHistory()` | `scheduling_term_room_use` (change 21: booked and open hours per room group, saved when the term closes) + the term's sections |
 | `schedRoomClosureHistory()` | `scheduling_conflicts` of type `room_unavailable` by `room_id` (change 20), rooms closed now |
 | `schedSectionForecast()` | `scheduling_ai_predictions` of the demand model (sections per program next term, with a range) |
-| `schedReturnRiskScores()` | `scheduling_ai_predictions` of the return-risk model (target type section: % chance of being returned) |
+| `schedReturnRiskScores()` | `scheduling_ai_predictions` of the return-risk model (target type `section_submission`: % chance of being returned) |
 | `schedReturnStats()` | `scheduling_section_reviews` (change 22) of the last full academic year: reviews, returns, returns per reason, average review days |
 | `schedTeacherSuggestions()` | `scheduling_ai_predictions` of the teacher-match model (empty row → best teachers with match %); terms taught from Faculty Management's Teaching History |
-| `schedTeacherMatchBest()` | `scheduling_ai_predictions` of the teacher-match model (target type row: the best teacher's match % per empty row; null = no qualified teacher within the limit) |
+| `schedTeacherMatchBest()` | `scheduling_ai_predictions` of the teacher-match model (target type `section_subject`, change 23: the best teacher's match % per empty row; null = no qualified teacher within the limit) |
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
 | `schedToday()`, `schedNow()`, `schedCurrentStaffName()` | `date('Y-m-d')`, `date('Y-m-d H:i')`, the signed-in user |
 
@@ -364,3 +389,9 @@ Three dashboard values need history the tables did not keep. Safe to run again; 
 22. New table `scheduling_section_reviews` (submission, decision approved / returned, return reason and
     comment, sent at, reviewed by and at): one row per review, so the return statistics and the
     return-risk model see every return, also of sections approved later.
+
+### Teacher match for empty rows (migration `database/2026-12-08-scheduling-ai-prediction-target.sql`)
+
+23. `scheduling_ai_predictions.target_type`: add `'section_subject'`. The teacher-match model ranks
+    teachers for an empty row, a section's subject with no schedule entry yet, so the prediction points at
+    `scheduling_section_subjects`.

@@ -57,7 +57,7 @@ $term = schedCurrentTerm();
 if ($view === 'admin' && $term !== null) {
     $adm = ['use' => schedRoomUseNow(), 'map' => schedRoomHeatmap(), 'forecast' => schedRoomForecast(),
             'insights' => schedAdminOverviewInsights(), 'last_year_term' => schedSameTermLastYear($term),
-            'sections_now' => schedSectionCounts()['total'], 'demand_version' => schedAiModels()['demand']['version'] ?? 0];
+            'sections_now' => schedSectionCounts()['total'], 'demand_label' => schedAiModelLabel(schedAiModels()['demand'])];
     $counts = schedSectionCounts();
     $stillComing = $counts['approved'] < $counts['total'] ? 'drafts still coming in' : 'all sections approved';
     $ly = $adm['last_year_term'] ? schedRoomUseOfTerm($adm['last_year_term']['id']) : null;
@@ -114,7 +114,7 @@ if (($_GET['export'] ?? '') === 'csv' && $adm !== null && schedAccess('overview'
     $out[] = ['Use by room type', 'All rooms together', $adm['use']['all']['pct'] . '%', round($adm['use']['all']['booked'], 1) . ' of ' . round($adm['use']['all']['open']) . ' hours a week'];
     if ($adm['forecast']) {
         $fc = $adm['forecast'];
-        $out[] = ['Next term forecast (AI · Demand v' . $adm['demand_version'] . ') · ' . $adm['forecast_term'], 'Sections', $fc['total'], 'range ' . $fc['low'] . '–' . $fc['high'] . ' · ' . $fc['last_year'] . ' in ' . $adm['forecast_last_year_label']];
+        $out[] = ['Next term forecast (AI · ' . $adm['demand_label'] . ') · ' . $adm['forecast_term'], 'Sections', $fc['total'], 'range ' . $fc['low'] . '–' . $fc['high'] . ' · ' . $fc['last_year'] . ' in ' . $adm['forecast_last_year_label']];
         foreach (schedSectionForecast()['programs'] as $prog => [$p, $lo, $hi]) {
             $out[] = ['Next term forecast · sections per program', $prog, $p, 'range ' . $lo . '–' . $hi];
         }

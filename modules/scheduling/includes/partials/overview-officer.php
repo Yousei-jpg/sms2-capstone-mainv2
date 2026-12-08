@@ -14,7 +14,7 @@ $tab = $aiTabAllowed && ($_GET['tab'] ?? '') === 'ai' ? 'ai' : 'overview';
 $models = schedAiModels();
 $aiOn = static fn(string $key): bool => ($models[$key]['status'] ?? '') === 'active';
 $aiBadge = static fn(string $key): string => isset($models[$key]) ? '<span class="badge rounded-pill text-bg-light border">' . smsIcon('ti-brain', ['aria-hidden' => 'true'])
-    . ' AI · ' . e($models[$key]['short']) . ' v' . (int) $models[$key]['version'] . (schedAiModelLowData($models[$key]) ? ' · low data' : '') . '</span>' : '';
+    . ' AI · ' . e(schedAiModelLabel($models[$key])) . (schedAiModelLowData($models[$key]) ? ' · low data' : '') . '</span>' : '';
 $items = schedReviewItems();
 $waitingSections = count(array_filter($items, static fn(array $i): bool => $i['status'] === 'submitted' && $i['kind'] === 'section'));
 $waitingSpecial = count(array_filter($items, static fn(array $i): bool => $i['status'] === 'submitted' && $i['kind'] === 'special'));
@@ -341,12 +341,14 @@ $waitingSpecial = count(array_filter($items, static fn(array $i): bool => $i['st
                     <div class="sched-card-head">
                         <div>
                             <h2 id="sched-ai-demand-h"><?= smsIcon('ti-chart-dots', ['aria-hidden' => 'true']) ?> Sections needed next term</h2>
-                            <span class="sched-sub"><?= e($fcTerm) ?> · <?= $fcTotal[0] ?> forecast vs <?= $fcTotal[3] ?> now</span>
+                            <span class="sched-sub"><?= e($fcTerm) ?><?= $fcRows ? ' · ' . $fcTotal[0] . ' forecast vs ' . $fcTotal[3] . ' now' : '' ?></span>
                         </div>
                         <?= $aiBadge($fc['model']) ?>
                     </div>
                     <?php if (!$aiOn($fc['model'])): ?>
                         <p class="text-muted small mb-0">The demand model is switched off.</p>
+                    <?php elseif (!$fcRows): ?>
+                        <p class="text-muted small mb-0">No forecast yet: the demand model has not predicted next term.</p>
                     <?php else: ?>
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-2 flex-wrap">
                             <div class="sched-legend" aria-hidden="true">

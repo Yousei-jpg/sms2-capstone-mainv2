@@ -31,7 +31,7 @@ $matchModel = $models['teacher_match'] ?? null;
 $riskOn = $riskModel !== null && $riskModel['status'] === 'active';
 $matchOn = $matchModel !== null && $matchModel['status'] === 'active';
 $aiBadge = static fn(array $m, bool $low = false): string => '<span class="badge rounded-pill text-bg-light border">' . smsIcon('ti-brain', ['aria-hidden' => 'true'])
-    . ' AI · ' . e($m['short']) . ' v' . (int) $m['version'] . ($low ? ' · low data' : '') . '</span>';
+    . ' AI · ' . e(schedAiModelLabel($m)) . ($low ? ' · low data' : '') . '</span>';
 $submittedUrl = schedPageUrl('submitted-drafts');
 
 // Return risk: my drafts and returned sections, Medium or High first.

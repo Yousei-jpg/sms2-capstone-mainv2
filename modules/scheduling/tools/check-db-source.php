@@ -134,6 +134,13 @@ $pairs = [
     'schedRoomClosureHistory' => 'schedDbRoomClosureHistory',
     'schedRoomUseHistory' => 'schedDbRoomUseHistory',
     'schedReturnStats' => 'schedDbReturnStats',
+    'schedAiModels' => 'schedDbAiModels',
+    'schedAiModelDetails' => 'schedDbAiModelDetails',
+    'schedAiTrainingJobs' => 'schedDbAiTrainingJobs',
+    'schedSectionForecast' => 'schedDbSectionForecast',
+    'schedReturnRiskScores' => 'schedDbReturnRiskScores',
+    'schedTeacherSuggestions' => 'schedDbTeacherSuggestions',
+    'schedTeacherMatchBest' => 'schedDbTeacherMatchBest',
 ];
 
 // ---------------------------------------------------------------- 2. empty tables
@@ -151,6 +158,11 @@ foreach ($pairs as $sampleFn => $dbFn) {
             'schedDbConflictTypes' => count($value) === 13, // reference rows from the schema migration
             'schedDbLastConflictCheck' => $value === '',
             'schedDbReturnStats' => $value === ['label' => '', 'reviewed' => 0, 'returned' => 0, 'avg_review_days' => null, 'reasons' => []],
+            'schedDbAiModels' => array_keys($value) === array_keys(SCHED_AI_MODEL_INFO) && array_unique(array_column($value, 'status')) === ['none'],
+            'schedDbAiModelDetails' => array_keys($value) === array_keys(SCHED_AI_MODEL_INFO) && !array_filter($value, static fn(array $d): bool => $d['versions'] || $d['test']),
+            'schedDbSectionForecast' => $value['term'] === null && $value['programs'] === [],
+            // The empty rows come from the sections (sample-mode helpers here): none is ranked.
+            'schedDbTeacherMatchBest' => array_filter($value, static fn(?int $v): bool => $v !== null) === [],
             default => $value === [],
         };
         $say($ok, "$dbFn() on empty tables", $ok ? '' : 'unexpected: ' . json_encode($value));
@@ -796,6 +808,99 @@ if ($auto) {
     $insert('scheduling_solver_jobs', $autoRow($auto['job_id'] + 203, $oldScheduleId, 'done', date('Y-m-d H:i:s', strtotime($finished) + 900), 5, $payload));
 }
 
+// AI models: every version of each model (the shown one carries its test results and drivers),
+// made by the Super Admin who trained them; the pending training job and the version it made.
+$aiModels = schedAiModels();
+$aiDetails = schedAiModelDetails();
+$trainer = [];
+$trainerId = static function (string $name) use (&$trainer, $insert, $lastId): int {
+    if (!isset($trainer[$name])) {
+        $login = 'trainer' . (count($trainer) + 1);
+        $insert('users', ['username' => $login, 'email' => $login . '@example.test', 'password_hash' => '!', 'full_name' => $name, 'role_key' => 'superadmin']);
+        $trainer[$name] = $lastId();
+    }
+    return $trainer[$name];
+};
+$jobOfVersion = [];
+foreach (schedAiTrainingJobs() as $job) {
+    $jobOfVersion[$job['model'] . '|' . $job['version']] = $job;
+    $insert('scheduling_solver_jobs', [
+        'id' => $job['job_id'], 'job_type' => 'ai_training', 'model_key' => $job['model'], 'status' => $job['status'] === 'finished' ? 'done' : $job['status'],
+        'input_revision' => 0, 'settings_json' => json_encode(['method' => $job['method']]),
+        'result_payload' => json_encode(['measures' => $job['measures'], 'fair_share' => $job['fair_share']]),
+        'requested_by' => $trainerId($job['by']), 'created_at' => $job['started_at'] . ':00', 'started_at' => $job['started_at'] . ':00',
+        'finished_at' => $job['finished_at'] . ':00',
+    ]);
+}
+$aiVersionId = [];
+foreach ($aiModels as $key => $m) {
+    $d = $aiDetails[$key];
+    foreach (array_reverse($d['versions']) as $v) {
+        $shown = $v['status'] === 'active';
+        $job = $jobOfVersion[$key . '|' . $v['version']] ?? null;
+        $insert('scheduling_ai_models', [
+            'model_key' => $key, 'version' => $v['version'], 'method' => $m['method'], 'library' => $d['library'],
+            'data_range' => $shown ? $d['data'] : 'older data', 'term_count' => $v['terms'], 'row_count' => $shown ? $m['rows'] : 50,
+            'test_term' => $job['test_term'] ?? $d['test_term'], 'metric' => $m['metric'], 'score' => $v['score'], 'rule_score' => $m['rule_score'],
+            'status' => $v['status'], 'training_job_id' => $job['job_id'] ?? null, 'trained_by' => $trainerId($v['by']),
+            'trained_at' => $v['trained_at'] . ' 10:00:00', 'activated_at' => $v['status'] === 'candidate' ? null : $v['trained_at'] . ' 11:00:00',
+            'file_path' => "storage/ai/$key-v{$v['version']}.joblib",
+            'test_results_json' => $shown ? json_encode($d['test']) : null, 'drivers_json' => $shown ? json_encode($d['drivers']) : null,
+        ]);
+        $aiVersionId[$key][$v['status']][] = $lastId();
+    }
+}
+$activeAi = static fn(string $key): int => $aiVersionId[$key]['active'][0];
+$olderAi = static fn(string $key): ?int => $aiVersionId[$key]['previous'][0] ?? $aiVersionId[$key]['retired'][0] ?? $aiVersionId[$key]['candidate'][0] ?? null;
+$predict = static function (int $model, string $type, int $target, float $score, array $extra = []) use ($insert): void {
+    $insert('scheduling_ai_predictions', ['model_id' => $model, 'target_type' => $type, 'target_id' => $target, 'score' => $score] + $extra);
+};
+// Section forecast of the active demand version; an older version's forecast must not show up.
+foreach (schedSectionForecast()['programs'] as $prog => [$p, $lo, $hi]) {
+    $predict($activeAi('demand'), 'program', $programId[$prog], $p, ['range_low' => $lo, 'range_high' => $hi]);
+    if ($olderAi('demand')) {
+        $predict($olderAi('demand'), 'program', $programId[$prog], $p + 5, ['range_low' => $lo + 5, 'range_high' => $hi + 5]);
+    }
+}
+// Return risk of the working version's submissions; a score on the archived version must not show up.
+$submissionOf = $pdo->query('SELECT sec.code, sub.id FROM scheduling_section_submissions sub JOIN scheduling_sections sec ON sec.id = sub.section_id WHERE sub.schedule_id = '
+                            . (int) $scheduleId)->fetchAll(PDO::FETCH_KEY_PAIR);
+foreach (schedReturnRiskScores() as $code => $pct) {
+    $predict($activeAi('return_risk'), 'section_submission', (int) $submissionOf[$code], $pct, ['term_id' => $current['id']]);
+}
+$oldSubmission = (int) $pdo->query('SELECT id FROM scheduling_section_submissions WHERE schedule_id = ' . (int) $oldScheduleId . ' LIMIT 1')->fetchColumn();
+$predict($activeAi('return_risk'), 'section_submission', $oldSubmission, 99, ['term_id' => $current['id']]);
+// Teacher match for empty rows: the sample's suggestions, then a top candidate for one empty row of
+// every other scored subject. A higher score on a row that has a teacher, and one by an older
+// version, must not count.
+$tm = $activeAi('teacher_match');
+$scored = [];
+foreach (schedTeacherSuggestions() as $g) {
+    foreach ($g['candidates'] as $rank => [$tid, $match, $termsTaught]) {
+        $predict($tm, 'section_subject', $ssId[$g['section']][$g['subject']], $match,
+                 ['faculty_id' => $tid, 'rank_no' => $rank + 1, 'reasons_json' => json_encode(['terms_taught' => $termsTaught])]);
+    }
+    $scored[$g['subject']] = true;
+}
+foreach (schedTeacherMatchBest() as $sub => $best) {
+    if ($best === null || isset($scored[$sub])) {
+        continue;
+    }
+    foreach (schedUnassignedRows() as $u) {
+        if ($u['subject'] === $sub) {
+            $predict($tm, 'section_subject', $ssId[$u['section']][$sub], $best, ['faculty_id' => 1, 'rank_no' => 1, 'reasons_json' => json_encode(['terms_taught' => 1])]);
+            if ($olderAi('teacher_match')) {
+                $predict($olderAi('teacher_match'), 'section_subject', $ssId[$u['section']][$sub], 99, ['faculty_id' => 1, 'rank_no' => 1]);
+            }
+            break;
+        }
+    }
+    $scored[$sub] = true;
+}
+$filledRow = schedScheduleRowsSource()[array_key_first(schedScheduleRowsSource())];
+$predict($tm, 'section_subject', $ssId[$filledRow['section']][$filledRow['subject']], 99, ['faculty_id' => 1, 'rank_no' => 1]);
+schedDbForget();
+
 // Users of the dashboard: the accounts named by failed sign-ins and requests, then enough
 // active accounts per role to match the sample's counts; an inactive account and a
 // Registrar (not one of the dashboard's roles) must not be counted.
@@ -894,6 +999,11 @@ schedDbForget();
  * - schedLastClone: a section outside the slice is not listed as new.
  * - schedAccountRequests: the system keeps only password-reset requests (no forwarding),
  *   so only the sample's password resets are compared.
+ * - schedAiModelDetails: the Train form's data choices come from the Python service's training
+ *   data (API phase), so they are empty in the database: the sample's are left out.
+ * - schedTeacherSuggestions: the sample lists only the row the Staff dashboard shows; the
+ *   database has one for every ranked empty row, so only the sample's rows are compared.
+ * - schedTeacherMatchBest: pages look subjects up by code (no order), so keys are compared sorted.
  */
 $normalise = [
     'schedTeacherRows' => static function (array $teachers, bool $sample): array {
@@ -924,6 +1034,18 @@ $normalise = [
         : ['new_sections' => array_values(array_diff($c['new_sections'], $outsideSlice))] + $c,
     'schedRoomRows' => static fn(array $rows, bool $sample): array => array_values(array_filter($rows, static fn(array $r): bool => !in_array($r['code'], $outsideRooms, true))),
     'schedAccountRequests' => static fn(array $rows, bool $sample): array => array_values(array_filter($rows, static fn(array $r): bool => $r['type'] === 'Password reset')),
+    'schedAiModelDetails' => static fn(array $models, bool $sample): array => array_map(static function (array $d): array {
+        $d['train']['data'] = [];
+        return $d;
+    }, $models),
+    'schedTeacherMatchBest' => static function (array $best, bool $sample): array {
+        ksort($best);
+        return $best;
+    },
+    'schedTeacherSuggestions' => static function (array $rows, bool $sample): array {
+        $shown = array_map(static fn(array $g): string => $g['section'] . '|' . $g['subject'], schedTeacherSuggestions());
+        return array_values(array_filter($rows, static fn(array $g): bool => in_array($g['section'] . '|' . $g['subject'], $shown, true)));
+    },
     'schedSpecialClassRows' => static fn(array $rows, bool $sample): array => array_map(static function (array $r): array {
         ksort($r);
         return $r;
@@ -991,6 +1113,41 @@ if ($firstFail) {
             [['at' => substr($earlier, 0, 16), 'account' => $firstFail['account'], 'attempts' => 1, 'locked' => false]],
             array_values(array_filter(schedFailedSignIns(), static fn(array $f): bool => $f['at'] < substr($earlier, 0, 16))),
         ));
+}
+
+// AI models: a roll back (an older version active again), a model switched off, and the Super
+// Admin's decision on a training job (activate, or keep the old version).
+$setAi = static function (int $id, string $status, bool $activated = true) use ($pdo): void {
+    $pdo->prepare('UPDATE scheduling_ai_models SET status = ?, activated_at = ' . ($activated ? 'COALESCE(activated_at, NOW())' : 'NULL') . ' WHERE id = ?')
+        ->execute([$status, $id]);
+};
+if ($olderAi('demand')) {
+    $edge('AI: after a roll back the model shows the older active version',
+        static function () use ($setAi, $activeAi, $olderAi): void {
+            $setAi($activeAi('demand'), 'previous');
+            $setAi($olderAi('demand'), 'active');
+        },
+        static fn(): bool => schedDbAiModels()['demand']['status'] === 'active'
+            && schedDbAiModels()['demand']['version'] === $aiModels['demand']['version'] - 1);
+}
+$edge('AI: a switched-off model shows Off with its last version, and makes no forecast',
+    static fn() => $setAi($activeAi('demand'), 'previous'),
+    static fn(): bool => schedDbAiModels()['demand']['status'] === 'off'
+        && schedDbAiModels()['demand']['version'] === $aiModels['demand']['version'] && schedDbSectionForecast()['programs'] === []);
+$pendingJob = schedAiTrainingJobs()[0] ?? null;
+if ($pendingJob && $pendingJob['decision'] === null) {
+    $made = $aiVersionId[$pendingJob['model']]['candidate'][0];
+    $edge('AI: an activated training job is decided (activated) and the model shows the new version',
+        static function () use ($setAi, $activeAi, $made, $pendingJob): void {
+            $setAi($activeAi($pendingJob['model']), 'previous');
+            $setAi($made, 'active');
+        },
+        static fn(): bool => schedDbAiTrainingJobs()[0]['decision'] === 'activated'
+            && schedDbAiModels()[$pendingJob['model']]['version'] === $pendingJob['version']);
+    $edge('AI: a training job whose version was not used is decided (kept)',
+        static fn() => $setAi($made, 'retired', false),
+        static fn(): bool => schedDbAiTrainingJobs()[0]['decision'] === 'kept'
+            && schedDbAiModels()[$pendingJob['model']]['version'] === $aiModels[$pendingJob['model']]['version']);
 }
 
 // The derived deadline status agrees with the sample's statuses.

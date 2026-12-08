@@ -61,8 +61,8 @@ $failedNote = $failed['total'] === 0 ? 'none in the last 24 h'
     : ($failed['accounts'] > 1 && $failed['top_attempts'] * 2 > $failed['total']
         ? $failed['top_attempts'] . ' from one account' . ($failed['top_locked'] ? ', now locked' : '')
         : 'from ' . $failed['accounts'] . ' account' . ($failed['accounts'] === 1 ? '' : 's'));
-$modelsNote = $lowData ? count($lowData) . ' with a low-data warning' : 'all trained on enough data';
-$modelStatus = static fn(array $m): string => $m['status'] !== 'active' ? 'Off' : (schedAiModelLowData($m) ? 'Low data' : 'Active');
+$modelsNote = !$activeModels ? 'none switched on yet' : ($lowData ? count($lowData) . ' with a low-data warning' : 'all trained on enough data');
+$modelStatus = static fn(array $m): string => $m['status'] === 'none' ? 'Not trained' : ($m['status'] !== 'active' ? 'Off' : (schedAiModelLowData($m) ? 'Low data' : 'Active'));
 
 // ------------------------------------------------------------------ Export CSV
 // Only for a signed-in Super Admin: the export runs before layout-start.php (which checks
@@ -90,7 +90,7 @@ if (($_GET['export'] ?? '') === 'csv' && schedAccess('admin-dashboard') !== null
         $rows[] = ['Actions by role (' . $weekFrom . ')', schedRoleLabel($role), $n, 'audit entries'];
     }
     foreach ($models as $m) {
-        $rows[] = ['AI model health', $m['name'] . ' v' . $m['version'], schedAiScoreText($m),
+        $rows[] = ['AI model health', $m['name'] . ($m['version'] > 0 ? ' v' . $m['version'] : ''), schedAiScoreText($m),
             $modelStatus($m) . ' · ' . schedAiMetricLabel($m['metric']) . ' · rule: ' . $m['rule']];
     }
     foreach ($insights as $i) {
@@ -265,9 +265,9 @@ $insightLink = [
                     <tbody>
                         <?php foreach ($models as $m):
                             $status = $modelStatus($m);
-                            $beats = schedAiModelBeatsRule($m); ?>
+                            $beats = $m['status'] === 'none' || schedAiModelBeatsRule($m); ?>
                             <tr>
-                                <td class="fw-semibold text-nowrap"><?= e($m['short']) ?> v<?= (int) $m['version'] ?></td>
+                                <td class="fw-semibold text-nowrap"><?= e(schedAiModelLabel($m)) ?></td>
                                 <td class="text-nowrap">
                                     <span title="<?= e(ucfirst(schedAiMetricLabel($m['metric'])) . '. Rule: ' . $m['rule']) ?>"><?= e(schedAiScoreText($m)) ?></span>
                                     <?= $beats ? '' : '<span class="sched-ai-status is-off ms-1">below rule</span>' ?>

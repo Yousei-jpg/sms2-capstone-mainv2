@@ -137,7 +137,7 @@ $groupRows = static fn(array $groups, callable $pct): array => array_map(
                         <h2 id="sched-ov-fc-h"><?= smsIcon('ti-crystal-ball', ['aria-hidden' => 'true']) ?> Next term: rooms needed</h2>
                         <span class="sched-sub"><?= e($adm['forecast_term']) ?> · from the section demand forecast</span>
                     </div>
-                    <span class="badge rounded-pill text-bg-light border"><?= smsIcon('ti-brain', ['aria-hidden' => 'true']) ?> AI · Demand v<?= (int) $adm['demand_version'] ?></span>
+                    <span class="badge rounded-pill text-bg-light border"><?= smsIcon('ti-brain', ['aria-hidden' => 'true']) ?> AI · <?= e($adm['demand_label']) ?></span>
                 </div>
                 <?php if ($fc === null): ?>
                     <p class="text-muted mb-0">No forecast yet. The Super Admin trains the demand model in AI Model Training.</p>

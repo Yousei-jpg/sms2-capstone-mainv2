@@ -40,7 +40,8 @@ $m = $models[$key];
 $d = $details[$key];
 $job = schedAiPendingJob($key);
 $active = schedAiActiveVersion($d);
-$status = static fn(array $x): string => $x['status'] !== 'active' ? 'Off' : (schedAiModelLowData($x) ? 'Low data' : 'Active');
+$status = static fn(array $x): string => $x['status'] === 'none' ? 'Not trained' : ($x['status'] !== 'active' ? 'Off' : (schedAiModelLowData($x) ? 'Low data' : 'Active'));
+$trained = $m['status'] !== 'none';
 $statusChip = static function (string $s): string {
     $cls = $s === 'Active' ? 'is-active' : ($s === 'Low data' ? 'is-low' : 'is-off');
     $icon = $s === 'Active' ? 'ti-circle-check' : ($s === 'Low data' ? 'ti-alert-triangle' : 'ti-circle-off');
@@ -79,7 +80,7 @@ $minRows = SCHED_AI_MIN_ROWS;
                                 <a href="?<?= e(http_build_query(['model' => $k])) ?>" class="<?= $k === $key ? 'is-current' : '' ?>" <?= $k === $key ? 'aria-current="page"' : '' ?>>
                                     <span class="sched-ai-models-name"><?= e($x['name']) ?></span>
                                     <?= $statusChip($status($x)) ?>
-                                    <span class="sched-ai-models-score">v<?= (int) $x['version'] ?> · <?= e($listText($x)) ?></span>
+                                    <span class="sched-ai-models-score"><?= e($x['status'] === 'none' ? 'no version yet' : 'v' . (int) $x['version'] . ' · ' . $listText($x)) ?></span>
                                     <?php if ($pending): ?>
                                         <span class="sched-ai-models-new"><?= smsIcon('ti-flask-2', ['aria-hidden' => 'true']) ?> v<?= (int) $pending['version'] ?> ready to compare</span>
                                     <?php endif; ?>
@@ -149,18 +150,24 @@ $minRows = SCHED_AI_MIN_ROWS;
         <section class="card sched-card" aria-labelledby="sched-ai-model-h">
             <div class="card-body">
                 <div class="sched-card-head">
-                    <h2 id="sched-ai-model-h"><?= e($m['name']) ?> v<?= (int) $m['version'] ?> <?= $statusChip($status($m)) ?></h2>
+                    <h2 id="sched-ai-model-h"><?= e($m['name']) ?><?= $trained ? ' v' . (int) $m['version'] : '' ?> <?= $statusChip($status($m)) ?></h2>
                     <span class="badge rounded-pill text-bg-light border"><?= e($m['method']) ?> · <?= e($d['library']) ?></span>
                 </div>
                 <p class="mb-1"><?= e($m['predicts']) ?>.</p>
                 <p class="small text-muted mb-0">
+                    <?php if (!$trained): ?>
+                    Not trained yet: the Super Admin trains the first version below once there is training data.
+                    Source: <?= e($d['source']) ?>.
+                    <?php else: ?>
                     Trained <?= $active ? e($day($active['trained_at'])) . ' by ' . e($active['by']) : '' ?> on <?= e($d['data']) ?>.
                     <?= number_format($m['rows']) ?> rows<?= schedAiModelLowData($m) ? ' (' . number_format($m['rows_recommended']) . ' recommended, so it shows Low data)' : '' ?>.
                     Source: <?= e($d['source']) ?>.
+                    <?php endif; ?>
                 </p>
             </div>
         </section>
 
+        <?php if ($trained): ?>
         <div class="row g-3">
             <!-- 2. Held-out test -->
             <div class="col-12 col-xl-7">
@@ -228,6 +235,7 @@ $minRows = SCHED_AI_MIN_ROWS;
                 </section>
             </div>
         </div>
+        <?php endif; ?>
 
         <div class="row g-3">
             <!-- 4. Versions -->
@@ -244,6 +252,9 @@ $minRows = SCHED_AI_MIN_ROWS;
                             <table class="table table-sm sched-table mb-0">
                                 <thead><tr><th scope="col">Version</th><th scope="col">Trained</th><th scope="col">Data</th><th scope="col" class="text-end"><?= e(schedAiScoreHeading($m['metric'])) ?></th><th scope="col">Status</th></tr></thead>
                                 <tbody>
+                                    <?php if (!$d['versions']): ?>
+                                        <tr><td colspan="5" class="text-muted small">No version yet.</td></tr>
+                                    <?php endif; ?>
                                     <?php foreach ($d['versions'] as $v): ?>
                                         <tr>
                                             <th scope="row">v<?= (int) $v['version'] ?></th>
@@ -292,17 +303,22 @@ $minRows = SCHED_AI_MIN_ROWS;
                             <?= csrfField() ?>
                             <input type="hidden" name="model" value="<?= e($key) ?>">
                             <div class="mb-2">
+                                <?php if ($d['train']['data']): ?>
                                 <label class="form-label" for="aiData">Training data</label>
                                 <select class="form-select form-select-sm" id="aiData" name="data">
                                     <?php foreach ($d['train']['data'] as $label => $rows): ?>
                                         <option value="<?= e($label) ?>" <?= $rows < $minRows ? 'disabled' : '' ?>><?= e($label . ' (' . number_format($rows) . ' rows' . ($rows < $minRows ? ', too few' : '') . ')') ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                                <?php else: ?>
+                                <span class="form-label d-block">Training data</span>
+                                <p class="small text-muted mb-0">No training data yet. The enrolment counts, Teaching History and substitute log are loaded into the Python service in the API phase.</p>
+                                <?php endif; ?>
                             </div>
                             <div class="mb-2">
                                 <label class="form-label" for="aiTest">Held-out test term</label>
                                 <select class="form-select form-select-sm" id="aiTest" name="test_term">
-                                    <option><?= e($d['test_term']) ?></option>
+                                    <option><?= e($d['test_term'] !== '' ? $d['test_term'] : 'The newest closed term') ?></option>
                                 </select>
                                 <span class="form-text d-block">The newest past term. It is left out of training.</span>
                             </div>
@@ -315,7 +331,7 @@ $minRows = SCHED_AI_MIN_ROWS;
                                 </select>
                             </div>
                             <div class="d-flex flex-wrap align-items-center gap-2">
-                                <button type="submit" class="btn btn-primary"><?= smsIcon('ti-player-play', ['aria-hidden' => 'true']) ?> Start training</button>
+                                <button type="submit" class="btn btn-primary" <?= $d['train']['data'] ? '' : 'disabled' ?>><?= smsIcon('ti-player-play', ['aria-hidden' => 'true']) ?> Start training</button>
                                 <span class="small text-muted">Runs in the background; about 1 minute</span>
                             </div>
                         </form>

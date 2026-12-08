@@ -144,7 +144,10 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    cloning, exams (the exam timetable stays derived), calendar link. Fifth slice: setup checklist,
    Auto-Assign proposal, the Super Admin dashboard's sign-in / audit / account sources. Sixth slice:
    room closure history, room use of closed terms, return stats; they need
-   `database/2026-12-08-scheduling-history-tables.sql` (README changes 20–22). Next: the AI sources.
+   `database/2026-12-08-scheduling-history-tables.sql` (README changes 20–22), applied to the local
+   `sms2_db` on 8 Dec 2026 (backup in `storage/backups/`). Seventh slice: the AI sources; they need
+   `database/2026-12-08-scheduling-ai-prediction-target.sql` (README change 23). **Step 2 is complete:**
+   every source has a database version. Next: step 3 (POST handlers).
 
 ## Then: back-end phase
 

@@ -1209,3 +1209,293 @@ function schedDbAccountRequests(): array
         return $out;
     });
 }
+
+// ================================================================ AI models (P26, dashboards)
+
+/**
+ * What each model is (not data): names, its simple rule, what it predicts, where its data comes
+ * from, the methods the Train form offers (first = recommended), and the rows below which it
+ * shows Low data. check-db-source.php checks this against the sample.
+ */
+const SCHED_AI_MODEL_INFO = [
+    'demand' => ['name' => 'Section demand forecast', 'short' => 'Demand', 'rule' => 'Same term last year', 'rows_recommended' => 100,
+                 'predicts' => 'How many sections each program needs next term, with a likely range',
+                 'source' => 'Registrar enrolment counts (CSV import), then each closed term',
+                 'methods' => ['Gradient boosting', 'Random forest', 'Linear regression']],
+    'teacher_match' => ['name' => 'Teacher match recommender', 'short' => 'Teacher match', 'rule' => 'Qualified + lowest load', 'rows_recommended' => 1000,
+                        'predicts' => 'The best 3 teachers for a subject row, with a match %',
+                        'source' => 'Faculty Management Teaching History, then each closed term',
+                        'methods' => ['Gradient boosting', 'Random forest', 'Logistic regression']],
+    'return_risk' => ['name' => 'Return-risk prediction', 'short' => 'Return risk', 'rule' => 'Chance level', 'rows_recommended' => 1000,
+                      'predicts' => 'Chance the Academic Officer returns a submitted section, with the main reason',
+                      'source' => 'Every review in SMS 2 (added automatically)',
+                      'methods' => ['Logistic regression', 'Gradient boosting']],
+    'substitute' => ['name' => 'Substitute recommender', 'short' => 'Substitute', 'rule' => 'Free + qualified + lowest load', 'rows_recommended' => 100,
+                     'predicts' => 'The best 3 substitutes for each class of an absent teacher',
+                     'source' => 'Academic Affairs substitute log, then every coverage in SMS 2',
+                     'methods' => ['Gradient boosting', 'Random forest', 'Logistic regression']],
+];
+
+/**
+ * Every version of every model, newest first per model: model_key => rows. Joined with the
+ * name of the Super Admin who trained it.
+ */
+function schedDbAiVersions(): array
+{
+    return schedDbMemo('ai_versions', static function (): array {
+        $out = array_fill_keys(array_keys(SCHED_AI_MODEL_INFO), []);
+        foreach (schedDbRows(
+            'SELECT m.*, u.full_name AS trained_by_name
+               FROM scheduling_ai_models m
+               LEFT JOIN users u ON u.id = m.trained_by
+              ORDER BY m.model_key, m.version DESC'
+        ) as $r) {
+            $out[(string) $r['model_key']][] = $r;
+        }
+        return $out;
+    });
+}
+
+/**
+ * The version a model shows: the active one; with none active, the newest that was in use
+ * (previous or retired), else the newest. null = never trained.
+ */
+function schedDbAiShownVersion(string $model): ?array
+{
+    $versions = schedDbAiVersions()[$model] ?? [];
+    foreach ($versions as $v) {
+        if ($v['status'] === 'active') {
+            return $v;
+        }
+    }
+    foreach ($versions as $v) {
+        if ($v['status'] !== 'candidate') {
+            return $v;
+        }
+    }
+    return $versions[0] ?? null;
+}
+
+/** Id of a model's active version, or 0 when the model is switched off. */
+function schedDbAiActiveId(string $model): int
+{
+    $v = schedDbAiShownVersion($model);
+    return $v !== null && $v['status'] === 'active' ? (int) $v['id'] : 0;
+}
+
+function schedDbAiModels(): array
+{
+    return schedDbMemo('ai_models', static function (): array {
+        $out = [];
+        foreach (SCHED_AI_MODEL_INFO as $key => $info) {
+            $v = schedDbAiShownVersion($key);
+            $out[$key] = [
+                'name' => $info['name'], 'short' => $info['short'],
+                'version' => (int) ($v['version'] ?? 0),
+                'status' => $v === null ? 'none' : ($v['status'] === 'active' ? 'active' : 'off'),
+                'metric' => (string) ($v['metric'] ?? ($key === 'demand' ? 'off_by' : ($key === 'return_risk' ? 'auc' : 'top3'))),
+                'score' => schedDbNumber($v['score'] ?? 0), 'rule_score' => schedDbNumber($v['rule_score'] ?? 0),
+                'rule' => $info['rule'], 'method' => (string) ($v['method'] ?? $info['methods'][0]),
+                'rows' => (int) ($v['row_count'] ?? 0), 'rows_recommended' => $info['rows_recommended'],
+                'predicts' => $info['predicts'],
+            ];
+        }
+        return $out;
+    });
+}
+
+/** A JSON column as an array ([] when empty or not an array). */
+function schedDbJson(?string $json): array
+{
+    $v = json_decode((string) $json, true);
+    return is_array($v) ? $v : [];
+}
+
+/**
+ * Details of each model for P26. The Train form's data choices come from the training data the
+ * Python service holds (imported enrolment, Teaching History, the substitute log): the API phase
+ * adds them, so the list is empty in database mode until then.
+ */
+function schedDbAiModelDetails(): array
+{
+    return schedDbMemo('ai_model_details', static function (): array {
+        $out = [];
+        foreach (SCHED_AI_MODEL_INFO as $key => $info) {
+            $v = schedDbAiShownVersion($key);
+            $versions = [];
+            foreach (schedDbAiVersions()[$key] as $r) {
+                $versions[] = ['version' => (int) $r['version'], 'trained_at' => substr((string) $r['trained_at'], 0, 10),
+                               'by' => (string) ($r['trained_by_name'] ?? ''), 'terms' => (int) $r['term_count'],
+                               'score' => schedDbNumber($r['score']), 'status' => (string) $r['status']];
+            }
+            $out[$key] = [
+                'library' => (string) ($v['library'] ?? 'scikit-learn'),
+                'data' => (string) ($v['data_range'] ?? 'no training data yet'),
+                'source' => $info['source'],
+                'test_term' => (string) ($v['test_term'] ?? ''),
+                'test' => schedDbJson($v['test_results_json'] ?? null),
+                'drivers' => schedDbJson($v['drivers_json'] ?? null),
+                'versions' => $versions,
+                'train' => ['data' => [], 'methods' => $info['methods']],
+            ];
+        }
+        return $out;
+    });
+}
+
+/**
+ * Training jobs (job type ai_training), newest first. The job's settings_json holds the method;
+ * its result_payload the measures and the fair share:
+ *   {"measures": [{"label": …, "rule": 58, "active": 81, "new": 83, "unit": "%"}, …], "fair_share": 6}
+ * decision: null while the version it made is a candidate; activated or kept after the Super Admin chose.
+ */
+function schedDbAiTrainingJobs(): array
+{
+    return schedDbMemo('ai_training_jobs', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT j.id, j.model_key, j.status, j.started_at, j.finished_at, j.settings_json, j.result_payload,
+                    u.full_name AS requested_by, m.version, m.status AS version_status, m.activated_at, m.test_term
+               FROM scheduling_solver_jobs j
+               LEFT JOIN users u ON u.id = j.requested_by
+               LEFT JOIN scheduling_ai_models m ON m.training_job_id = j.id
+              WHERE j.job_type = 'ai_training'
+              ORDER BY j.created_at DESC, j.id DESC
+              LIMIT 20"
+        ) as $j) {
+            $settings = schedDbJson($j['settings_json']);
+            $result = schedDbJson($j['result_payload']);
+            $out[] = [
+                'job_id' => (int) $j['id'], 'model' => (string) $j['model_key'], 'version' => (int) ($j['version'] ?? 0),
+                'status' => $j['status'] === 'done' ? 'finished' : (string) $j['status'],
+                'started_at' => (string) schedDbMinute($j['started_at']), 'finished_at' => (string) schedDbMinute($j['finished_at']),
+                'by' => (string) ($j['requested_by'] ?? ''), 'method' => (string) ($settings['method'] ?? ''),
+                'test_term' => (string) ($j['test_term'] ?? ($settings['test_term'] ?? '')),
+                'decision' => $j['version'] === null || $j['version_status'] === 'candidate' ? null
+                    : ($j['activated_at'] !== null ? 'activated' : 'kept'),
+                'measures' => is_array($result['measures'] ?? null) ? $result['measures'] : [],
+                'fair_share' => schedDbNumber($result['fair_share'] ?? 0),
+            ];
+        }
+        return $out;
+    });
+}
+
+// ================================================================ AI predictions
+
+/**
+ * Next term's section forecast: the active demand version's predictions per program (target
+ * type program). The term is the regular term after the open one (1st → 2nd; 2nd and Summer →
+ * the next year's 1st); same_term_last_year = that semester's closed term one year earlier.
+ */
+function schedDbSectionForecast(): array
+{
+    return schedDbMemo('section_forecast', static function (): array {
+        $open = schedDbCurrentTerm();
+        $term = null;
+        $last = null;
+        if ($open !== null) {
+            $y = (int) substr((string) $open['academic_year'], 0, 4);
+            $term = $open['semester'] === '1st'
+                ? ['academic_year' => $open['academic_year'], 'semester' => '2nd']
+                : ['academic_year' => ($y + 1) . '-' . ($y + 2), 'semester' => '1st'];
+            $ty = (int) substr($term['academic_year'], 0, 4) - 1;
+            foreach (schedDbTerms() as $t) {
+                if ($t['academic_year'] === $ty . '-' . ($ty + 1) && $t['semester'] === $term['semester'] && $t['status'] === 'closed') {
+                    $last = $t['id'];
+                }
+            }
+        }
+        $programs = [];
+        foreach (schedDbRows(
+            "SELECT p.code, pr.score, pr.range_low, pr.range_high
+               FROM scheduling_ai_predictions pr
+               JOIN scheduling_programs p ON p.id = pr.target_id
+              WHERE pr.model_id = ? AND pr.target_type = 'program' AND p.is_active = 1
+              ORDER BY p.id",
+            [schedDbAiActiveId('demand')]
+        ) as $r) {
+            $p = (int) round((float) $r['score']);
+            $programs[(string) $r['code']] = [$p, (int) round((float) ($r['range_low'] ?? $p)), (int) round((float) ($r['range_high'] ?? $p))];
+        }
+        return ['term' => $term, 'same_term_last_year' => $last, 'model' => 'demand', 'programs' => $programs];
+    });
+}
+
+/** Return risk of the working version's sections (target type section_submission), riskiest first. */
+function schedDbReturnRiskScores(): array
+{
+    return schedDbMemo('return_risk_scores', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT sec.code, pr.score
+               FROM scheduling_ai_predictions pr
+               JOIN scheduling_section_submissions sub ON sub.id = pr.target_id
+               JOIN scheduling_sections sec ON sec.id = sub.section_id
+              WHERE pr.model_id = ? AND pr.target_type = 'section_submission' AND sub.schedule_id = ?
+              ORDER BY pr.score DESC, sec.code",
+            [schedDbAiActiveId('return_risk'), schedDbScheduleId()]
+        ) as $r) {
+            $out[(string) $r['code']] = (int) round((float) $r['score']);
+        }
+        return $out;
+    });
+}
+
+/**
+ * The active teacher-match version's candidates per empty row (target type section_subject,
+ * change 23): "section|subject" => [[teacher id, match %, terms taught], …] best first. Terms
+ * taught come with the prediction (reasons_json.terms_taught, from Teaching History).
+ */
+function schedDbTeacherCandidates(): array
+{
+    return schedDbMemo('teacher_candidates', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT sec.code AS section, s.code AS subject, pr.faculty_id, pr.score, pr.reasons_json
+               FROM scheduling_ai_predictions pr
+               JOIN scheduling_section_subjects ss ON ss.id = pr.target_id
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+               JOIN scheduling_subjects s ON s.id = ss.subject_id
+              WHERE pr.model_id = ? AND pr.target_type = 'section_subject' AND sec.term_id = ? AND pr.faculty_id IS NOT NULL
+              ORDER BY pr.rank_no, pr.score DESC, pr.id",
+            [schedDbAiActiveId('teacher_match'), schedDbTermId()]
+        ) as $r) {
+            $out[$r['section'] . '|' . $r['subject']][] = [(int) $r['faculty_id'], (int) round((float) $r['score']),
+                                                           (int) (schedDbJson($r['reasons_json'])['terms_taught'] ?? 0)];
+        }
+        return $out;
+    });
+}
+
+/** Teacher suggestions for every empty row the model ranked, in the order of the empty rows. */
+function schedDbTeacherSuggestions(): array
+{
+    return schedDbMemo('teacher_suggestions', static function (): array {
+        $cand = schedDbTeacherCandidates();
+        $out = [];
+        foreach (schedUnassignedRows() as $u) {
+            if (isset($cand[$u['section'] . '|' . $u['subject']])) {
+                $out[] = ['section' => $u['section'], 'subject' => $u['subject'], 'candidates' => $cand[$u['section'] . '|' . $u['subject']]];
+            }
+        }
+        return $out;
+    });
+}
+
+/**
+ * Best match % per subject of the empty rows: the highest top candidate among the subject's
+ * empty rows; null = the model ranked nobody (no qualified teacher within the unit limit).
+ */
+function schedDbTeacherMatchBest(): array
+{
+    return schedDbMemo('teacher_match_best', static function (): array {
+        $cand = schedDbTeacherCandidates();
+        $out = [];
+        foreach (schedUnassignedRows() as $u) {
+            $top = $cand[$u['section'] . '|' . $u['subject']][0][1] ?? null;
+            $out[$u['subject']] = $top === null ? ($out[$u['subject']] ?? null) : max($top, $out[$u['subject']] ?? 0);
+        }
+        return $out;
+    });
+}
