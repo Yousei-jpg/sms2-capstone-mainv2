@@ -142,9 +142,9 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    Third slice: special classes, absences and substitutions, current teacher,
    notices (Faculty Management duties are empty in database mode until the API phase). Fourth slice:
    cloning, exams (the exam timetable stays derived), calendar link. Fifth slice: setup checklist,
-   Auto-Assign proposal, the Super Admin dashboard's sign-in / audit / account sources. Next: the AI
-   sources, room use history, room closure history and return stats (these need history the tables do
-   not keep yet: likely one more migration; ask the user first).
+   Auto-Assign proposal, the Super Admin dashboard's sign-in / audit / account sources. Sixth slice:
+   room closure history, room use of closed terms, return stats; they need
+   `database/2026-12-08-scheduling-history-tables.sql` (README changes 20–22). Next: the AI sources.
 
 ## Then: back-end phase
 

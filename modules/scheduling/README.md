@@ -155,8 +155,8 @@ mode until Faculty Management sends duties in the API phase); fourth slice: `sch
 `schedExamTimetable()` stays derived (worked out from the rows) until the exam solver saves its result.
 Fifth slice: `schedSetupChecklist()`, `schedAutoAssignProposal()`, and the Super Admin dashboard's
 `schedAccountCounts()`, `schedSignInsPerDay()`, `schedAuditCountsByRole()`, `schedFailedSignIns()` and
-`schedAccountRequests()`. Still from the sample: the AI sources, `schedRoomUseHistory()`,
-`schedRoomClosureHistory()` and `schedReturnStats()` (they need history the tables do not keep yet).
+`schedAccountRequests()`. Sixth slice (needs changes 20–22 below): `schedRoomClosureHistory()`,
+`schedRoomUseHistory()` and `schedReturnStats()`. Still from the sample: the AI sources.
 
 Notes on the second slice:
 
@@ -232,6 +232,22 @@ Notes on the fifth slice:
   sample cannot show inside a rolled-back transaction (no active block, no bookable room, the same
   account failing on two days).
 
+Notes on the sixth slice:
+
+- Closed rooms: per room that is not `available` now, the `room_unavailable` conflicts of the working
+  version about it (`scheduling_conflicts.room_id`, change 20), open or not; "fixed" = the ones no longer
+  open. The conflict check (step 3) must fill `room_id` on room conflicts.
+- Room use of closed terms: `scheduling_term_room_use` (change 21), which Close Term (step 3) fills;
+  sections = all the term's sections, programs no longer offered included (cloning leaves those out,
+  so the two counts can differ, as in the sample: 19 against 16).
+- Return statistics: `scheduling_section_reviews` (change 22) of the academic year before the open
+  term's. Each review is one row (a section returned and sent again has two), so "reviewed" counts
+  reviews; the average is from sent to decided, in days (one decimal). Approve and Return (step 3) must
+  add the row. With no review that year the dashboards leave last year's numbers out
+  (`avg_review_days` is null).
+- The test loader adds sections of the old program to the closed terms to match the sample's section
+  counts, and spreads the sample's 312 reviews over the closed terms' sections.
+
 | Function | Source |
 |---|---|
 | `schedCurrentTerm()`, `schedTerms()` | `scheduling_academic_terms` |
@@ -260,10 +276,11 @@ Notes on the fifth slice:
 | `schedAiModels()` | `scheduling_ai_models` (new table from the Dashboards and AI design: one row per version; the active one per model) |
 | `schedAiModelDetails()` | `scheduling_ai_models` (every version of a model) + the test results and drivers saved by its training job |
 | `schedAiTrainingJobs()` | `scheduling_solver_jobs` (job_type `ai_training`, see change 13) |
-| `schedRoomUseHistory()` | room use of each closed term (booked and open hours per room group), saved when the term closes |
+| `schedRoomUseHistory()` | `scheduling_term_room_use` (change 21: booked and open hours per room group, saved when the term closes) + the term's sections |
+| `schedRoomClosureHistory()` | `scheduling_conflicts` of type `room_unavailable` by `room_id` (change 20), rooms closed now |
 | `schedSectionForecast()` | `scheduling_ai_predictions` of the demand model (sections per program next term, with a range) |
 | `schedReturnRiskScores()` | `scheduling_ai_predictions` of the return-risk model (target type section: % chance of being returned) |
-| `schedReturnStats()` | reviews of the last full academic year: reviewed and returned sections, returns per reason (change 14), average review days |
+| `schedReturnStats()` | `scheduling_section_reviews` (change 22) of the last full academic year: reviews, returns, returns per reason, average review days |
 | `schedTeacherSuggestions()` | `scheduling_ai_predictions` of the teacher-match model (empty row → best teachers with match %); terms taught from Faculty Management's Teaching History |
 | `schedTeacherMatchBest()` | `scheduling_ai_predictions` of the teacher-match model (target type row: the best teacher's match % per empty row; null = no qualified teacher within the limit) |
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
@@ -335,3 +352,15 @@ again; no rows).
     the section ("my sections").
 19. `scheduling_schedules.last_conflict_check_at DATETIME NULL`: when the full conflict check last ran (a
     check that finds nothing new adds no conflict row).
+
+### History the dashboards read (migration `database/2026-12-08-scheduling-history-tables.sql`)
+
+Three dashboard values need history the tables did not keep. Safe to run again; no rows.
+
+20. `scheduling_conflicts.room_id` (FK `scheduling_rooms`, ON DELETE SET NULL): the room a room conflict is
+    about. It stays when the row moves to another room, so "CL-204 closed · 1 of 3 fixed" still counts it.
+21. New table `scheduling_term_room_use` (term, room group `computer_lab` / `lecture` / `other`, booked and
+    open hours a week, saved at): room use of a closed term, written by Close Term.
+22. New table `scheduling_section_reviews` (submission, decision approved / returned, return reason and
+    comment, sent at, reviewed by and at): one row per review, so the return statistics and the
+    return-risk model see every return, also of sections approved later.

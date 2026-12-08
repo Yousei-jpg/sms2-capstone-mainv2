@@ -89,7 +89,7 @@ $waitingSpecial = count(array_filter($items, static fn(array $i): bool => $i['st
             '<div class="progress mt-1" style="height:6px" role="progressbar" aria-label="Sections approved" aria-valuenow="' . $approvedPct . '" aria-valuemin="0" aria-valuemax="100">'
             . '<div class="progress-bar bg-success" style="width:' . $approvedPct . '%"></div></div>', $col);
         echo schedDashTile('ti-clock-hour-4', 'info', $avg ? $avg['days'] . ' days' : '—', 'Average review time',
-            ($avg ? $avg['reviews'] . ' review' . ($avg['reviews'] === 1 ? '' : 's') . ' this term' : 'No review yet') . ' · ' . $stats['avg_review_days'] . ' in ' . $stats['label'],
+            ($avg ? $avg['reviews'] . ' review' . ($avg['reviews'] === 1 ? '' : 's') . ' this term' : 'No review yet') . ($stats['avg_review_days'] !== null ? ' · ' . $stats['avg_review_days'] . ' in ' . $stats['label'] : ''),
             null, null, '', $col);
         echo schedDashTile('ti-speakerphone', 'warning', $ready['passing'] . ' / ' . $ready['total'], 'Publish readiness',
             'checks passing' . ($publish ? ' · due ' . schedShortDate($publish['due_date']) : ''), null, $go('publish-schedule', 'Publish Schedule'), '', $col);

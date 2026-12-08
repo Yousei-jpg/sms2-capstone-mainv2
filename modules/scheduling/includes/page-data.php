@@ -825,9 +825,16 @@ function schedSetupChecklist(): array
     ];
 }
 
-/** Rows that used a room when it was closed: [room => total]. Used for "1 of 3 fixed". */
+/**
+ * Rows that used a room when it was closed, per room that is closed now: [room => total].
+ * Used for "1 of 3 fixed". Database: room_unavailable conflicts of the working version by
+ * the room they are about (scheduling_conflicts.room_id), whatever their status.
+ */
 function schedRoomClosureHistory(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbRoomClosureHistory();
+    }
     return ['CL-204' => 3];
 }
 
@@ -1196,10 +1203,14 @@ function schedAiTrainingJobs(): array
 
 /**
  * Room use of closed terms (from their schedule rows): sections, and per room group the booked
- * hours and open hours a week, Mon-Sat. Back end: computed once when a term closes.
+ * hours and open hours a week, Mon-Sat. Database: scheduling_term_room_use, saved by Close Term;
+ * sections = the term's sections (programs no longer offered included).
  */
 function schedRoomUseHistory(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbRoomUseHistory();
+    }
     return [
         1 => ['sections' => 17, 'groups' => ['Computer labs' => [150, 336], 'Lecture rooms' => [140, 420], 'Other rooms' => [24, 252]]],
         2 => ['sections' => 19, 'groups' => ['Computer labs' => [160, 336], 'Lecture rooms' => [150, 420], 'Other rooms' => [28, 252]]],
@@ -1255,12 +1266,16 @@ function schedReturnRiskScores(): array
 }
 
 /**
- * Reviews of the last full academic year (the return-risk model's training data):
- * reviewed and returned sections, the returns per reason category, and the average days
- * from submitted to approved or returned.
+ * Reviews of the last full academic year (the one before the open term's; the return-risk
+ * model's training data): reviews made, returns among them, the returns per reason category
+ * (most first), and the average days from sent to decided (null when there was no review).
+ * Database: scheduling_section_reviews.
  */
 function schedReturnStats(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbReturnStats();
+    }
     return ['label' => 'AY 2025-2026', 'reviewed' => 312, 'returned' => 58, 'avg_review_days' => 2.4,
             'reasons' => ['lab_split' => 21, 'hard_conflict' => 14, 'teacher_load' => 9, 'room' => 8, 'gap' => 4, 'other' => 2]];
 }
@@ -2940,7 +2955,7 @@ function schedStaffInsights(): array
         $out[] = ['key' => 'returns', 'icon' => 'ti-arrow-back-up', 'tone' => 'info',
                   'text' => $mineN . ' of your ' . count($myRev) . ' reviewed section' . (count($myRev) === 1 ? '' : 's') . ($mineN === 1 ? ' was' : ' were') . ' returned (' . $pct($mineN, count($myRev)) . ').'
                       . (count($allRev) > count($myRev) ? ' All Staff this term: ' . $allN . ' of ' . count($allRev) . ' (' . $pct($allN, count($allRev)) . ').' : ' No other Staff member has a review yet this term.')
-                      . ' ' . $stats['label'] . ': ' . $stats['returned'] . ' of ' . $stats['reviewed'] . ' (' . $pct($stats['returned'], $stats['reviewed']) . ').'];
+                      . ($stats['reviewed'] ? ' ' . $stats['label'] . ': ' . $stats['returned'] . ' of ' . $stats['reviewed'] . ' (' . $pct($stats['returned'], $stats['reviewed']) . ').' : '')];
     }
 
     arsort($stats['reasons']);
@@ -3199,7 +3214,8 @@ function schedOfficerInsights(): array
         $out[] = ['key' => 'review', 'icon' => 'ti-hourglass', 'tone' => 'info',
             'text' => 'Oldest waiting item: ' . $old['title'] . ($old['kind'] === 'special' ? ' (special class)' : '') . ', '
                 . ($days < 1 ? 'sent today' : $days . ' day' . ($days === 1 ? '' : 's') . ' since ' . date('D j M', strtotime($old['submitted_at'])))
-                . '.' . ($avg ? ' Reviews this term took ' . $avg['days'] . ' days on average (' . $stats['label'] . ': ' . $stats['avg_review_days'] . ').' : '')];
+                . '.' . ($avg ? ' Reviews this term took ' . $avg['days'] . ' days on average'
+                    . ($stats['avg_review_days'] !== null ? ' (' . $stats['label'] . ': ' . $stats['avg_review_days'] . ')' : '') . '.' : '')];
     }
 
     $absences = schedOpenAbsenceRequests();

@@ -289,6 +289,7 @@ function sms2SchedulingMigrations(): array
         '2026-12-08-scheduling-mockup-ai-changes' => 'Class Schedule changes from the mockups and AI',
         '2026-12-08-scheduling-registrar-access' => 'Class Schedule access for the Registrar',
         '2026-12-08-scheduling-db-source-columns' => 'Class Schedule columns the pages read',
+        '2026-12-08-scheduling-history-tables' => 'Class Schedule history the dashboards read',
     ];
 }
 

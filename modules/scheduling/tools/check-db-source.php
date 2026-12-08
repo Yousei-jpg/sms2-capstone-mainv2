@@ -131,6 +131,9 @@ $pairs = [
     'schedAuditCountsByRole' => 'schedDbAuditCountsByRole',
     'schedFailedSignIns' => 'schedDbFailedSignIns',
     'schedAccountRequests' => 'schedDbAccountRequests',
+    'schedRoomClosureHistory' => 'schedDbRoomClosureHistory',
+    'schedRoomUseHistory' => 'schedDbRoomUseHistory',
+    'schedReturnStats' => 'schedDbReturnStats',
 ];
 
 // ---------------------------------------------------------------- 2. empty tables
@@ -147,6 +150,7 @@ foreach ($pairs as $sampleFn => $dbFn) {
             'schedDbTermDeadlines' => count($value) === 5 && array_column($value, 'due_date') === array_fill(0, 5, ''),
             'schedDbConflictTypes' => count($value) === 13, // reference rows from the schema migration
             'schedDbLastConflictCheck' => $value === '',
+            'schedDbReturnStats' => $value === ['label' => '', 'reviewed' => 0, 'returned' => 0, 'avg_review_days' => null, 'reasons' => []],
             default => $value === [],
         };
         $say($ok, "$dbFn() on empty tables", $ok ? '' : 'unexpected: ' . json_encode($value));
@@ -380,6 +384,7 @@ foreach (schedConflictRows() as $c) {
         'detail' => $c['detail'], 'status' => $c['status'], 'detected_at' => $c['detected_at'],
         'staff_reason' => $c['staff_reason'] ?? null, 'resolution_note' => $c['resolution_note'] ?? null,
         'resolved_at' => $c['status'] === 'accepted' ? $c['detected_at'] : null,
+        'room_id' => str_starts_with($c['type'], 'room_') && ($c['room'] ?? null) !== null ? $roomId[$c['room']] : null,
     ]);
 }
 // A resolved conflict is history: it must not show up.
@@ -624,6 +629,92 @@ if ($lastClone) {
     $pdo->prepare('UPDATE scheduling_schedules SET cloned_from_schedule_id = ?, created_at = ?, created_by = ? WHERE id = ?')
         ->execute([$sourceScheduleId[$lastClone['from_term_id']], $lastClone['at'], $lastId(), $scheduleId]);
 }
+
+// Closed rooms: each one's rows that were moved already are resolved room_unavailable conflicts
+// (the room stays on the conflict while the row is now in another room). A fixed conflict of a room
+// that is open again, and one of the archived version, must not count.
+$openConflicts = [];
+foreach (schedConflictRows() as $c) {
+    if ($c['type'] === 'room_unavailable' && $c['status'] === 'open') {
+        $openConflicts[$c['room']] = ($openConflicts[$c['room']] ?? 0) + 1;
+    }
+}
+foreach (schedRoomClosureHistory() as $room => $total) {
+    $moved = array_values(array_filter(schedScheduleRowsSource(), static fn(array $r): bool => $r['room'] !== $room));
+    for ($i = 0; $i < $total - ($openConflicts[$room] ?? 0); $i++) {
+        $insert('scheduling_conflicts', ['conflict_type_code' => 'room_unavailable', 'entry_id' => $moved[$i]['id'], 'room_id' => $roomId[$room],
+                                         'detail' => "$room closed", 'status' => 'resolved', 'detected_at' => '2026-07-07 09:12', 'resolved_at' => '2026-07-08 10:00']);
+    }
+}
+$insert('scheduling_conflicts', ['conflict_type_code' => 'room_unavailable', 'entry_id' => 101, 'room_id' => $roomId[$openRoom['code']],
+                                 'detail' => 'reopened', 'status' => 'resolved', 'detected_at' => '2026-07-01 09:00', 'resolved_at' => '2026-07-02 09:00']);
+foreach (array_keys(schedRoomClosureHistory()) as $room) {
+    $insert('scheduling_conflicts', ['conflict_type_code' => 'room_unavailable', 'entry_id' => 9001, 'room_id' => $roomId[$room],
+                                     'detail' => 'old version', 'detected_at' => '2026-07-01 09:00']);
+    // Another kind of room conflict about the closed room is not a closure.
+    $insert('scheduling_conflicts', ['conflict_type_code' => 'room_capacity', 'entry_id' => 101, 'room_id' => $roomId[$room],
+                                     'detail' => 'too small', 'status' => 'resolved', 'detected_at' => '2026-07-01 09:00', 'resolved_at' => '2026-07-02 09:00']);
+}
+
+// Room use of the closed terms as Close Term saved it. A term counts all its sections, also those of a
+// program no longer offered (cloning leaves them out): they are added here. A saved row of the open
+// term must not show up.
+$groupKey = array_flip(SCHED_ROOM_GROUP_NAMES);
+$oldProgram = (int) $pdo->query("SELECT id FROM scheduling_programs WHERE code = 'BSOLD'")->fetchColumn();
+foreach (schedRoomUseHistory() as $tid => $use) {
+    $have = (int) $pdo->query('SELECT COUNT(*) FROM scheduling_sections WHERE term_id = ' . (int) $tid)->fetchColumn();
+    if ($have > $use['sections']) {
+        throw new RuntimeException("Term $tid already has $have sections, more than the room use history's {$use['sections']}");
+    }
+    for ($i = 1; $i <= $use['sections'] - $have; $i++) {
+        $insert('scheduling_sections', ['term_id' => $tid, 'program_id' => $oldProgram,
+                                        'code' => "BSOLD-T$tid-$i", 'year_level' => 1, 'expected_students' => 30]);
+    }
+    foreach ($use['groups'] as $group => [$booked, $open]) {
+        $insert('scheduling_term_room_use', ['term_id' => $tid, 'room_group' => $groupKey[$group], 'booked_hours' => $booked, 'open_hours' => $open]);
+    }
+}
+$insert('scheduling_term_room_use', ['term_id' => $current['id'], 'room_group' => 'lecture', 'booked_hours' => 1, 'open_hours' => 84]);
+
+// Section reviews of the last full academic year: one approved submission per section of each of its
+// closed terms, reviewed again and again (returned with the sample's reasons, then approved), the
+// reviews taking 0.4 day less and more than the sample's average in turn. Reviews of the open term
+// must not count.
+$stats = schedReturnStats();
+$statsYear = substr($stats['label'], 3);
+$subIds = [];
+foreach (schedTerms() as $t) {
+    if ($t['academic_year'] !== $statsYear || !isset($sourceScheduleId[$t['id']])) {
+        continue;
+    }
+    foreach ($pdo->query('SELECT id FROM scheduling_sections WHERE term_id = ' . (int) $t['id'] . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+        $insert('scheduling_section_submissions', ['schedule_id' => $sourceScheduleId[$t['id']], 'section_id' => $sid, 'status' => 'approved']);
+        $subIds[] = $lastId();
+    }
+}
+if ($stats['reviewed'] > 0 && !$subIds) {
+    throw new RuntimeException('No section of ' . $stats['label'] . ' to hang the reviews on');
+}
+$reviewSeconds = (int) round($stats['avg_review_days'] * 86400);
+if (count(array_filter([$stats['reviewed'] % 2 === 0, $stats['avg_review_days'] > 0.4])) !== 2) {
+    throw new RuntimeException('The review loader needs an even number of reviews and an average above 0.4 day');
+}
+$decisions = [];
+foreach ($stats['reasons'] as $reason => $n) {
+    $decisions = array_merge($decisions, array_fill(0, $n, $reason));
+}
+$decisions = array_merge($decisions, array_fill(0, $stats['reviewed'] - $stats['returned'], null));
+$officer = $userId[array_values(array_filter(array_column(schedSectionRows(), 'reviewed_by')))[0]];
+foreach ($decisions as $i => $reason) {
+    $sent = strtotime('2025-08-01 08:00:00') + $i * 3600;
+    $insert('scheduling_section_reviews', ['submission_id' => $subIds[$i % count($subIds)], 'decision' => $reason === null ? 'approved' : 'returned',
+                                           'return_reason' => $reason, 'review_comment' => $reason === null ? null : 'Please fix',
+                                           'submitted_at' => date('Y-m-d H:i:s', $sent), 'reviewed_by' => $officer,
+                                           'reviewed_at' => date('Y-m-d H:i:s', $sent + $reviewSeconds + ($i % 2 ? 34560 : -34560))]);
+}
+$openSubmission = (int) $pdo->query('SELECT id FROM scheduling_section_submissions WHERE schedule_id = ' . (int) $scheduleId . ' ORDER BY id LIMIT 1')->fetchColumn();
+$insert('scheduling_section_reviews', ['submission_id' => $openSubmission, 'decision' => 'returned', 'return_reason' => 'gap', 'review_comment' => 'this term',
+                                       'submitted_at' => '2026-07-14 08:00:00', 'reviewed_by' => $officer, 'reviewed_at' => '2026-07-20 08:00:00']);
 
 // Exam periods of the open term (and one of an earlier term, which must not show up).
 $periodId = [];

@@ -1021,6 +1021,90 @@ function schedDbAutoAssignProposal(): ?array
     });
 }
 
+// ================================================================ history (closed rooms, closed terms, reviews)
+
+/** Room groups of scheduling_term_room_use, as the dashboards name them. */
+const SCHED_ROOM_GROUP_NAMES = ['computer_lab' => 'Computer labs', 'lecture' => 'Lecture rooms', 'other' => 'Other rooms'];
+
+function schedDbRoomClosureHistory(): array
+{
+    return schedDbMemo('room_closure_history', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT r.code, COUNT(*) AS n
+               FROM scheduling_conflicts c
+               JOIN scheduling_rooms r ON r.id = c.room_id
+               JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+              WHERE c.conflict_type_code = 'room_unavailable' AND e.schedule_id = ? AND r.status <> 'available'
+              GROUP BY r.id, r.code
+              ORDER BY r.code",
+            [schedDbScheduleId()]
+        ) as $r) {
+            $out[(string) $r['code']] = (int) $r['n'];
+        }
+        return $out;
+    });
+}
+
+function schedDbRoomUseHistory(): array
+{
+    return schedDbMemo('room_use_history', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT u.term_id, u.room_group, u.booked_hours, u.open_hours,
+                    (SELECT COUNT(*) FROM scheduling_sections s WHERE s.term_id = u.term_id) AS sections
+               FROM scheduling_term_room_use u
+               JOIN scheduling_academic_terms t ON t.id = u.term_id
+              WHERE t.status = 'closed'
+              ORDER BY u.term_id, u.room_group"
+        ) as $r) {
+            $tid = (int) $r['term_id'];
+            $out[$tid] ??= ['sections' => (int) $r['sections'], 'groups' => []];
+            $out[$tid]['groups'][SCHED_ROOM_GROUP_NAMES[$r['room_group']]] = [schedDbNumber($r['booked_hours']), schedDbNumber($r['open_hours'])];
+        }
+        return $out;
+    });
+}
+
+function schedDbReturnStats(): array
+{
+    return schedDbMemo('return_stats', static function (): array {
+        $term = schedDbCurrentTerm();
+        if ($term === null) {
+            return ['label' => '', 'reviewed' => 0, 'returned' => 0, 'avg_review_days' => null, 'reasons' => []];
+        }
+        $y = (int) substr((string) $term['academic_year'], 0, 4) - 1;
+        $year = $y . '-' . ($y + 1);
+        $from = 'FROM scheduling_section_reviews r
+                 JOIN scheduling_section_submissions s ON s.id = r.submission_id
+                 JOIN scheduling_schedules sch ON sch.id = s.schedule_id
+                 JOIN scheduling_academic_terms t ON t.id = sch.term_id
+                WHERE t.academic_year = ?';
+        $all = schedDbRows(
+            "SELECT COUNT(*) AS reviewed, COALESCE(SUM(r.decision = 'returned'), 0) AS returned,
+                    AVG(TIMESTAMPDIFF(SECOND, r.submitted_at, r.reviewed_at)) AS seconds
+             $from",
+            [$year]
+        )[0];
+        $reasons = [];
+        foreach (schedDbRows(
+            "SELECT r.return_reason, COUNT(*) AS n $from AND r.decision = 'returned'
+              GROUP BY r.return_reason
+              ORDER BY n DESC, r.return_reason",
+            [$year]
+        ) as $r) {
+            $reasons[(string) $r['return_reason']] = (int) $r['n'];
+        }
+        return [
+            'label' => 'AY ' . $year,
+            'reviewed' => (int) $all['reviewed'],
+            'returned' => (int) $all['returned'],
+            'avg_review_days' => $all['seconds'] === null ? null : round((float) $all['seconds'] / 86400, 1),
+            'reasons' => $reasons,
+        ];
+    });
+}
+
 // ================================================================ Super Admin dashboard (system tables)
 
 /** The module's roles the dashboard counts, in the order it lists them. */
