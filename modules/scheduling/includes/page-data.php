@@ -802,6 +802,7 @@ function schedRecentActivity(): array
 {
     return [
         ['at' => '2026-07-20 09:02', 'user' => 'System', 'role' => null, 'action' => 'Leave received from Faculty Management: Prof. Mark Villanueva, Wed 26 Aug'],
+        ['at' => '2026-07-20 08:41', 'user' => 'System', 'role' => null, 'action' => 'AI training job #59 finished (Teacher match recommender v3, waiting for a decision)'],
         ['at' => '2026-07-20 08:29', 'user' => 'Dr. Elena Ramos', 'role' => 'academic_officer', 'action' => 'Ran the full conflict check'],
         ['at' => '2026-07-20 08:24', 'user' => 'Ana Cruz', 'role' => 'staff', 'action' => 'Submitted BSIT-41003 for review'],
         ['at' => '2026-07-20 08:12', 'user' => 'System', 'role' => null, 'action' => 'Exam solver job #58 finished (Prelim trial on the draft)'],
@@ -875,6 +876,140 @@ function schedAiModels(): array
             'metric' => 'top3', 'score' => 76, 'rule_score' => 49, 'rule' => 'Free + qualified + lowest load',
             'method' => 'Gradient boosting classifier', 'rows' => 268, 'rows_recommended' => 100,
             'predicts' => 'The best 3 substitutes for each class of an absent teacher'],
+    ];
+}
+
+/** Training is blocked below this many rows (Dashboards and AI: safety rules). */
+const SCHED_AI_MIN_ROWS = 100;
+
+/** Fairness check: no teacher may get more than this % of all suggestions or substitute duties. */
+const SCHED_AI_FAIR_SHARE_MAX = 10;
+
+/**
+ * Detail of each model for P26 AI Model Training (scheduling_ai_models: one row per version;
+ * test results and drivers come from the training job that made the version).
+ *   data / test_term   what the active version learned from and the term held out for the test
+ *                      (the newest past term; it is left out of training)
+ *   test               demand: per program [program, predicted, rule, actual];
+ *                      others: measures [label, rule, model, unit, lower_better]
+ *                      (the first measure is the headline score of schedAiModels())
+ *   drivers            share of the model's decisions per input, %, adding to 100
+ *   versions           newest first; status active, candidate (trained, waiting for the
+ *                      Super Admin), previous (roll back possible) or retired
+ *   train              choices of the Train form: data => rows, methods (first = recommended)
+ */
+function schedAiModelDetails(): array
+{
+    $sa = 'Roberto Lim';
+    $testTerm = 'AY 2025-2026 · 2nd Semester';
+    return [
+        'demand' => [
+            'library' => 'scikit-learn',
+            'data' => '6 terms (AY 2023-2024 to AY 2025-2026, 1st and 2nd Semesters) of enrolment per program and year level',
+            'source' => 'Registrar enrolment counts (CSV import), then each closed term',
+            'test_term' => $testTerm,
+            'test' => [
+                ['program' => 'BSIT', 'predicted' => 25, 'rule' => 23, 'actual' => 26],
+                ['program' => 'BSCS', 'predicted' => 11, 'rule' => 9, 'actual' => 10],
+                ['program' => 'BSBA', 'predicted' => 26, 'rule' => 25, 'actual' => 28],
+                ['program' => 'BSHM', 'predicted' => 21, 'rule' => 18, 'actual' => 20],
+                ['program' => 'BSCrim', 'predicted' => 29, 'rule' => 27, 'actual' => 30],
+                ['program' => 'BSEd', 'predicted' => 25, 'rule' => 24, 'actual' => 26],
+            ],
+            'drivers' => ['Same term last year' => 41, 'Sections this term' => 24, '1st-year applicants' => 17,
+                          'Students who stay' => 11, 'Program trend' => 7],
+            'versions' => [
+                ['version' => 3, 'trained_at' => '2026-07-03', 'by' => $sa, 'terms' => 6, 'score' => 1.2, 'status' => 'active'],
+                ['version' => 2, 'trained_at' => '2026-01-12', 'by' => $sa, 'terms' => 5, 'score' => 1.5, 'status' => 'previous'],
+                ['version' => 1, 'trained_at' => '2025-07-10', 'by' => $sa, 'terms' => 4, 'score' => 1.9, 'status' => 'retired'],
+            ],
+            'train' => [
+                'data' => ['6 terms · AY 2023-2024 to 2025-2026' => 144, '5 terms · AY 2023-2024 2nd Sem to 2025-2026' => 120],
+                'methods' => ['Gradient boosting', 'Random forest', 'Linear regression'],
+            ],
+        ],
+        'teacher_match' => [
+            'library' => 'scikit-learn',
+            'data' => '5 terms (AY 2023-2024 2nd Semester to AY 2025-2026 2nd Semester) of who taught what, as subject row and qualified teacher pairs',
+            'source' => 'Faculty Management Teaching History, then each closed term',
+            'test_term' => $testTerm,
+            'test' => [
+                ['label' => 'Correct teacher in top 3', 'rule' => 58, 'model' => 81, 'unit' => '%', 'lower_better' => false],
+                ['label' => 'Correct teacher ranked first', 'rule' => 31, 'model' => 52, 'unit' => '%', 'lower_better' => false],
+                ['label' => 'Largest share of suggestions for one teacher', 'rule' => null, 'model' => 7, 'unit' => '%', 'lower_better' => true],
+            ],
+            'drivers' => ['Taught this subject before' => 34, 'Qualification match' => 27, 'Availability fit' => 18,
+                          'Load this term' => 13, 'Preference (prefer / prefer not)' => 8],
+            'versions' => [
+                ['version' => 3, 'trained_at' => '2026-07-20', 'by' => $sa, 'terms' => 5, 'score' => 83, 'status' => 'candidate'],
+                ['version' => 2, 'trained_at' => '2026-01-14', 'by' => $sa, 'terms' => 5, 'score' => 81, 'status' => 'active'],
+                ['version' => 1, 'trained_at' => '2025-07-12', 'by' => $sa, 'terms' => 3, 'score' => 74, 'status' => 'retired'],
+            ],
+            'train' => [
+                'data' => ['5 terms · AY 2023-2024 2nd Sem to 2025-2026' => 14736, '3 terms · AY 2025-2026' => 8902],
+                'methods' => ['Gradient boosting', 'Random forest', 'Logistic regression'],
+            ],
+        ],
+        'return_risk' => [
+            'library' => 'scikit-learn',
+            'data' => '3 terms (AY 2025-2026) of reviewed sections: 312 submitted sections and whether each was returned',
+            'source' => 'Every review in SMS 2 (added automatically)',
+            'test_term' => $testTerm,
+            'test' => [
+                ['label' => 'AUC (0.50 = guessing)', 'rule' => 0.50, 'model' => 0.74, 'unit' => '', 'lower_better' => false],
+                ['label' => 'Returned sections caught in the riskiest fifth', 'rule' => 20, 'model' => 46, 'unit' => '%', 'lower_better' => false],
+            ],
+            'drivers' => ['Open conflicts on the section' => 38, 'Rows without a teacher' => 22, 'Long gaps between classes' => 17,
+                          'Room type mismatch' => 14, 'Days left before the deadline' => 9],
+            'versions' => [
+                ['version' => 1, 'trained_at' => '2026-06-15', 'by' => $sa, 'terms' => 3, 'score' => 0.74, 'status' => 'active'],
+            ],
+            'train' => [
+                'data' => ['3 terms · AY 2025-2026' => 312],
+                'methods' => ['Logistic regression', 'Gradient boosting'],
+            ],
+        ],
+        'substitute' => [
+            'library' => 'scikit-learn',
+            'data' => '3 terms (AY 2025-2026) of substitute assignments: 268 covered classes',
+            'source' => 'Academic Affairs substitute log, then every coverage in SMS 2',
+            'test_term' => $testTerm,
+            'test' => [
+                ['label' => 'Substitute who took the class in top 3', 'rule' => 49, 'model' => 76, 'unit' => '%', 'lower_better' => false],
+                ['label' => 'Substitute who took the class ranked first', 'rule' => 27, 'model' => 45, 'unit' => '%', 'lower_better' => false],
+                ['label' => 'Largest share of substitute duties for one teacher', 'rule' => null, 'model' => 8, 'unit' => '%', 'lower_better' => true],
+            ],
+            'drivers' => ['Free at the class time' => 36, 'Taught the subject' => 28, 'Duties already this term' => 16,
+                          'Classes in the same building' => 12, 'Load this term' => 8],
+            'versions' => [
+                ['version' => 1, 'trained_at' => '2026-06-15', 'by' => $sa, 'terms' => 3, 'score' => 76, 'status' => 'active'],
+            ],
+            'train' => [
+                'data' => ['3 terms · AY 2025-2026' => 268],
+                'methods' => ['Gradient boosting', 'Random forest', 'Logistic regression'],
+            ],
+        ],
+    ];
+}
+
+/**
+ * Training jobs (scheduling_solver_jobs, job type ai_training), newest first. A finished job
+ * waits for the Super Admin: decision null = not yet activated or kept.
+ * measures: [label, rule, active, new, unit] on the held-out term; fair_share = the largest
+ * share of suggestions one teacher gets from the new version (%).
+ */
+function schedAiTrainingJobs(): array
+{
+    return [
+        ['job_id' => 59, 'model' => 'teacher_match', 'version' => 3, 'status' => 'finished',
+         'started_at' => '2026-07-20 08:40', 'finished_at' => '2026-07-20 08:41', 'by' => 'Roberto Lim',
+         'method' => 'Gradient boosting', 'test_term' => 'AY 2025-2026 · 2nd Semester', 'decision' => null,
+         'measures' => [
+             ['label' => 'Correct teacher in top 3', 'rule' => 58, 'active' => 81, 'new' => 83, 'unit' => '%'],
+             ['label' => 'Correct teacher ranked first', 'rule' => 31, 'active' => 52, 'new' => 55, 'unit' => '%'],
+             ['label' => 'Largest share of suggestions for one teacher', 'rule' => null, 'active' => 7, 'new' => 6, 'unit' => '%'],
+         ],
+         'fair_share' => 6],
     ];
 }
 
@@ -2024,6 +2159,60 @@ function schedAiMetricLabel(string $metric): string
         'top3' => 'right person in the top 3',
         default => 'AUC (0.50 = guessing)',
     };
+}
+
+/** A score in a model's metric: 1.2 (sections off), 81% (top 3) or 0.74 (AUC). */
+function schedAiValueText(string $metric, float|int|null $v): string
+{
+    if ($v === null) {
+        return '—';
+    }
+    return match ($metric) {
+        'off_by' => number_format((float) $v, 1),
+        'top3' => (int) $v . '%',
+        default => number_format((float) $v, 2),
+    };
+}
+
+/** Column heading for a version's score. */
+function schedAiScoreHeading(string $metric): string
+{
+    return match ($metric) {
+        'off_by' => 'Off by',
+        'top3' => 'Top-3 hits',
+        default => 'AUC',
+    };
+}
+
+/** Demand forecast test: average sections off per program for the model and the rule (1 decimal). */
+function schedAiDemandTestSummary(array $test): array
+{
+    $n = max(1, count($test));
+    $model = array_sum(array_map(static fn(array $r): int => abs($r['predicted'] - $r['actual']), $test)) / $n;
+    $rule = array_sum(array_map(static fn(array $r): int => abs($r['rule'] - $r['actual']), $test)) / $n;
+    return ['model' => round($model, 1), 'rule' => round($rule, 1)];
+}
+
+/** The finished training job of a model that still waits for Activate or Keep, or null. */
+function schedAiPendingJob(string $model): ?array
+{
+    foreach (schedAiTrainingJobs() as $job) {
+        if ($job['model'] === $model && $job['status'] === 'finished' && $job['decision'] === null) {
+            return $job;
+        }
+    }
+    return null;
+}
+
+/** The active version row of a model's details, or null. */
+function schedAiActiveVersion(array $details): ?array
+{
+    foreach ($details['versions'] as $v) {
+        if ($v['status'] === 'active') {
+            return $v;
+        }
+    }
+    return null;
 }
 
 /**

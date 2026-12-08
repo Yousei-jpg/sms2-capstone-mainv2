@@ -408,6 +408,56 @@ foreach (schedAiModels() as $key => $m) {
     if ($m['rows'] < 100) { $err("AI model $key was trained on fewer than 100 rows (training needs at least 100)"); }
 }
 
+// 16. AI Model Training (P26): details agree with the model list, tests back the scores.
+$aiDetails = schedAiModelDetails();
+foreach (schedAiModels() as $key => $m) {
+    $d = $aiDetails[$key] ?? null;
+    if (!$d) { $err("AI model $key has no details"); continue; }
+    if (array_sum($d['drivers']) !== 100) { $err("AI model $key: drivers add to " . array_sum($d['drivers']) . '%, not 100%'); }
+    $act = array_values(array_filter($d['versions'], static fn(array $v): bool => $v['status'] === 'active'));
+    if (count($act) !== 1) { $err("AI model $key needs exactly one active version"); }
+    elseif ($act[0]['version'] !== $m['version'] || (float) $act[0]['score'] !== (float) $m['score']) { $err("AI model $key: active version or score differs from the model list"); }
+    $nums = array_column($d['versions'], 'version');
+    if (count($nums) !== count(array_unique($nums))) { $err("AI model $key: duplicate versions"); }
+    $sorted = $nums; rsort($sorted);
+    if ($nums !== $sorted) { $err("AI model $key: versions must be newest first"); }
+    foreach ($d['versions'] as $v) {
+        if ($v['trained_at'] > schedToday()) { $err("AI model $key v{$v['version']} trained in the future"); }
+        if (!in_array($v['status'], ['active', 'candidate', 'previous', 'retired'], true)) { $err("AI model $key v{$v['version']}: unknown status"); }
+    }
+    if ($key === 'demand') {
+        $sum = schedAiDemandTestSummary($d['test']);
+        if ($sum['model'] !== (float) $m['score'] || $sum['rule'] !== (float) $m['rule_score']) { $err("Demand test table gives {$sum['model']} vs {$sum['rule']}, the model list says {$m['score']} vs {$m['rule_score']}"); }
+        foreach ($d['test'] as $r) {
+            if (!isset(schedPrograms()[$r['program']])) { $err("Demand test row for unknown program {$r['program']}"); }
+        }
+    } else {
+        $head = $d['test'][0];
+        if ((float) $head['model'] !== (float) $m['score'] || (float) $head['rule'] !== (float) $m['rule_score']) { $err("AI model $key: first test measure differs from the model list score"); }
+        foreach ($d['test'] as $r) {
+            if (str_starts_with($r['label'], 'Largest share') && $r['model'] > SCHED_AI_FAIR_SHARE_MAX) { $err("AI model $key fails the fairness check ({$r['model']}%)"); }
+        }
+    }
+    if ($m['status'] === 'active' && !array_filter($d['train']['data'], static fn(int $rows): bool => $rows >= SCHED_AI_MIN_ROWS)) { $err("AI model $key has no training data with enough rows"); }
+}
+foreach (schedAiTrainingJobs() as $job) {
+    $d = $aiDetails[$job['model']] ?? null;
+    if (!$d) { $err("Training job #{$job['job_id']} for unknown model {$job['model']}"); continue; }
+    if ($job['finished_at'] > schedNow() || $job['started_at'] > $job['finished_at']) { $err("Training job #{$job['job_id']}: times are wrong"); }
+    $cand = array_values(array_filter($d['versions'], static fn(array $v): bool => $v['version'] === $job['version']));
+    if (!$cand) { $err("Training job #{$job['job_id']}: v{$job['version']} is not in the versions"); continue; }
+    if ($job['decision'] === null && $cand[0]['status'] !== 'candidate') { $err("Training job #{$job['job_id']}: undecided version must be a candidate"); }
+    $m = schedAiModels()[$job['model']];
+    if ((float) $job['measures'][0]['active'] !== (float) $m['score'] || (float) $job['measures'][0]['rule'] !== (float) $m['rule_score']
+        || (float) $job['measures'][0]['new'] !== (float) $cand[0]['score']) { $err("Training job #{$job['job_id']}: scores differ from the model and its versions"); }
+    foreach ($d['test'] as $i => $r) {
+        if (isset($job['measures'][$i]) && $job['measures'][$i]['label'] === $r['label'] && (float) $job['measures'][$i]['active'] !== (float) $r['model']) { $err("Training job #{$job['job_id']}: '{$r['label']}' for the active version differs from the test table"); }
+    }
+    if ($job['fair_share'] !== end($job['measures'])['new']) { $err("Training job #{$job['job_id']}: fair share differs from the largest-share measure"); }
+}
+$solverIds = array_merge([schedAutoAssignProposal()['job_id'] ?? 0, schedExamJob()['job_id'] ?? 0], array_column(schedAiTrainingJobs(), 'job_id'));
+if (count($solverIds) !== count(array_unique($solverIds))) { $err('Solver and training jobs share a job number (they are one table)'); }
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

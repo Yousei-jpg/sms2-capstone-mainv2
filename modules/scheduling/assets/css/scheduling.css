@@ -631,3 +631,30 @@ a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-pr
 .sched-insights li.is-danger > .ti { color: var(--sms-danger); }
 .sched-insights li.is-success > .ti { color: var(--sms-success); }
 .sched-insights li.is-info > .ti { color: var(--sms-info); }
+
+/* P26 AI Model Training */
+.sched-ai-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.sched-ai-models a {
+    display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 0.5rem; align-items: start;
+    padding: 0.6rem 0.75rem; border: 1px solid var(--sms-border); border-radius: 10px;
+    color: inherit; text-decoration: none; background: var(--sms-surface-solid);
+}
+.sched-ai-models a:hover { border-color: var(--sms-primary); }
+.sched-ai-models a.is-current { border-color: var(--sms-primary); background: var(--sms-primary-xlight); box-shadow: inset 3px 0 0 var(--sms-primary); }
+.sched-ai-models-name { font-weight: 600; font-size: 0.9rem; }
+.sched-ai-models-score, .sched-ai-models-new { grid-column: 1 / -1; font-size: 0.8rem; color: var(--sms-text-muted); }
+.sched-ai-models-new { color: var(--sms-primary); font-weight: 600; }
+.sched-ai-rules { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.sched-ai-result { border: 1px solid var(--sms-primary); }
+.sched-ai-compare td:last-child, .sched-ai-compare th:last-child { background: var(--sms-primary-xlight); }
+/* Phone: models, then the selected model, then the safety rules. Wide: list and rules on the left. */
+.sched-ai-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "list" "main" "safe"; }
+.sched-ai-list { grid-area: list; }
+.sched-ai-main { grid-area: main; min-width: 0; }
+.sched-ai-safe { grid-area: safe; }
+@media (min-width: 992px) {
+    .sched-ai-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: auto 1fr; grid-template-areas: "list main" "safe main"; align-items: start; }
+}
+@media (min-width: 1200px) {
+    .sched-ai-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
+}

@@ -21,6 +21,7 @@ if (!function_exists('smsNavPageIcon')) {
             'availability-preferences' => 'ti-hand-stop',
             'my-absences-coverage' => 'ti-user-x',
             'admin-dashboard' => 'ti-gauge',
+            'ai-model-training' => 'ti-brain',
             'schedule-cloning-tool' => 'ti-copy',
             'special-class-scheduling' => 'ti-star',
             'exam-timetable-generator' => 'ti-file-certificate',

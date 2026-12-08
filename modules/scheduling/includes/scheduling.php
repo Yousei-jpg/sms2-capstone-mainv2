@@ -44,6 +44,7 @@ const SCHED_PAGE_ACCESS = [
     'my-absences-coverage' => ['faculty' => 'full'],
     'calendar-integration' => ['faculty' => 'full'],
     'admin-dashboard' => ['superadmin' => 'full'],
+    'ai-model-training' => ['superadmin' => 'full', 'academic_officer' => 'view'],
     'schedule-cloning-tool' => ['superadmin' => 'full', 'sms_admin' => 'full', 'academic_officer' => 'view'],
     'special-class-scheduling' => ['superadmin' => 'view', 'sms_admin' => 'view', 'staff' => 'draft', 'academic_officer' => 'full'],
     'exam-timetable-generator' => ['superadmin' => 'view', 'academic_officer' => 'full'],
@@ -57,7 +58,7 @@ const SCHED_BUILT_PAGES = [
     'submitted-drafts', 'approval-queue', 'publish-schedule',
     'faculty-home', 'my-teaching-schedule', 'availability-preferences', 'my-absences-coverage',
     'special-class-scheduling', 'substitute-assignment-tracker', 'schedule-cloning-tool', 'exam-timetable-generator', 'calendar-integration',
-    'admin-dashboard',
+    'admin-dashboard', 'ai-model-training',
 ];
 
 function schedRole(): string
@@ -191,7 +192,7 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=10" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=11" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=7" defer></script>' . "\n";
 }
 

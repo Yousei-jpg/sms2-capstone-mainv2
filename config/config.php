@@ -472,6 +472,7 @@ $MODULES = [
             ['slug' => 'my-absences-coverage', 'title' => 'My Absences & Coverage'],
             ['slug' => 'calendar-integration', 'title' => 'Calendar Integration'],
             ['slug' => 'admin-dashboard', 'title' => 'Admin Dashboard'],
+            ['slug' => 'ai-model-training', 'title' => 'AI Model Training'],
             ['slug' => 'schedule-cloning-tool', 'title' => 'Schedule Cloning Tool'],
             ['slug' => 'special-class-scheduling', 'title' => 'Special Class Scheduling'],
             ['slug' => 'exam-timetable-generator', 'title' => 'Exam Timetable Generator'],
@@ -480,7 +481,7 @@ $MODULES = [
         // Sidebar menu per role ('*' = every other role). Overview is always shown.
         'role_groups' => [
             'superadmin' => [
-                'System Administration' => ['admin-dashboard', 'academic-term-setup'],
+                'System Administration' => ['admin-dashboard', 'academic-term-setup', 'ai-model-training'],
                 'Setup Data' => ['time-block-customizer', 'room-management', 'schedule-cloning-tool'],
                 'Class Schedule (monitoring)' => ['section-assignment-tool', 'teacher-schedule-mapping', 'special-class-scheduling',
                                                   'exam-timetable-generator', 'substitute-assignment-tracker'],
@@ -503,6 +504,7 @@ $MODULES = [
                 'Conflict & Rooms' => ['conflict-checker', 'room-availability-checker', 'substitute-assignment-tracker'],
                 'Approval' => ['approval-queue', 'publish-schedule'],
                 'Setup Data (view)' => ['time-block-customizer', 'room-management', 'schedule-cloning-tool'],
+                'AI (view)' => ['ai-model-training'],
             ],
             'faculty' => [
                 'My Teaching' => ['faculty-home', 'my-teaching-schedule', 'availability-preferences', 'my-absences-coverage', 'calendar-integration'],

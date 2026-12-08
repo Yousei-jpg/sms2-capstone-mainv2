@@ -99,7 +99,7 @@ function schedSparkline(array $values): string
 
 /**
  * Horizontal bars, one series, largest first is up to the caller.
- *   $rows list of ['label' => …, 'value' => number, 'url' => optional link]
+ *   $rows list of ['label' => …, 'value' => number, 'url' => optional link, 'display' => optional text, e.g. '41%']
  * Each value is written beside its bar, so the bars need no tooltip.
  */
 function schedBarList(array $rows, string $unit = ''): string
@@ -108,7 +108,7 @@ function schedBarList(array $rows, string $unit = ''): string
     $out = '<ul class="sched-barlist">';
     foreach ($rows as $r) {
         $pct = max(1, round($r['value'] / $max * 100, 1));
-        $value = number_format($r['value']);
+        $value = $r['display'] ?? number_format($r['value']);
         $inner = '<span class="sched-barlist-label">' . e($r['label']) . '</span>'
             . '<span class="sched-barlist-track" aria-hidden="true"><span style="width:' . $pct . '%"></span></span>'
             . '<span class="sched-barlist-value">' . e($value) . '</span>';
