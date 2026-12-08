@@ -288,6 +288,7 @@ function sms2SchedulingMigrations(): array
         '2026-12-03-scheduling-roles' => 'Class Schedule roles and module access',
         '2026-12-08-scheduling-mockup-ai-changes' => 'Class Schedule changes from the mockups and AI',
         '2026-12-08-scheduling-registrar-access' => 'Class Schedule access for the Registrar',
+        '2026-12-08-scheduling-db-source-columns' => 'Class Schedule columns the pages read',
     ];
 }
 

@@ -135,8 +135,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    Step 1 done (8 Dec 2026): `database/2026-12-08-scheduling-mockup-ai-changes.sql` (+ the Registrar
    access migration), applied to the local `sms2_db` (backup in `storage/backups/`).
    Step 2 started (8 Dec 2026): `includes/db-source.php` holds the queries; done so far: terms,
-   deadlines, time blocks, room types, buildings, rooms. Next slice: programs, subjects, curriculum,
-   sections, faculty, schedule rows, conflicts (in that order).
+   deadlines, time blocks, room types, buildings, rooms, then (second slice) programs, subjects,
+   curriculum, sections, teachers, availability forms, schedule rows, conflicts, published versions,
+   Staff name. The second slice needed 5 more columns: `database/2026-12-08-scheduling-db-source-columns.sql`
+   (README changes 15–19; written and tested on scratch databases only, **not yet applied to the local
+   `sms2_db`**: ask first). Next slice: special classes, absences and substitutions, current teacher,
+   notices; then cloning, exams, calendar, the dashboard and AI sources.
 
 ## Then: back-end phase
 

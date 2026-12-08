@@ -34,6 +34,7 @@ This runner calls:
   - database/2026-12-03-scheduling-roles.sql     (scheduling roles and module access)
   - database/2026-12-08-scheduling-mockup-ai-changes.sql (14 changes from the mockups, AI tables)
   - database/2026-12-08-scheduling-registrar-access.sql  (Registrar sees the Class Schedule Overview)
+  - database/2026-12-08-scheduling-db-source-columns.sql (5 columns the pages read: subject kind and room type, teacher title, section Staff, last conflict check)
   - modules/crad/database/crad_db.sql
   - database/scheduling-demo-seed.sql            (only with SMS2_SEED_DEMO=1, once it exists)
 

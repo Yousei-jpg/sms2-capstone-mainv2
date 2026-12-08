@@ -144,7 +144,29 @@ each result for the rest of the request. The switch:
   exactly what the sample returns. CI runs it on MariaDB 10.4.
 
 Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from `schedDeadlineStatus()`),
-`schedTimeBlockRows()`, `schedRoomTypes()`, `schedBuildings()`, `schedRoomRows()`.
+`schedTimeBlockRows()`, `schedRoomTypes()`, `schedBuildings()`, `schedRoomRows()`, `schedPrograms()`,
+`schedSubjects()`, `schedCurriculum()`, `schedSectionRows()`, `schedTeacherRows()`,
+`schedScheduleRowsSource()`, `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()`,
+`schedAvailabilitySubmissionRows()`, `schedPublishedVersions()`, and `schedCurrentStaffName()` (the
+signed-in user's full name).
+
+Notes on the second slice:
+
+- "The working version" is the open term's schedule with the highest `version_no`; sections, rows,
+  conflicts and teacher loads are read from it. A section with no submission row is *not started*;
+  `in_progress` shows as *draft*.
+- A subject's hours are worked out from its units (1 per lecture unit, 3 per lab unit).
+- The teacher's short availability note ("prefers MWF mornings") is no longer typed in the sample: both
+  modes work it out from the slots with `schedAvailabilitySummary()` (same text as before for all 13).
+- Suggested conflict fixes are not stored: the server's conflict check works them out (step 3), so they
+  are empty in database mode for now. Resolved conflicts are history and are not listed.
+- A deadline with no date counts as not set (`schedDeadline()` returns null; the deadlines table shows
+  "Not set"), and the Conflict Checker shows "not run yet" before the first full check.
+- `check-db-source.php` compares three values after a stated adjustment: the sample's teacher loads
+  are term-wide totals (the database counts its rows), qualified subjects have no order in the
+  database, and conflict types are compared by key.
+- Until every source is switched, database mode mixes real tables with the sample for the rest (for
+  example the setup checklist and special classes).
 
 | Function | Source |
 |---|---|
@@ -152,11 +174,11 @@ Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from 
 | `schedTermDeadlines()` | `scheduling_term_deadlines` (+ phase label, owner, status worked out from the date) |
 | `schedTimeBlockRows()` | `scheduling_time_blocks` + `scheduling_time_block_days` |
 | `schedRoomRows()`, `schedRoomTypes()`, `schedBuildings()` | `scheduling_rooms`, `scheduling_room_types`, `scheduling_buildings` |
-| `schedPrograms()`, `schedSubjects()`, `schedCurriculum()` | `scheduling_programs`, `scheduling_subjects`, Curriculum module |
-| `schedSectionRows()` | `scheduling_sections` + `scheduling_section_submissions` (+ assigned Staff) |
-| `schedTeacherRows()` | `scheduling_faculty`, `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
+| `schedPrograms()`, `schedSubjects()`, `schedCurriculum()` | `scheduling_programs`, `scheduling_subjects` (+ `kind`, `room_type_id`, change 15–16), the subjects of the term's sections (`scheduling_section_subjects`; later the Curriculum module) |
+| `schedSectionRows()` | `scheduling_sections` (+ `assigned_staff_id`, change 18) + `scheduling_section_submissions` of the working version |
+| `schedTeacherRows()` | `scheduling_faculty` (+ `title`, change 17), `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
 | `schedScheduleRowsSource()` | `scheduling_schedule_entries` + `scheduling_schedule_entry_meetings` |
-| `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types` |
+| `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types`, `scheduling_schedules.last_conflict_check_at` (change 19) |
 | `schedAutoAssignProposal()` | `scheduling_solver_jobs` (+ the job's proposal) |
 | `schedSpecialClassRows()` | `scheduling_special_classes` + `scheduling_special_class_meetings` (status `pending` = submitted; `title` = subject code + kind) |
 | `schedPublishedVersions()` | `scheduling_schedules` where `status` is published or archived |
@@ -231,3 +253,20 @@ at most one active version per AI model, and `settings_json` / the AI JSON colum
 14. `scheduling_section_submissions`: add `return_reason ENUM('lab_split','hard_conflict','teacher_load','room','gap','other') NULL`
     (the Academic Officer picks a category when returning, next to `review_comment`; the Staff dashboard
     and the return-risk model use it). Add the same column to `scheduling_special_classes` (change 7).
+
+### Columns found in step 2 (migration `database/2026-12-08-scheduling-db-source-columns.sql`)
+
+Replacing the sample with queries showed five values the pages use with no column yet. They are in
+`database/2026-12-08-scheduling-db-source-columns.sql` (run after the Registrar access file; safe to run
+again; no rows).
+
+15. `scheduling_subjects.kind ENUM('GE','Major','PE','NSTP') NOT NULL DEFAULT 'Major'` (PE and NSTP get no
+    written exam).
+16. `scheduling_subjects.room_type_id` (FK `scheduling_room_types`, NULL = not set yet): the room type the
+    subject normally needs; copied to `scheduling_section_subjects.required_room_type_id` and used by the
+    special-class check.
+17. `scheduling_faculty.title VARCHAR(20) NULL` (Prof., Dr., Engr., Ms., Mr.), shown before the name.
+18. `scheduling_sections.assigned_staff_id` (FK `users`, ON DELETE SET NULL): the Staff member who encodes
+    the section ("my sections").
+19. `scheduling_schedules.last_conflict_check_at DATETIME NULL`: when the full conflict check last ran (a
+    check that finds nothing new adds no conflict row).

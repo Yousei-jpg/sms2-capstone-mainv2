@@ -36,9 +36,12 @@ function schedToday(): string
     return schedUsesDatabase() ? date('Y-m-d') : '2026-07-20';
 }
 
-/** The signed-in Staff member's name, used to find "my sections". Back end: the user's name. */
+/** The signed-in Staff member's name, used to find "my sections" (database: the signed-in user's full name). */
 function schedCurrentStaffName(): string
 {
+    if (schedUsesDatabase()) {
+        return (string) ($_SESSION['user_name'] ?? '');
+    }
     return 'Ana Cruz';
 }
 
@@ -146,10 +149,11 @@ function schedTermDeadlines(): array
     ];
 }
 
+/** One deadline of the open term, or null when it has no date yet. */
 function schedDeadline(string $type): ?array
 {
     foreach (schedTermDeadlines() as $d) {
-        if ($d['deadline_type'] === $type) {
+        if ($d['deadline_type'] === $type && $d['due_date'] !== '') {
             return $d;
         }
     }
@@ -241,8 +245,12 @@ function schedRoomRows(): array
 
 // ================================================================ SOURCE: programs, subjects, curriculum
 
+/** Programs offered (scheduling_programs, active only): code => name. */
 function schedPrograms(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbPrograms();
+    }
     return [
         'BSIT' => 'Bachelor of Science in Information Technology',
         'BSCS' => 'Bachelor of Science in Computer Science',
@@ -254,11 +262,15 @@ function schedPrograms(): array
 }
 
 /**
- * Subjects (scheduling_subjects). hours = meeting hours a week;
- * kind = GE / Major / PE; room_type = the room type the subject needs.
+ * Subjects (scheduling_subjects). units = lecture + lab units; hours = meeting
+ * hours a week (1 per lecture unit, 3 per lab unit); kind = GE / Major / PE / NSTP;
+ * room_type = the room type the subject needs ('' = not set yet).
  */
 function schedSubjects(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSubjects();
+    }
     $s = static fn(string $name, int $units, string $kind, string $roomType): array =>
         ['name' => $name, 'units' => $units, 'hours' => (float) $units, 'kind' => $kind, 'room_type' => $roomType];
     return [
@@ -293,9 +305,15 @@ function schedSubjects(): array
     ];
 }
 
-/** Subjects each program takes per year level this semester (Curriculum module). */
+/**
+ * Subjects each program takes per year level this semester (Curriculum module).
+ * Database: the subjects given to the term's sections (scheduling_section_subjects).
+ */
 function schedCurriculum(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbCurriculum();
+    }
     return [
         'BSIT' => [1 => ['GE301', 'GE302', 'IT301', 'IT302', 'IT303', 'PE301'],
                    2 => ['GE305', 'IT221', 'IT222', 'IT231', 'IT305', 'IT311', 'PE302']],
@@ -313,11 +331,15 @@ function schedCurriculum(): array
  * Sections of the open term with their review state
  * (scheduling_sections + scheduling_section_submissions).
  * status: not_started, draft, submitted, returned, approved.
- * return_reason: the Academic Officer's reason category when returning (SCHED_RETURN_REASONS;
- * needs a schema change), null otherwise.
+ * return_reason: the Academic Officer's reason category when returning (SCHED_RETURN_REASONS), null otherwise.
+ * assigned_to = name of the Staff member who encodes it (scheduling_sections.assigned_staff_id).
+ * Database: no submission row = not_started; in_progress = draft.
  */
 function schedSectionRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSectionRows();
+    }
     $sec = static fn(string $program, int $year, int $max, string $status, ?string $assigned, array $extra = []): array =>
         ['program' => $program, 'year_level' => $year, 'max_students' => $max, 'status' => $status, 'assigned_to' => $assigned] + $extra
         + ['submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null, 'return_reason' => null];
@@ -353,49 +375,45 @@ function schedSectionRows(): array
  * load_units = units across the whole term (scheduling_v_faculty_load);
  * the sample rows below hold only part of most teachers' classes.
  * availability = submitted slots [days, start, end, kind]; kind is
- * preferred, available, prefer_not or unavailable ('prefer_not' needs a
- * schema change). Times outside every slot count as not available.
- * An empty list means the teacher has not submitted availability yet.
+ * preferred, available, prefer_not or unavailable. Times outside every slot
+ * count as not available. An empty list means the teacher has not submitted
+ * availability yet. The short note ("prefers MWF mornings") is worked out from
+ * the slots by schedAvailabilitySummary().
  */
 function schedTeacherRows(): array
 {
-    $t = static fn(string $name, string $dept, int $load, array $subjects, array $availability, string $note): array =>
+    if (schedUsesDatabase()) {
+        return schedDbTeacherRows();
+    }
+    $t = static fn(string $name, string $dept, int $load, array $subjects, array $availability): array =>
         ['name' => $name, 'department' => $dept, 'employment_type' => 'full_time', 'load_units' => $load,
-         'subjects' => $subjects, 'availability' => $availability, 'availability_note' => $note];
+         'subjects' => $subjects, 'availability' => $availability];
     $ccs = 'College of Computer Studies';
     return [
         1 => $t('Prof. Mark Villanueva', $ccs, 18, ['IT301', 'IT305', 'IT231'], [
                 [[1, 2, 3, 4, 5], '07:00', '12:00', 'preferred'], [[1, 5], '12:00', '17:00', 'available'],
-                [[2, 4], '12:00', '17:00', 'prefer_not'], [[3], '12:00', '17:00', 'unavailable'], [[6], '08:00', '17:00', 'available']],
-                'prefers weekday mornings'),
+                [[2, 4], '12:00', '17:00', 'prefer_not'], [[3], '12:00', '17:00', 'unavailable'], [[6], '08:00', '17:00', 'available']]),
         2 => $t('Ms. Joy Aquino', $ccs, 21, ['IT302', 'IT221', 'IT222'], [
-                [[1, 3, 5], '07:00', '12:00', 'preferred'], [[2, 4], '07:00', '12:00', 'available'], [[2, 4], '12:00', '17:00', 'prefer_not']],
-                'prefers MWF mornings'),
+                [[1, 3, 5], '07:00', '12:00', 'preferred'], [[2, 4], '07:00', '12:00', 'available'], [[2, 4], '12:00', '17:00', 'prefer_not']]),
         3 => $t('Engr. Ramon Dela Cruz', $ccs, 12, ['IT302', 'IT303', 'IT311'], [
-                [[1, 3, 5], '07:00', '12:00', 'available'], [[6], '08:00', '17:00', 'available']],
-                'available MWF mornings and Saturdays'),
+                [[1, 3, 5], '07:00', '12:00', 'available'], [[6], '08:00', '17:00', 'available']]),
         4 => $t('Ms. Kristine Bautista', $ccs, 24, ['GE301', 'GE302', 'GE303', 'GE305'], [
-                [[1, 3, 5], '07:00', '12:00', 'preferred'], [[2, 4], '07:00', '12:00', 'available']],
-                'prefers MWF mornings'),
+                [[1, 3, 5], '07:00', '12:00', 'preferred'], [[2, 4], '07:00', '12:00', 'available']]),
         5 => $t('Mr. Paolo Garcia', $ccs, 18, ['GE301', 'GE302', 'GE305'], [
-                [[2, 4], '07:00', '17:00', 'preferred'], [[1, 3, 5], '07:00', '12:00', 'available']],
-                'prefers TTh'),
+                [[2, 4], '07:00', '17:00', 'preferred'], [[1, 3, 5], '07:00', '12:00', 'available']]),
         6 => $t('Engr. Leo Ramirez', $ccs, 27, ['IT301', 'IT302', 'IT215', 'IT221', 'IT231'], [
-                [[1, 3, 5], '07:00', '17:00', 'preferred'], [[2, 4], '07:00', '09:00', 'prefer_not'], [[2, 4], '09:00', '12:00', 'available']],
-                'prefers MWF'),
+                [[1, 3, 5], '07:00', '17:00', 'preferred'], [[2, 4], '07:00', '09:00', 'prefer_not'], [[2, 4], '09:00', '12:00', 'available']]),
         7 => $t('Ms. Rina Flores', $ccs, 26, ['IT302', 'IT222', 'IT305', 'IT311', 'CS101', 'CS102'], [
                 [[1, 3, 5], '07:00', '12:00', 'available'], [[2, 4], '07:00', '16:00', 'available'],
-                [[2, 4], '16:00', '18:00', 'prefer_not'], [[6], '08:00', '17:00', 'available']],
-                'available most days'),
+                [[2, 4], '16:00', '18:00', 'prefer_not'], [[6], '08:00', '17:00', 'available']]),
         8 => $t('Mr. Carlo Ramos', 'General Education', 20, ['PE301', 'PE302'], [
                 [[1, 3, 5], '07:00', '12:00', 'available'], [[3], '13:00', '17:00', 'available'],
-                [[5], '13:00', '17:00', 'preferred'], [[6], '08:00', '17:00', 'available']],
-                'prefers Friday afternoons'),
-        9 => $t('Ms. Ana Dizon', 'General Education', 16, ['PE301', 'PE302', 'NSTP2'], [], 'availability not submitted'),
-        10 => $t('Dr. Liza Manalo', 'College of Business Administration', 21, ['BA101', 'BA103', 'GE303'], [], 'availability not submitted'),
-        11 => $t('Mr. Jose Rivera', 'College of Business Administration', 18, ['BA102', 'BA104'], [], 'availability not submitted'),
-        12 => $t('Ms. Grace Tan', 'College of Hospitality Management', 15, ['HM101', 'HM205'], [], 'availability not submitted'),
-        13 => $t('Mr. Allan Bernardo', 'College of Criminology', 18, ['CR201', 'CJ311'], [], 'availability not submitted'),
+                [[5], '13:00', '17:00', 'preferred'], [[6], '08:00', '17:00', 'available']]),
+        9 => $t('Ms. Ana Dizon', 'General Education', 16, ['PE301', 'PE302', 'NSTP2'], []),
+        10 => $t('Dr. Liza Manalo', 'College of Business Administration', 21, ['BA101', 'BA103', 'GE303'], []),
+        11 => $t('Mr. Jose Rivera', 'College of Business Administration', 18, ['BA102', 'BA104'], []),
+        12 => $t('Ms. Grace Tan', 'College of Hospitality Management', 15, ['HM101', 'HM205'], []),
+        13 => $t('Mr. Allan Bernardo', 'College of Criminology', 18, ['CR201', 'CJ311'], []),
     ];
 }
 
@@ -405,9 +423,14 @@ function schedTeacherRows(): array
  * Draft schedule rows of the term (scheduling_schedule_entries + meetings).
  * One row = section + subject + teacher + room + time block.
  * A subject of a section with no row yet is "not scheduled".
+ * Database: the latest schedule version of the open term; teacher_id is null and
+ * room / block are '' while the row has none yet.
  */
 function schedScheduleRowsSource(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbScheduleRowsSource();
+    }
     // [id, section, subject, teacher id, room, block, locked]
     $rows = [
         [101, 'BSIT-41005', 'GE301', 4, 'MB-301', 'MWF-A', 0],
@@ -484,9 +507,15 @@ function schedScheduleRowsSource(): array
  * other_entry_id = the row it clashes with. status: open or accepted.
  * staff_reason = reason Staff gave for a soft warning when submitting.
  * fixes = suggested fixes that pass the live check (Resolve Conflict modal).
+ * Database: open and accepted conflicts of the latest schedule version;
+ * teacher_id / room come from the row for teacher / room rules. Fixes are not
+ * stored: the server's conflict check works them out (step 3), so they are [] for now.
  */
 function schedConflictRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbConflictRows();
+    }
     return [
         ['id' => 1, 'type' => 'teacher_overlap', 'entry_id' => 104, 'other_entry_id' => 114, 'teacher_id' => 2, 'room' => null, 'status' => 'open',
          'detail' => 'Teacher already teaches BSIT-41003 at this time', 'detected_at' => '2026-07-20 08:24',
@@ -532,9 +561,12 @@ function schedConflictRows(): array
     ];
 }
 
-/** Conflict types (scheduling_conflict_types). */
+/** Conflict types (scheduling_conflict_types): code => [name, severity]. */
 function schedConflictTypes(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbConflictTypes();
+    }
     return [
         'teacher_overlap' => ['Teacher overlap', 'hard'],
         'room_overlap' => ['Room double-booked', 'hard'],
@@ -545,15 +577,19 @@ function schedConflictTypes(): array
         'faculty_unavailable' => ['Teacher not available', 'hard'],
         'load_limit' => ['Load limit exceeded', 'hard'],
         'missing_qualification' => ['Missing qualification', 'hard'],
+        'missing_meetings' => ['Missing meetings', 'hard'],
         'outside_preferred_hours' => ['Outside preferred hours', 'soft'],
         'long_section_gap' => ['Long gap for section', 'soft'],
         'room_nearly_full' => ['Room nearly full', 'soft'],
     ];
 }
 
-/** When the last full conflict check ran. */
+/** When the last full conflict check ran ('Y-m-d H:i'; '' = not run yet). */
 function schedLastConflictCheck(): string
 {
+    if (schedUsesDatabase()) {
+        return schedDbLastConflictCheck();
+    }
     return '2026-07-20 08:29';
 }
 
@@ -622,9 +658,15 @@ const SCHED_SPECIAL_KINDS = [
     'irregular' => 'Irregular class',
 ];
 
-/** Published versions of the schedule (scheduling_schedules, status published/archived), newest first. */
+/**
+ * Published versions of the schedule (scheduling_schedules, status published/archived), newest first.
+ * Database: every version with a publish date (a draft that was replaced unpublished has none).
+ */
 function schedPublishedVersions(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbPublishedVersions();
+    }
     return [
         ['term' => 'AY 2025-2026 · 2nd Sem', 'term_id' => 2, 'version' => 3, 'published_at' => '2026-01-12 16:20', 'published_by' => 'Dr. Elena Ramos'],
         ['term' => 'AY 2025-2026 · 2nd Sem', 'term_id' => 2, 'version' => 2, 'published_at' => '2025-12-18 10:05', 'published_by' => 'Dr. Elena Ramos'],
@@ -664,9 +706,13 @@ const SCHED_LOAD_PREFERENCES = [
  * Availability submissions (scheduling_availability_submissions): when the
  * teacher submitted, load preference, note and ranked preferred subjects.
  * The hours themselves are in schedTeacherRows()['availability'].
+ * Database: submitted (or locked) forms of the open term, for the teachers in schedTeacherRows().
  */
 function schedAvailabilitySubmissionRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAvailabilitySubmissionRows();
+    }
     return [
         1 => ['submitted_at' => '2026-07-17 16:20', 'load_preference' => 'full',
               'note' => 'Wednesday afternoons: MIT classes at TUP.', 'preferred_subjects' => ['IT301', 'IT305', 'IT231']],
@@ -1254,9 +1300,46 @@ function schedTeachers(): array
     $out = [];
     foreach (schedTeacherRows() as $id => $t) {
         $max = $t['employment_type'] === 'part_time' ? ($term['max_units_part_time'] ?? 12) : ($term['max_units_full_time'] ?? 24);
-        $out[$id] = ['id' => $id, 'max_units' => (int) $max] + $t;
+        $out[$id] = ['id' => $id, 'max_units' => (int) $max] + $t + ['availability_note' => schedAvailabilitySummary($t['availability'])];
     }
     return $out;
+}
+
+/**
+ * Short note on a teacher's hours, e.g. "prefers MWF mornings": the preferred
+ * slots, else the available ones ("available most days" from 5 days on).
+ */
+function schedAvailabilitySummary(array $availability): string
+{
+    if (!$availability) {
+        return 'availability not submitted';
+    }
+    $phrase = static function (array $slot): string {
+        [$days, $start, $end] = $slot;
+        sort($days);
+        $period = $end <= '12:00' ? 'mornings' : ($start >= '12:00' ? 'afternoons' : '');
+        $word = match (true) {
+            $days === [1, 2, 3, 4, 5] => 'weekday',
+            count($days) === 1 => SCHED_DAY_NAMES[$days[0]] ?? '?',
+            default => schedDaysShort($days),
+        };
+        if ($period !== '') {
+            return $word . ' ' . $period;
+        }
+        return count($days) === 1 || $word === 'weekday' ? $word . 's' : $word;
+    };
+    $of = static fn(string $kind): array => array_values(array_filter($availability, static fn(array $s): bool => $s[3] === $kind));
+    if ($preferred = $of('preferred')) {
+        return 'prefers ' . implode(' and ', array_map($phrase, $preferred));
+    }
+    $available = $of('available');
+    if (!$available) {
+        return 'no available hours';
+    }
+    if (count(array_unique(array_merge(...array_column($available, 0)))) >= 5) {
+        return 'available most days';
+    }
+    return 'available ' . implode(' and ', array_map($phrase, $available));
 }
 
 function schedTeacher(?int $id): ?array
@@ -2252,22 +2335,24 @@ function schedSchedulingProgress(): array
         $d = schedDeadline($type);
         return $d ? date('j M', strtotime($d['due_date'])) : '';
     };
+    $dueNote = static fn(string $type): string => $due($type) === '' ? ' · no due date' : ' · due ' . $due($type);
+    $publishDue = schedDeadline('publishing');
     $setup = schedDeadline('setup_data');
     $checklist = schedSetupChecklist();
     $setupDone = count(array_filter(array_column($checklist, 'done')));
     $published = schedIsPublished();
     return [
         ['phase' => 'Setup data', 'owner' => 'Admin', 'pct' => (int) round($setupDone / max(1, count($checklist)) * 100),
-         'note' => $setup && $setup['status'] === 'Done' ? 'Done · ' . $due('setup_data') : $setupDone . ' of ' . count($checklist) . ' tasks · due ' . $due('setup_data'),
+         'note' => $setup && $setup['status'] === 'Done' ? 'Done · ' . $due('setup_data') : $setupDone . ' of ' . count($checklist) . ' tasks' . $dueNote('setup_data'),
          'page' => 'overview', 'query' => []],
         ['phase' => 'Faculty availability', 'owner' => 'Faculty', 'pct' => (int) round($submittedAvail / max(1, $teachers) * 100),
-         'note' => $submittedAvail . ' of ' . $teachers . ' · due ' . $due('faculty_availability'), 'page' => 'overview', 'query' => []],
+         'note' => $submittedAvail . ' of ' . $teachers . $dueNote('faculty_availability'), 'page' => 'overview', 'query' => []],
         ['phase' => 'Section drafts', 'owner' => 'Staff', 'pct' => (int) round($left / $total * 100),
-         'note' => $left . ' of ' . $counts['total'] . ' submitted · due ' . $due('staff_drafts'), 'page' => 'approval-queue', 'query' => []],
+         'note' => $left . ' of ' . $counts['total'] . ' submitted' . $dueNote('staff_drafts'), 'page' => 'approval-queue', 'query' => []],
         ['phase' => 'Review & approval', 'owner' => 'Academic Officer', 'pct' => (int) round($counts['approved'] / $total * 100),
          'note' => $counts['approved'] . ' of ' . $counts['total'] . ' approved · ' . $waiting . ' waiting', 'page' => 'overview', 'query' => []],
         ['phase' => 'Publish', 'owner' => 'Academic Officer', 'pct' => $published ? 100 : 0,
-         'note' => $published ? 'Published' : 'Due ' . date('D, j M', strtotime((string) (schedDeadline('publishing')['due_date'] ?? schedToday()))),
+         'note' => $published ? 'Published' : ($publishDue ? 'Due ' . date('D, j M', strtotime($publishDue['due_date'])) : 'No due date'),
          'page' => 'publish-schedule', 'query' => []],
     ];
 }

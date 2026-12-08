@@ -25,7 +25,7 @@ $hideOwner = $hideOwner ?? false;
                         <tr>
                             <th scope="row" class="sched-code"><?= e($d['phase']) ?></th>
                             <?php if (!$hideOwner): ?><td><?= e($d['owner']) ?></td><?php endif; ?>
-                            <td><?= e(schedShortDate($d['due_date'])) ?></td>
+                            <td><?= $d['due_date'] === '' ? '<span class="text-muted">Not set</span>' : e(schedShortDate($d['due_date'])) ?></td>
                             <td><?= schedStatusBadge($d['status']) ?></td>
                         </tr>
                     <?php endforeach; ?>

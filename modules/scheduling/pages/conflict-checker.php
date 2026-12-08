@@ -114,7 +114,14 @@ if ($isOfficer) {
 $programs = array_values(array_unique(array_column($open, 'program')));
 sort($programs);
 $typesPresent = array_values(array_unique(array_column($open, 'type')));
-$last = strtotime(schedLastConflictCheck());
+$lastCheck = schedLastConflictCheck();
+$last = $lastCheck === '' ? false : strtotime($lastCheck);
+$lastValue = $last === false ? '—' : date('g:i A', $last);
+$lastNote = match (true) {
+    $last === false => 'not run yet · also runs on every save',
+    date('Y-m-d', $last) === schedToday() => 'today · also runs on every save',
+    default => date('D, j M', $last) . ' · also runs on every save',
+};
 ?>
 
 <div class="sched-page">
@@ -125,7 +132,7 @@ $last = strtotime(schedLastConflictCheck());
         ['danger', 'ti-circle-x', (string) $counts['hard'], 'Hard conflicts', 'must be fixed before publish'],
         ['warning', 'ti-alert-triangle', (string) $counts['soft'], 'Soft warnings', 'accept with a reason'],
         ['success', 'ti-circle-check', (string) $counts['accepted'], 'Accepted warnings', 'reason on file'],
-        ['info', 'ti-refresh', date('g:i A', $last), 'Last check', date('Y-m-d', $last) === schedToday() ? 'today · also runs on every save' : date('D, j M', $last) . ' · also runs on every save'],
+        ['info', 'ti-refresh', $lastValue, 'Last check', $lastNote],
     ] as [$tone, $icon, $value, $label, $note]): ?>
         <div class="col-12 col-sm-6 col-xl-3">
             <section class="card stat-card sched-kpi <?= $tone ?> h-100">

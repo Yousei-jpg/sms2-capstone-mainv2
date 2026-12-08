@@ -80,6 +80,19 @@ function schedDbTime(?string $time): string
     return substr((string) $time, 0, 5);
 }
 
+/** DATETIME => 'Y-m-d H:i' (the pages' format), or null. */
+function schedDbMinute(?string $datetime): ?string
+{
+    return $datetime === null ? null : substr($datetime, 0, 16);
+}
+
+/** A DECIMAL value as the pages use it: 3.0 => 3 (int), 1.5 => 1.5 (float). */
+function schedDbNumber(mixed $value): int|float
+{
+    $f = (float) $value;
+    return $f === floor($f) ? (int) $f : $f;
+}
+
 // ================================================================ terms
 
 function schedDbCurrentTerm(): ?array
@@ -228,4 +241,339 @@ function schedDbRoomRows(): array
               ORDER BY r.id'
         )
     ));
+}
+
+// ================================================================ programs, subjects, curriculum
+
+function schedDbPrograms(): array
+{
+    return schedDbMemo('programs', static fn(): array => array_column(
+        schedDbRows('SELECT code, name FROM scheduling_programs WHERE is_active = 1 ORDER BY id'),
+        'name',
+        'code'
+    ));
+}
+
+/** Hours a week: 1 per lecture unit, 3 per lab unit (CHED contact hours). */
+function schedDbSubjects(): array
+{
+    return schedDbMemo('subjects', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            'SELECT s.code, s.title, s.lecture_units, s.lab_units, s.kind, t.name AS room_type
+               FROM scheduling_subjects s
+               LEFT JOIN scheduling_room_types t ON t.id = s.room_type_id
+              ORDER BY s.id'
+        ) as $s) {
+            $out[(string) $s['code']] = [
+                'name' => (string) $s['title'],
+                'units' => schedDbNumber((float) $s['lecture_units'] + (float) $s['lab_units']),
+                'hours' => (float) $s['lecture_units'] + 3 * (float) $s['lab_units'],
+                'kind' => (string) $s['kind'],
+                'room_type' => (string) ($s['room_type'] ?? ''),
+            ];
+        }
+        return $out;
+    });
+}
+
+/**
+ * program => year level => subject codes, from the subjects given to the open
+ * term's sections, in the order they were first given.
+ */
+function schedDbCurriculum(): array
+{
+    return schedDbMemo('curriculum', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            'SELECT p.code AS program, sec.year_level, s.code AS subject
+               FROM scheduling_section_subjects ss
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+               JOIN scheduling_programs p ON p.id = sec.program_id
+               JOIN scheduling_subjects s ON s.id = ss.subject_id
+              WHERE sec.term_id = ?
+              GROUP BY p.id, p.code, sec.year_level, s.id, s.code
+              ORDER BY p.id, sec.year_level, MIN(ss.id)',
+            [schedDbTermId()]
+        ) as $r) {
+            $out[(string) $r['program']][(int) $r['year_level']][] = (string) $r['subject'];
+        }
+        return $out;
+    });
+}
+
+// ================================================================ schedule version
+
+/** Id of the open term's latest schedule version, or 0 when there is none. */
+function schedDbScheduleId(): int
+{
+    return schedDbMemo('schedule_id', static function (): int {
+        $rows = schedDbRows(
+            'SELECT id FROM scheduling_schedules WHERE term_id = ? ORDER BY version_no DESC LIMIT 1',
+            [schedDbTermId()]
+        );
+        return $rows ? (int) $rows[0]['id'] : 0;
+    });
+}
+
+/** Every version that was published, newest first. */
+function schedDbPublishedVersions(): array
+{
+    return schedDbMemo('published_versions', static fn(): array => array_map(
+        static fn(array $v): array => [
+            'term' => schedTermLabel(['academic_year' => (string) $v['academic_year'], 'semester' => (string) $v['semester']], true),
+            'term_id' => (int) $v['term_id'],
+            'version' => (int) $v['version_no'],
+            'published_at' => (string) schedDbMinute($v['published_at']),
+            'published_by' => (string) ($v['published_by'] ?? ''),
+        ],
+        schedDbRows(
+            'SELECT s.term_id, t.academic_year, t.semester, s.version_no, s.published_at, u.full_name AS published_by
+               FROM scheduling_schedules s
+               JOIN scheduling_academic_terms t ON t.id = s.term_id
+               LEFT JOIN users u ON u.id = s.published_by
+              WHERE s.published_at IS NOT NULL
+              ORDER BY s.published_at DESC, s.id DESC'
+        )
+    ));
+}
+
+// ================================================================ sections
+
+function schedDbSectionRows(): array
+{
+    return schedDbMemo('sections', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT sec.code, p.code AS program, sec.year_level, sec.expected_students, staff.full_name AS assigned_to,
+                    sub.status, sub.submitted_at, reviewer.full_name AS reviewed_by, sub.reviewed_at,
+                    sub.review_comment, sub.return_reason
+               FROM scheduling_sections sec
+               JOIN scheduling_programs p ON p.id = sec.program_id
+               LEFT JOIN users staff ON staff.id = sec.assigned_staff_id
+               LEFT JOIN scheduling_section_submissions sub ON sub.section_id = sec.id AND sub.schedule_id = ?
+               LEFT JOIN users reviewer ON reviewer.id = sub.reviewed_by
+              WHERE sec.term_id = ?
+              ORDER BY sec.id",
+            [schedDbScheduleId(), schedDbTermId()]
+        ) as $s) {
+            $out[(string) $s['code']] = [
+                'program' => (string) $s['program'],
+                'year_level' => (int) $s['year_level'],
+                'max_students' => (int) $s['expected_students'],
+                'status' => match ($s['status']) {
+                    null => 'not_started',
+                    'in_progress' => 'draft',
+                    default => (string) $s['status'],
+                },
+                'assigned_to' => $s['assigned_to'] === null ? null : (string) $s['assigned_to'],
+                'submitted_at' => schedDbMinute($s['submitted_at']),
+                'reviewed_by' => $s['reviewed_by'] === null ? null : (string) $s['reviewed_by'],
+                'reviewed_at' => schedDbMinute($s['reviewed_at']),
+                'review_comment' => $s['review_comment'] === null ? null : (string) $s['review_comment'],
+                'return_reason' => $s['return_reason'] === null ? null : (string) $s['return_reason'],
+            ];
+        }
+        return $out;
+    });
+}
+
+// ================================================================ faculty
+
+/**
+ * Teachers who can be scheduled, plus any inactive teacher still holding a
+ * class in the latest version. load_units = units in that version
+ * (scheduling_v_faculty_load). availability = the slots of a submitted (or
+ * locked) form for the open term, one entry per run of days with the same
+ * hours and kind.
+ */
+function schedDbTeacherRows(): array
+{
+    return schedDbMemo('teachers', static function (): array {
+        $scheduleId = schedDbScheduleId();
+        $termId = schedDbTermId();
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT f.id, TRIM(CONCAT_WS(' ', f.title, f.first_name, f.last_name)) AS name, d.name AS department,
+                    f.employment_type, COALESCE(l.assigned_units, 0) AS load_units
+               FROM scheduling_faculty f
+               JOIN scheduling_departments d ON d.id = f.department_id
+               LEFT JOIN scheduling_v_faculty_load l ON l.faculty_id = f.id AND l.schedule_id = ?
+              WHERE f.status <> 'inactive'
+                 OR f.id IN (SELECT faculty_id FROM scheduling_schedule_entries WHERE schedule_id = ? AND faculty_id IS NOT NULL)
+              ORDER BY f.id",
+            [$scheduleId, $scheduleId]
+        ) as $f) {
+            $out[(int) $f['id']] = [
+                'name' => (string) $f['name'],
+                'department' => (string) $f['department'],
+                'employment_type' => (string) $f['employment_type'],
+                'load_units' => schedDbNumber($f['load_units']),
+                'subjects' => [],
+                'availability' => [],
+            ];
+        }
+        foreach (schedDbRows(
+            'SELECT q.faculty_id, s.code
+               FROM scheduling_faculty_qualifications q
+               JOIN scheduling_subjects s ON s.id = q.subject_id
+              ORDER BY q.faculty_id, s.code'
+        ) as $q) {
+            if (isset($out[(int) $q['faculty_id']])) {
+                $out[(int) $q['faculty_id']]['subjects'][] = (string) $q['code'];
+            }
+        }
+        foreach (schedDbRows(
+            "SELECT a.faculty_id, sl.start_time, sl.end_time, sl.kind,
+                    GROUP_CONCAT(sl.day_of_week ORDER BY sl.day_of_week) AS days
+               FROM scheduling_availability_submissions a
+               JOIN scheduling_availability_slots sl ON sl.submission_id = a.id
+              WHERE a.term_id = ? AND a.status IN ('submitted', 'locked')
+              GROUP BY a.faculty_id, sl.start_time, sl.end_time, sl.kind
+              ORDER BY a.faculty_id, MIN(sl.id)",
+            [$termId]
+        ) as $sl) {
+            if (isset($out[(int) $sl['faculty_id']])) {
+                $out[(int) $sl['faculty_id']]['availability'][] = [
+                    array_map('intval', explode(',', (string) $sl['days'])),
+                    schedDbTime($sl['start_time']),
+                    schedDbTime($sl['end_time']),
+                    (string) $sl['kind'],
+                ];
+            }
+        }
+        return $out;
+    });
+}
+
+// ================================================================ schedule rows
+
+/** Rows of the latest version. A row's block is the block of its meetings. */
+function schedDbScheduleRowsSource(): array
+{
+    return schedDbMemo('schedule_rows', static fn(): array => array_map(
+        static fn(array $r): array => [
+            'id' => (int) $r['id'],
+            'section' => (string) $r['section'],
+            'subject' => (string) $r['subject'],
+            'teacher_id' => $r['faculty_id'] === null ? null : (int) $r['faculty_id'],
+            'room' => (string) ($r['room'] ?? ''),
+            'block' => (string) ($r['block'] ?? ''),
+            'is_locked' => (bool) $r['is_locked'],
+        ],
+        schedDbRows(
+            'SELECT e.id, sec.code AS section, s.code AS subject, e.faculty_id, r.code AS room, tb.label AS block, e.is_locked
+               FROM scheduling_schedule_entries e
+               JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+               JOIN scheduling_subjects s ON s.id = ss.subject_id
+               LEFT JOIN scheduling_rooms r ON r.id = e.room_id
+               LEFT JOIN (SELECT entry_id, MIN(time_block_id) AS time_block_id
+                            FROM scheduling_schedule_entry_meetings GROUP BY entry_id) m ON m.entry_id = e.id
+               LEFT JOIN scheduling_time_blocks tb ON tb.id = m.time_block_id
+              WHERE e.schedule_id = ?
+              ORDER BY e.id',
+            [schedDbScheduleId()]
+        )
+    ));
+}
+
+// ================================================================ conflicts
+
+/** Conflict rules about the teacher / the room of the row (they fill teacher_id / room). */
+const SCHED_TEACHER_CONFLICTS = ['teacher_overlap', 'faculty_unavailable', 'load_limit', 'missing_qualification', 'outside_preferred_hours'];
+const SCHED_ROOM_CONFLICTS = ['room_overlap', 'room_capacity', 'room_type_mismatch', 'room_unavailable', 'room_nearly_full'];
+
+/** Open and accepted conflicts of the latest version's rows (resolved ones are history). */
+function schedDbConflictRows(): array
+{
+    return schedDbMemo('conflicts', static fn(): array => array_map(
+        static fn(array $c): array => [
+            'id' => (int) $c['id'],
+            'type' => (string) $c['type'],
+            'entry_id' => (int) $c['entry_id'],
+            'other_entry_id' => $c['other_entry_id'] === null ? null : (int) $c['other_entry_id'],
+            'teacher_id' => in_array($c['type'], SCHED_TEACHER_CONFLICTS, true) && $c['faculty_id'] !== null ? (int) $c['faculty_id'] : null,
+            'room' => in_array($c['type'], SCHED_ROOM_CONFLICTS, true) && $c['room'] !== null ? (string) $c['room'] : null,
+            'status' => (string) $c['status'],
+            'detail' => (string) $c['detail'],
+            'detected_at' => (string) schedDbMinute($c['detected_at']),
+            'staff_reason' => $c['staff_reason'] === null ? null : (string) $c['staff_reason'],
+            'resolution_note' => $c['resolution_note'] === null ? null : (string) $c['resolution_note'],
+            'fixes' => [],
+        ],
+        schedDbRows(
+            "SELECT c.id, c.conflict_type_code AS type, c.entry_id, c.other_entry_id, e.faculty_id, r.code AS room,
+                    c.status, c.detail, c.detected_at, c.staff_reason, c.resolution_note
+               FROM scheduling_conflicts c
+               JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+               LEFT JOIN scheduling_rooms r ON r.id = e.room_id
+              WHERE e.schedule_id = ? AND c.status IN ('open', 'accepted')
+              ORDER BY c.id",
+            [schedDbScheduleId()]
+        )
+    ));
+}
+
+/** code => [name, severity]; hard rules first. */
+function schedDbConflictTypes(): array
+{
+    return schedDbMemo('conflict_types', static function (): array {
+        $out = [];
+        foreach (schedDbRows("SELECT code, name, severity FROM scheduling_conflict_types ORDER BY FIELD(severity, 'hard', 'soft'), name") as $t) {
+            $out[(string) $t['code']] = [(string) $t['name'], (string) $t['severity']];
+        }
+        return $out;
+    });
+}
+
+/** 'Y-m-d H:i' of the latest version's last full check, '' when it has not run. */
+function schedDbLastConflictCheck(): string
+{
+    return schedDbMemo('last_conflict_check', static function (): string {
+        $rows = schedDbRows('SELECT last_conflict_check_at FROM scheduling_schedules WHERE id = ?', [schedDbScheduleId()]);
+        return (string) schedDbMinute($rows[0]['last_conflict_check_at'] ?? null);
+    });
+}
+
+// ================================================================ faculty self-service
+
+/** teacher id => [submitted_at, load_preference, note, preferred_subjects in rank order]. */
+function schedDbAvailabilitySubmissionRows(): array
+{
+    return schedDbMemo('availability_submissions', static function (): array {
+        $teachers = schedDbTeacherRows();
+        $out = [];
+        $ids = [];
+        foreach (schedDbRows(
+            "SELECT id, faculty_id, submitted_at, load_preference, note
+               FROM scheduling_availability_submissions
+              WHERE term_id = ? AND status IN ('submitted', 'locked')
+              ORDER BY faculty_id",
+            [schedDbTermId()]
+        ) as $a) {
+            if (!isset($teachers[(int) $a['faculty_id']])) {
+                continue;
+            }
+            $ids[(int) $a['id']] = (int) $a['faculty_id'];
+            $out[(int) $a['faculty_id']] = [
+                'submitted_at' => (string) schedDbMinute($a['submitted_at']),
+                'load_preference' => (string) $a['load_preference'],
+                'note' => (string) ($a['note'] ?? ''),
+                'preferred_subjects' => [],
+            ];
+        }
+        if ($ids) {
+            foreach (schedDbRows(
+                'SELECT p.submission_id, s.code
+                   FROM scheduling_subject_preferences p
+                   JOIN scheduling_subjects s ON s.id = p.subject_id
+                  WHERE p.submission_id IN (' . implode(',', array_keys($ids)) . ')
+                  ORDER BY p.submission_id, p.preference_rank'
+            ) as $p) {
+                $out[$ids[(int) $p['submission_id']]]['preferred_subjects'][] = (string) $p['code'];
+            }
+        }
+        return $out;
+    });
 }
