@@ -1077,11 +1077,12 @@ function schedReturnRiskScores(): array
 
 /**
  * Reviews of the last full academic year (the return-risk model's training data):
- * reviewed and returned sections, and the returns per reason category.
+ * reviewed and returned sections, the returns per reason category, and the average days
+ * from submitted to approved or returned.
  */
 function schedReturnStats(): array
 {
-    return ['label' => 'AY 2025-2026', 'reviewed' => 312, 'returned' => 58,
+    return ['label' => 'AY 2025-2026', 'reviewed' => 312, 'returned' => 58, 'avg_review_days' => 2.4,
             'reasons' => ['lab_split' => 21, 'hard_conflict' => 14, 'teacher_load' => 9, 'room' => 8, 'gap' => 4, 'other' => 2]];
 }
 
@@ -1095,6 +1096,25 @@ function schedTeacherSuggestions(): array
 {
     return [
         ['section' => 'BSIT-41006', 'subject' => 'IT302', 'candidates' => [[3, 88, 4], [2, 74, 6]]],
+    ];
+}
+
+/** Teacher-match strength of an empty row's best teacher: at or above = Strong / Fair; below Fair = Weak. */
+const SCHED_MATCH_STRONG = 80;
+const SCHED_MATCH_FAIR = 60;
+
+/**
+ * Best teacher-match % of each empty row (scheduling_ai_predictions of the teacher-match model,
+ * target type row: the top candidate's score). In the sample every empty row of a subject has the
+ * same best teacher, so the scores are given per subject. null = no candidate: no qualified
+ * teacher stays within the unit limit, so the model has nobody to rank (hard rules first).
+ */
+function schedTeacherMatchBest(): array
+{
+    return [
+        'GE301' => 82, 'GE302' => 82, 'GE303' => 77, 'GE305' => 80, 'PE301' => 91, 'PE302' => 90,
+        'IT221' => 72, 'IT222' => 64, 'IT231' => 83, 'IT301' => 84, 'IT302' => 88, 'IT303' => 86,
+        'IT305' => 81, 'IT311' => 85, 'CS101' => null, 'CS201' => null,
     ];
 }
 
@@ -2766,6 +2786,201 @@ function schedAdminInsights(): array
             ? $failed['top_attempts'] . ' of ' . $failed['total'] . ' failed sign-ins in the last 24 h came from one account' . ($failed['top_locked'] ? ', now locked.' : '.')
             : $failed['total'] . ' failed sign-in' . ($failed['total'] === 1 ? '' : 's') . ' in the last 24 h, from ' . $failed['accounts'] . ' account' . ($failed['accounts'] === 1 ? '' : 's') . '.';
         $out[] = ['key' => 'security', 'icon' => 'ti-shield-lock', 'tone' => 'danger', 'text' => $text];
+    }
+    return $out;
+}
+
+// ---------------------------------------------------------------- Academic Officer overview (P07)
+
+/** Average days from submitted to approved or returned, over the items reviewed this term (null = none yet). */
+function schedAverageReviewDays(): ?array
+{
+    $days = [];
+    foreach (schedReviewItems() as $i) {
+        if ($i['reviewed_at'] !== null && $i['submitted_at'] !== null) {
+            $days[] = (strtotime($i['reviewed_at']) - strtotime($i['submitted_at'])) / 86400;
+        }
+    }
+    return $days ? ['days' => round(array_sum($days) / count($days), 1), 'reviews' => count($days)] : null;
+}
+
+/**
+ * Items sent for review (sections and special classes) against items reviewed (approved or
+ * returned), running totals for the last 14 days: Y-m-d => [submitted, reviewed]. The gap on
+ * the last day is the number waiting for the Academic Officer.
+ */
+function schedReviewFlow(int $days = 14): array
+{
+    $items = schedReviewItems();
+    $out = [];
+    for ($i = $days - 1; $i >= 0; $i--) {
+        $d = date('Y-m-d', strtotime(schedToday() . ' -' . $i . ' days'));
+        $sub = 0;
+        $rev = 0;
+        foreach ($items as $it) {
+            if ($it['submitted_at'] !== null && substr($it['submitted_at'], 0, 10) <= $d) { $sub++; }
+            if ($it['reviewed_at'] !== null && substr($it['reviewed_at'], 0, 10) <= $d) { $rev++; }
+        }
+        $out[$d] = ['submitted' => $sub, 'reviewed' => $rev];
+    }
+    return $out;
+}
+
+/**
+ * Teachers grouped by term units, against the full-time limit: label => [count, over].
+ * The last group is everyone over the limit (it blocks publishing).
+ */
+function schedFacultyLoadGroups(): array
+{
+    $teachers = schedTeachers();
+    $limit = $teachers ? max(array_column($teachers, 'max_units')) : 24;
+    $groups = [
+        'Under 12 units' => [0, 11], '12–17 units' => [12, 17], '18–21 units' => [18, 21],
+        '22–' . $limit . ' units' => [22, $limit], 'Over ' . $limit . ' (over the limit)' => [$limit + 1, PHP_INT_MAX],
+    ];
+    $out = [];
+    foreach ($groups as $label => [$lo, $hi]) {
+        $in = array_filter($teachers, static fn(array $t): bool => $t['load_units'] >= $lo && $t['load_units'] <= $hi);
+        $out[$label] = ['count' => count($in), 'over' => $hi > $limit, 'names' => array_column($in, 'name')];
+    }
+    return $out;
+}
+
+/** Open conflicts per type, hard types first, then largest first: type => [name, severity, count]. */
+function schedOpenConflictsByType(): array
+{
+    $out = [];
+    foreach (schedConflicts() as $c) {
+        if ($c['status'] !== 'open') { continue; }
+        $out[$c['type']] ??= ['name' => $c['type_name'], 'severity' => $c['severity'], 'count' => 0];
+        $out[$c['type']]['count']++;
+    }
+    uasort($out, static fn(array $a, array $b): int => [$a['severity'] !== 'hard', -$a['count'], $a['name']] <=> [$b['severity'] !== 'hard', -$b['count'], $b['name']]);
+    return $out;
+}
+
+/**
+ * The main reason a waiting section may be returned, for the Academic Officer: the first of
+ * schedSectionRiskReasons(), else a soft warning with the reason Staff gave, else "No warnings".
+ */
+function schedReviewMainReason(string $code): string
+{
+    $why = schedSectionRiskReasons($code);
+    if ($why) {
+        return $why[0];
+    }
+    foreach (schedConflicts() as $c) {
+        if ($c['status'] === 'open' && $c['severity'] === 'soft' && ($c['row']['section'] ?? '') === $code) {
+            return $c['row']['subject'] . ': ' . strtolower($c['type_name']) . ' (reason given)';
+        }
+    }
+    return 'No warnings';
+}
+
+/**
+ * Waiting items in the order to check them: items with a hard conflict first (a rule, not AI),
+ * then sections by return risk (highest first), then special classes (not scored) oldest first.
+ * Each: the review item + risk (null = not scored), level and main reason.
+ */
+function schedWaitingRanked(): array
+{
+    $scores = schedReturnRiskScores();
+    $out = [];
+    foreach (schedReviewItems() as $i) {
+        if ($i['status'] !== 'submitted') { continue; }
+        $risk = $i['kind'] === 'section' ? ($scores[$i['code']] ?? null) : null;
+        if ($i['kind'] === 'section') {
+            $reason = schedReviewMainReason($i['code']);
+        } else {
+            $reason = $i['hard'] ? $i['hard'] . ' hard conflict' . ($i['hard'] === 1 ? '' : 's')
+                : ($i['soft'] ? $i['soft'] . ' soft warning' . ($i['soft'] === 1 ? '' : 's') : 'No warnings');
+        }
+        $out[] = $i + ['risk' => $risk, 'level' => $i['hard'] ? 'Fix first' : ($risk === null ? 'Not scored' : schedRiskLevel($risk)), 'reason' => $reason];
+    }
+    usort($out, static fn(array $a, array $b): int =>
+        [$b['hard'] > 0, $a['risk'] === null, -($a['risk'] ?? 0), $a['submitted_at']] <=> [$a['hard'] > 0, $b['risk'] === null, -($b['risk'] ?? 0), $b['submitted_at']]);
+    return $out;
+}
+
+/**
+ * Teacher-match coverage of the empty rows: strong / fair / weak counts by the best teacher's
+ * match %, and the rows with no candidate at all (subject => sections).
+ */
+function schedTeacherMatchCoverage(): array
+{
+    $best = schedTeacherMatchBest();
+    $out = ['total' => 0, 'strong' => 0, 'fair' => 0, 'weak' => 0, 'none' => 0, 'none_rows' => []];
+    foreach (schedUnassignedRows() as $u) {
+        $out['total']++;
+        $m = $best[$u['subject']] ?? null;
+        if ($m === null) {
+            $out['none']++;
+            $out['none_rows'][$u['subject']][] = $u['section'];
+        } else {
+            $out[$m >= SCHED_MATCH_STRONG ? 'strong' : ($m >= SCHED_MATCH_FAIR ? 'fair' : 'weak')]++;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Rule-based insights for the Academic Officer overview: [key, icon, tone, text].
+ * pace = when the last drafts arrive; load = teachers over the limit; review = the oldest
+ * waiting item and review speed; absences = absence requests still needing a substitute.
+ */
+function schedOfficerInsights(): array
+{
+    $out = [];
+    $pace = schedDraftPace();
+    $rows = schedSectionRows();
+    $toCome = array_count_values(array_column(array_filter($rows, static fn(array $s): bool => in_array($s['status'], ['draft', 'not_started'], true)), 'program'));
+    arsort($toCome);
+    $most = $toCome ? ' ' . array_key_first($toCome) . ' has the most still to come (' . reset($toCome) . ').' : '';
+    if ($pace['left'] === 0) {
+        $out[] = ['key' => 'pace', 'icon' => 'ti-circle-check', 'tone' => 'success', 'text' => 'Every section draft has been sent for review.'];
+    } elseif ($pace['finish'] === null) {
+        $out[] = ['key' => 'pace', 'icon' => 'ti-alert-triangle', 'tone' => 'warning',
+            'text' => 'No section was sent for review in the last 7 days; ' . $pace['left'] . ' are still in draft or not started.' . $most];
+    } else {
+        $late = $pace['days_late'] > 0;
+        $out[] = ['key' => 'pace', 'icon' => $late ? 'ti-alert-triangle' : 'ti-trending-up', 'tone' => $late ? 'warning' : 'success',
+            'text' => 'At the pace of the last 7 days (' . $pace['recent'] . ' section' . ($pace['recent'] === 1 ? '' : 's') . '), the last '
+                . $pace['left'] . ' drafts arrive about ' . date('D, j M', strtotime($pace['finish']))
+                . ($late ? ', ' . $pace['days_late'] . ' day' . ($pace['days_late'] === 1 ? '' : 's') . ' after the ' : ', before the ')
+                . date('j M', strtotime((string) $pace['due'])) . ' deadline.' . $most];
+    }
+
+    $teachers = schedTeachers();
+    $over = array_filter($teachers, static fn(array $t): bool => $t['load_units'] > $t['max_units']);
+    if ($over) {
+        $depts = array_unique(array_column($over, 'department'));
+        $free = array_filter($teachers, static fn(array $t): bool => in_array($t['department'], $depts, true) && $t['load_units'] <= $t['max_units']);
+        usort($free, static fn(array $a, array $b): int => $a['load_units'] <=> $b['load_units']);
+        $lightest = $free[0] ?? null;
+        $out[] = ['key' => 'load', 'icon' => 'ti-scale', 'tone' => 'danger',
+            'text' => count($over) . ' teacher' . (count($over) === 1 ? ' is' : 's are') . ' over the unit limit ('
+                . implode(', ', array_map(static fn(array $t): string => $t['name'] . ' ' . $t['load_units'] . ' of ' . $t['max_units'], $over))
+                . '), which blocks publishing.'
+                . ($lightest ? ' Lightest load in the same department: ' . $lightest['name'] . ', ' . $lightest['load_units'] . ' units.' : '')];
+    }
+
+    $waiting = array_filter(schedReviewItems(), static fn(array $i): bool => $i['status'] === 'submitted' && $i['submitted_at'] !== null);
+    usort($waiting, static fn(array $a, array $b): int => strcmp($a['submitted_at'], $b['submitted_at']));
+    $avg = schedAverageReviewDays();
+    $stats = schedReturnStats();
+    if ($waiting) {
+        $old = $waiting[0];
+        $days = (int) round((strtotime(schedNow()) - strtotime($old['submitted_at'])) / 86400);
+        $out[] = ['key' => 'review', 'icon' => 'ti-hourglass', 'tone' => 'info',
+            'text' => 'Oldest waiting item: ' . $old['title'] . ($old['kind'] === 'special' ? ' (special class)' : '') . ', '
+                . ($days < 1 ? 'sent today' : $days . ' day' . ($days === 1 ? '' : 's') . ' since ' . date('D j M', strtotime($old['submitted_at'])))
+                . '.' . ($avg ? ' Reviews this term took ' . $avg['days'] . ' days on average (' . $stats['label'] . ': ' . $stats['avg_review_days'] . ').' : '')];
+    }
+
+    $absences = schedOpenAbsenceRequests();
+    if ($absences) {
+        $out[] = ['key' => 'absences', 'icon' => 'ti-user-x', 'tone' => 'warning',
+            'text' => $absences . ' absence request' . ($absences === 1 ? ' still has' : 's still have') . ' classes without a substitute.'];
     }
     return $out;
 }

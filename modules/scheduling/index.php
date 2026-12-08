@@ -8,8 +8,10 @@
  *   Super Admin      - the Admin view, read only
  *   Staff            - dashboard: my progress, pace graph, insights, return risk
  *                      and teacher suggestions (AI), my sections (Dashboards and AI 05)
- *   Academic Officer - queues waiting for a decision        (p28)
- *   Registrar        - the Academic Officer view, read only
+ *   Academic Officer - dashboard in two tabs (?tab=ai): Overview (waiting, conflicts, review
+ *                      flow, faculty load, insights) and AI insights (check these first, sections
+ *                      needed next term, teacher match coverage) (Dashboards and AI 06, 07)
+ *   Registrar        - the Academic Officer Overview tab, read only
  * Faculty members are sent to Faculty Home (P21).
  * ?export=csv downloads the Admin dashboard (Admin and Super Admin).
  */
@@ -42,7 +44,7 @@ if ($view === 'faculty') {
 $pageBannerIcon = 'ti-chart-pie';
 $pageBannerDescription = match ($view) {
     'staff' => 'My sections: progress, what needs work, AI checks and insights.',
-    'officer' => 'Home page of the scheduling module. What is waiting for your decision.',
+    'officer' => 'Everything waiting for your decision, in numbers and graphs.',
     'admin' => 'Rooms, time blocks and setup: scorecards, graphs, forecast and insights.',
     default => 'Home page of the scheduling module.',
 };
@@ -175,95 +177,7 @@ $daysLeft = static fn(string $ymd): int => (int) floor((strtotime($ymd) - strtot
     <?php require __DIR__ . '/includes/partials/overview-staff.php'; ?>
 
 <?php elseif ($view === 'officer'): ?>
-    <?php
-    $counts = schedSectionCounts();
-    $special = schedSpecialClassesWaiting();
-    $conflicts = schedConflictCounts();
-    $ready = schedPublishReadiness();
-    $publish = schedDeadline('publishing');
-    $absences = schedOpenAbsenceRequests();
-    $queues = [
-        ['ti-inbox', 'primary', (string) ($counts['submitted'] + $special), 'Waiting for approval',
-            $counts['submitted'] . ' sections · ' . $special . ' special classes', 'approval-queue', 'Approval Queue'],
-        ['ti-circle-x', 'danger', (string) $conflicts['hard'], 'Hard conflicts',
-            '+ ' . $conflicts['soft'] . ' soft warnings', 'conflict-checker', 'Conflict Checker'],
-        ['ti-speakerphone', 'warning', $ready['passing'] . ' / ' . $ready['total'], 'Publish readiness',
-            'checks passing' . ($publish ? ' · due ' . schedShortDate($publish['due_date']) : ''), 'publish-schedule', 'Publish Schedule'],
-        ['ti-user-x', 'info', (string) $absences, 'Open absence requests',
-            'classes start ' . schedShortDate($term['classes_start']), 'substitute-assignment-tracker', 'Substitute Tracker'],
-    ];
-    ?>
-    <div class="row g-3">
-        <?php foreach ($queues as [$icon, $tone, $value, $label, $note, $slug, $linkLabel]): ?>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="card sched-card sched-queue<?= $tone === 'danger' ? ' is-danger' : '' ?>">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start">
-                            <span class="sched-kpi <?= e($tone) ?>"><span class="stat-icon" style="width:2.4rem;height:2.4rem"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?></span></span>
-                            <span class="sched-queue-value"><?= e($value) ?></span>
-                        </div>
-                        <span class="sched-queue-label mt-2"><?= e($label) ?></span>
-                        <span class="sched-queue-note"><?= e($note) ?></span>
-                        <?= schedPageLink($slug, $linkLabel) ?>
-                    </div>
-                </section>
-            </div>
-        <?php endforeach; ?>
-    </div>
-
-    <div class="row g-3">
-        <div class="col-12 col-xl-7">
-            <section class="card sched-card h-100" aria-labelledby="sched-prog-h">
-                <div class="card-body">
-                    <div class="sched-card-head">
-                        <h2 id="sched-prog-h"><?= smsIcon('ti-chart-bar', ['aria-hidden' => 'true']) ?> Progress by program</h2>
-                        <span class="sched-sub"><?= (int) $counts['approved'] ?> of <?= (int) $counts['total'] ?> sections approved</span>
-                    </div>
-                    <?php
-                    $segments = [
-                        'approved' => ['sched-seg-approved', 'Approved'],
-                        'submitted' => ['sched-seg-submitted', 'Submitted'],
-                        'draft_or_returned' => ['sched-seg-draft', 'Draft / returned'],
-                        'not_started' => ['sched-seg-none', 'Not started'],
-                    ];
-                    foreach (schedProgramProgress() as $p):
-                        $title = $p['program'] . ': ' . $p['approved'] . ' approved, ' . $p['submitted'] . ' submitted, '
-                            . $p['draft_or_returned'] . ' draft or returned, ' . $p['not_started'] . ' not started';
-                        ?>
-                        <div class="sched-progress-row">
-                            <span class="sched-prog-name"><?= e($p['program']) ?></span>
-                            <div class="sched-stack" role="img" aria-label="<?= e($title) ?>" title="<?= e($title) ?>">
-                                <?php foreach ($segments as $key => [$class, $segLabel]):
-                                    if ((int) $p[$key] === 0) { continue; } ?>
-                                    <span class="<?= $class ?>" style="width: <?= round($p[$key] / max(1, $p['total']) * 100, 2) ?>%"></span>
-                                <?php endforeach; ?>
-                            </div>
-                            <span class="sched-prog-note"><?= (int) $p['approved'] ?> of <?= (int) $p['total'] ?> approved</span>
-                        </div>
-                    <?php endforeach; ?>
-                    <div class="sched-legend mt-3" aria-hidden="true">
-                        <?php foreach ($segments as [$class, $segLabel]): ?>
-                            <span><i class="<?= $class ?>"></i><?= e($segLabel) ?></span>
-                        <?php endforeach; ?>
-                    </div>
-                    <details class="mt-2 small">
-                        <summary class="text-muted">Show as table</summary>
-                        <table class="table sched-table mt-2">
-                            <thead><tr><th scope="col">Program</th><th scope="col">Sections</th><th scope="col">Approved</th><th scope="col">Submitted</th><th scope="col">Draft / returned</th><th scope="col">Not started</th></tr></thead>
-                            <tbody>
-                                <?php foreach (schedProgramProgress() as $p): ?>
-                                    <tr><td class="sched-code"><?= e($p['program']) ?></td><td><?= (int) $p['total'] ?></td><td><?= (int) $p['approved'] ?></td><td><?= (int) $p['submitted'] ?></td><td><?= (int) $p['draft_or_returned'] ?></td><td><?= (int) $p['not_started'] ?></td></tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </details>
-                </div>
-            </section>
-        </div>
-        <div class="col-12 col-xl-5">
-            <?php $hideOwner = true; require __DIR__ . '/includes/partials/term-deadlines.php'; ?>
-        </div>
-    </div>
+    <?php require __DIR__ . '/includes/partials/overview-officer.php'; ?>
 
 <?php else: ?>
     <div class="alert alert-secondary sched-alert" role="status">There is nothing on this page for your role.</div>

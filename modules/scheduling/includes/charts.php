@@ -28,7 +28,8 @@ function schedChartScale(float $max): array
 }
 
 /**
- * Line graph: one series, with an optional dashed reference line (e.g. the pace needed).
+ * Line graph: one series, with an optional dashed second line: a reference (e.g. the pace needed)
+ * or a second count drawn dashed so it differs by more than colour (e.g. items reviewed).
  *   $points  list of ['label' => x-axis label ('' = none), 'tip' => tooltip title,
  *            'value' => number or null (no data yet, e.g. a future day), 'ref' => optional number]
  *   $opts    unit (tooltip: "21 sign-ins"), aria (summary for screen readers),
@@ -128,7 +129,8 @@ function schedSparkline(array $values): string
 
 /**
  * Horizontal bars, one series, largest first is up to the caller.
- *   $rows list of ['label' => …, 'value' => number, 'url' => optional link, 'display' => optional text, e.g. '41%']
+ *   $rows list of ['label' => …, 'value' => number, 'url' => optional link, 'display' => optional text, e.g. '41%',
+ *                  'tone' => optional 'muted' (grey bar, e.g. soft warnings) or 'danger' (red bar; say why in the label)]
  * Each value is written beside its bar, so the bars need no tooltip.
  * $max sets the full-width value (e.g. 100 for percentages); default = the largest value.
  */
@@ -143,7 +145,7 @@ function schedBarList(array $rows, string $unit = '', ?float $max = null): strin
             . '<span class="sched-barlist-track" aria-hidden="true"><span style="width:' . $pct . '%"></span></span>'
             . '<span class="sched-barlist-value">' . e($value) . '</span>';
         $aria = $r['label'] . ': ' . $value . ($unit !== '' ? ' ' . $unit : '');
-        $out .= '<li>' . (!empty($r['url'])
+        $out .= '<li' . (!empty($r['tone']) ? ' class="is-' . e($r['tone']) . '"' : '') . '>' . (!empty($r['url'])
             ? '<a class="sched-barlist-row" href="' . e($r['url']) . '" aria-label="' . e($aria) . '">' . $inner . '</a>'
             : '<span class="sched-barlist-row">' . $inner . '</span>') . '</li>';
     }
@@ -155,6 +157,36 @@ function schedChartToggle(string $chartId, string $tableId): string
 {
     return '<button type="button" class="btn btn-sm btn-outline-secondary sched-chart-toggle" data-sched-chart-toggle="' . e($chartId) . '|' . e($tableId) . '" aria-pressed="false">'
         . smsIcon('ti-table', ['aria-hidden' => 'true']) . ' <span>Table view</span></button>';
+}
+
+/**
+ * Range plot: one row per item with a dot (the value), a bar (its likely range) and an
+ * optional ring (a value to compare with, e.g. this term). The numbers are written beside
+ * each row, so the plot needs no tooltip; the caller adds a Table view with the same numbers.
+ *   $rows list of ['label' => …, 'value' => number, 'low' => number, 'high' => number,
+ *                  'compare' => number or null, 'aria' => full text for screen readers]
+ */
+function schedRangePlot(string $id, array $rows): string
+{
+    $top = max(array_merge([1], array_column($rows, 'high'), array_filter(array_column($rows, 'compare'), static fn($v): bool => $v !== null)));
+    [$max, $step] = schedChartScale((float) $top);
+    $x = static fn(float $v): float => round($v / $max * 100, 2);
+    $out = '<div class="sched-range" id="' . e($id) . '"><ul class="sched-range-list">';
+    foreach ($rows as $r) {
+        $range = $r['low'] . '–' . $r['high'];
+        $out .= '<li class="sched-range-row" title="' . e($r['aria']) . '"><span class="visually-hidden">' . e($r['aria']) . '</span>'
+            . '<span class="sched-range-label" aria-hidden="true">' . e($r['label']) . '</span>'
+            . '<span class="sched-range-track" aria-hidden="true">'
+            . '<span class="sched-range-band" style="left:' . $x($r['low']) . '%;width:' . max(0.8, $x($r['high']) - $x($r['low'])) . '%"></span>'
+            . ($r['compare'] !== null ? '<span class="sched-range-ring" style="left:' . $x($r['compare']) . '%"></span>' : '')
+            . '<span class="sched-range-dot" style="left:' . $x($r['value']) . '%"></span></span>'
+            . '<span class="sched-range-value" aria-hidden="true">' . e($r['value'] . ' (' . $range . ')') . '</span></li>';
+    }
+    $out .= '</ul><div class="sched-range-axis" aria-hidden="true"><span></span><span class="sched-range-ticks">';
+    for ($v = 0.0; $v <= $max + 0.001; $v += $step) {
+        $out .= '<span style="left:' . $x($v) . '%">' . e(rtrim(rtrim(number_format($v, 1), '0'), '.')) . '</span>';
+    }
+    return $out . '</span><span></span></div></div>';
 }
 
 /**

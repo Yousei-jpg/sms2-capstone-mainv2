@@ -532,6 +532,45 @@ foreach (schedTeacherSuggestions() as $g) {
     }
 }
 
+// 19. Overview, Academic Officer dashboard (P07): teacher match, review flow, load and conflict groups.
+$best = schedTeacherMatchBest();
+foreach (schedUnassignedRows() as $u) {
+    if (!array_key_exists($u['subject'], $best)) { $err("Teacher match: empty row {$u['section']} {$u['subject']} has no score"); }
+}
+foreach ($best as $sub => $m) {
+    if (!isset($subjects[$sub])) { $err("Teacher match for unknown subject $sub"); continue; }
+    $fits = array_filter($teachers, static fn(array $t): bool => in_array($sub, $t['subjects'], true) && $t['load_units'] + $subjects[$sub]['units'] <= $t['max_units']);
+    if (($m === null) !== !$fits) { $err("Teacher match $sub: " . ($m === null ? 'no candidate, but a qualified teacher fits' : 'scored, but no qualified teacher fits')); }
+    if ($m !== null && ($m < 0 || $m > 100)) { $err("Teacher match $sub is outside 0-100"); }
+}
+foreach (schedTeacherSuggestions() as $g) {
+    if (($g['candidates'][0][1] ?? null) !== ($best[$g['subject']] ?? null)) { $err("Teacher suggestion {$g['section']} {$g['subject']}: top match differs from the best match of the row"); }
+}
+$cov = schedTeacherMatchCoverage();
+if ($cov['strong'] + $cov['fair'] + $cov['weak'] + $cov['none'] !== count(schedUnassignedRows())) { $err('Teacher match coverage does not add up to the empty rows'); }
+$flow = schedReviewFlow();
+$lastFlow = end($flow);
+$waitingNow = count(array_filter(schedReviewItems(), static fn(array $i): bool => $i['status'] === 'submitted'));
+if ($lastFlow['submitted'] - $lastFlow['reviewed'] !== $waitingNow) { $err('Review flow: sent minus reviewed today differs from the items waiting'); }
+$groups = schedFacultyLoadGroups();
+$overNow = count(array_filter($teachers, static fn(array $t): bool => $t['load_units'] > $t['max_units']));
+if (array_sum(array_column($groups, 'count')) !== count($teachers)) { $err('Faculty load groups do not add up to the teachers'); }
+if (array_sum(array_column(array_filter($groups, static fn(array $g): bool => $g['over']), 'count')) !== $overNow) { $err('Faculty load: the over-limit group differs from the teachers over the limit'); }
+$cn = schedConflictCounts();
+$byType = schedOpenConflictsByType();
+foreach (['hard', 'soft'] as $sev) {
+    if (array_sum(array_column(array_filter($byType, static fn(array $c): bool => $c['severity'] === $sev), 'count')) !== $cn[$sev]) { $err("Open conflicts by type: $sev total differs from the conflict counts"); }
+}
+$ranked = schedWaitingRanked();
+if (count($ranked) !== $waitingNow) { $err('Check these first: not every waiting item is ranked'); }
+$prevKey = null;
+foreach ($ranked as $w) {
+    $key = [$w['hard'] > 0 ? 0 : 1, $w['risk'] === null ? 1 : 0, -($w['risk'] ?? 0)];
+    if ($prevKey !== null && $key < $prevKey) { $err("Check these first: {$w['key']} is out of order"); }
+    $prevKey = $key;
+}
+if (schedReturnStats()['avg_review_days'] <= 0) { $err('Return stats: average review days must be above 0'); }
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

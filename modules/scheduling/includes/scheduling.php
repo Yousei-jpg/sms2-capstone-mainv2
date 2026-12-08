@@ -192,7 +192,7 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=13" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=14" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=8" defer></script>' . "\n";
 }
 
@@ -283,9 +283,9 @@ function schedViewOnlyNotice(string $slug): void
  *   $spark  optional HTML beside the value (a sparkline); $after optional HTML under the note
  *   $go     optional [url, label] link
  */
-function schedDashTile(string $icon, string $kind, string $value, string $label, string $note, ?string $spark = null, ?array $go = null, string $after = ''): string
+function schedDashTile(string $icon, string $kind, string $value, string $label, string $note, ?string $spark = null, ?array $go = null, string $after = '', string $col = 'col-12 col-sm-6 col-xl-3'): string
 {
-    return '<div class="col-12 col-sm-6 col-xl-3"><section class="card sched-card sched-kpi ' . e($kind) . ' h-100">'
+    return '<div class="' . e($col) . '"><section class="card sched-card sched-kpi ' . e($kind) . ' h-100">'
         . '<div class="card-body d-flex align-items-start gap-3">'
         . '<span class="stat-icon flex-shrink-0" style="width:2.6rem;height:2.6rem">' . smsIcon($icon, ['aria-hidden' => 'true']) . '</span>'
         . '<div class="flex-grow-1"><div class="small text-muted">' . e($label) . '</div>'

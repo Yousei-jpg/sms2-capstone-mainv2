@@ -643,6 +643,39 @@ a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-pr
 .sched-suggest { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .sched-suggest li { padding: 0.6rem 0.75rem; border: 1px solid var(--sms-border); border-radius: 10px; background: var(--sms-surface-solid); }
 
+/* P07 Academic Officer: tabs as links, bar tones, range plot, teacher-match coverage */
+a.sched-tab { text-decoration: none; }
+.sched-tab[aria-current="page"] { color: var(--sms-primary); border-bottom-color: var(--sms-primary); font-weight: 600; }
+.sched-barlist li.is-muted .sched-barlist-track > span { background: var(--sms-text-muted); opacity: 0.55; }
+.sched-barlist li.is-danger .sched-barlist-track > span { background: var(--sms-danger); }
+.sched-barlist li.is-danger .sched-barlist-label { color: var(--sms-danger); font-weight: 600; }
+.sched-legend i.is-primary-swatch { background: var(--sms-primary); }
+.sched-legend i.is-muted-swatch { background: var(--sms-text-muted); opacity: 0.55; }
+.sched-legend i.is-dot { background: var(--sms-primary); border-radius: 50%; }
+.sched-legend i.is-ring { background: transparent; border: 2px solid var(--sms-text); border-radius: 50%; }
+.sched-legend i.is-band { width: 18px; height: 7px; border-radius: 999px; background: var(--sms-primary); opacity: 0.3; vertical-align: 1px; }
+.sched-range-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; }
+.sched-range-row, .sched-range-axis { display: grid; grid-template-columns: 4.2rem 1fr 5.6rem; align-items: center; gap: 0.6rem; font-size: 0.88rem; }
+.sched-range-label { font-weight: 600; }
+.sched-range-track { position: relative; height: 1.1rem; background: linear-gradient(var(--sms-border), var(--sms-border)) center / 100% 1px no-repeat; }
+.sched-range-band { position: absolute; top: 50%; height: 0.5rem; transform: translateY(-50%); background: var(--sms-primary); opacity: 0.3; border-radius: 999px; }
+.sched-range-ring { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--sms-text); transform: translate(-50%, -50%); }
+.sched-range-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--sms-primary); transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--sms-surface-solid); }
+.sched-range-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sched-range-axis { margin-top: 0.3rem; }
+.sched-range-ticks { position: relative; height: 1rem; font-size: 0.75rem; color: var(--sms-text-muted); }
+.sched-range-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.sched-cover-bar { display: flex; gap: 2px; height: 0.8rem; border-radius: 999px; overflow: hidden; margin-bottom: 0.9rem; }
+.sched-cover-bar span { display: block; height: 100%; }
+.sched-cover-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.4rem 1rem; font-size: 0.88rem; }
+.sched-cover-list li { display: flex; align-items: flex-start; gap: 0.45rem; line-height: 1.35; }
+.sched-cover-list i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; margin-top: 0.45rem; }
+.sched-cover-list strong { font-size: 1.15rem; line-height: 1.2; font-variant-numeric: tabular-nums; min-width: 1.6rem; }
+.sched-cover-bar .is-strong, .sched-cover-list .is-strong { background: var(--sms-primary); }
+.sched-cover-bar .is-fair, .sched-cover-list .is-fair { background: var(--sms-primary); opacity: 0.55; }
+.sched-cover-bar .is-weak, .sched-cover-list .is-weak { background: var(--sms-primary); opacity: 0.25; }
+.sched-cover-bar .is-none, .sched-cover-list .is-none { background: var(--sms-danger); }
+
 /* P26 AI Model Training */
 .sched-ai-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .sched-ai-models a {
