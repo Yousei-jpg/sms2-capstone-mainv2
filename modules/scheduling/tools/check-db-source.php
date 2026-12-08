@@ -118,6 +118,9 @@ $pairs = [
     'schedLastConflictCheck' => 'schedDbLastConflictCheck',
     'schedAvailabilitySubmissionRows' => 'schedDbAvailabilitySubmissionRows',
     'schedPublishedVersions' => 'schedDbPublishedVersions',
+    'schedSpecialClassRows' => 'schedDbSpecialClassRows',
+    'schedAbsenceRows' => 'schedDbAbsenceRows',
+    'schedTeacherNoticeRows' => 'schedDbTeacherNoticeRows',
 ];
 
 // ---------------------------------------------------------------- 2. empty tables
@@ -358,6 +361,7 @@ foreach (schedScheduleRowsSource() as $r) {
     ]);
     foreach ($blockByLabel[$r['block']]['days'] as $day) {
         $insert('scheduling_schedule_entry_meetings', ['entry_id' => $r['id'], 'time_block_id' => $blockByLabel[$r['block']]['id'], 'day_of_week' => $day]);
+        $meetingId[$r['id']][$day] = $lastId();
     }
 }
 // A row of the archived version (with a conflict) must not show up.
@@ -376,6 +380,92 @@ foreach (schedConflictRows() as $c) {
 // A resolved conflict is history: it must not show up.
 $insert('scheduling_conflicts', ['id' => 9002, 'conflict_type_code' => 'room_overlap', 'entry_id' => 101, 'other_entry_id' => 102, 'detail' => 'fixed',
                                  'status' => 'resolved', 'detected_at' => '2026-07-02 08:00', 'resolved_at' => '2026-07-03 08:00']);
+
+// Special classes. A section named only by a special class is outside the sample's slice of
+// 19 sections (the term has more): it is added to the term and left out when comparing sections.
+$outsideSlice = [];
+foreach (schedSpecialClassRows() as $id => $sc) {
+    $sectionRef = null;
+    $count = null;
+    if (preg_match('/^(\d+) students$/', $sc['group'], $m)) {
+        $count = (int) $m[1];
+    } else {
+        if (!isset($sectionId[$sc['group']])) {
+            [$program, $num] = explode('-', $sc['group']);
+            $insert('scheduling_sections', ['term_id' => $current['id'], 'program_id' => $programId[$program], 'code' => $sc['group'],
+                                            'year_level' => (int) $num[1], 'expected_students' => $sc['students']]);
+            $sectionId[$sc['group']] = $lastId();
+            $outsideSlice[] = $sc['group'];
+        }
+        $sectionRef = $sectionId[$sc['group']];
+    }
+    $listed = $count !== null && $id === 304; // one petition lists its students, the other only counts them
+    $insert('scheduling_special_classes', [
+        'id' => $id, 'term_id' => $current['id'], 'class_type' => $sc['kind'], 'subject_id' => $subjectId[$sc['subject']],
+        'section_id' => $sectionRef, 'faculty_id' => $sc['teacher_id'], 'room_id' => $roomId[$sc['room']],
+        'student_count' => $listed ? null : $count, 'reason' => $sc['reason'],
+        'attachment_path' => $sc['attachment'] === null ? null : 'special-classes/' . $sc['attachment'],
+        'status' => $sc['status'] === 'submitted' ? 'pending' : $sc['status'],
+        'requested_by' => $userId[$sc['encoder']], 'requested_at' => $sc['submitted_at'] ?? '2026-07-10 08:00',
+        'decided_by' => $sc['reviewed_by'] === null ? null : $userId[$sc['reviewed_by']], 'decided_at' => $sc['reviewed_at'],
+        'review_comment' => $sc['review_comment'], 'return_reason' => $sc['return_reason'],
+    ]);
+    if ($listed) {
+        for ($i = 1; $i <= $count; $i++) {
+            $insert('scheduling_special_class_students', ['special_class_id' => $id, 'student_no' => sprintf('2026-%06d', $i)]);
+        }
+    }
+    $block = $blockByLabel[$sc['block']];
+    foreach ($sc['date'] !== null ? [(int) date('N', strtotime($sc['date']))] : $block['days'] as $day) {
+        $insert('scheduling_special_class_meetings', ['special_class_id' => $id, 'time_block_id' => $block['id'], 'day_of_week' => $day,
+                                                     'meeting_date' => $sc['date']]);
+    }
+}
+// A cancelled request is history: it must not show up.
+$insert('scheduling_special_classes', ['id' => 399, 'term_id' => $current['id'], 'class_type' => 'petition', 'subject_id' => $subjectId['CJ311'],
+                                       'student_count' => 5, 'reason' => 'withdrawn', 'status' => 'cancelled']);
+
+// Absences and the substitutes assigned so far.
+foreach (schedAbsenceRows() as $id => $a) {
+    $reason = array_search($a['category'], SCHED_LEAVE_CATEGORIES, true);
+    if ($reason === false || $a['half_day'] !== null || ($a['source'] === 'leave' && $a['approved_at'] !== $a['received_at'])) {
+        throw new RuntimeException("Absence $id: the loader expects a known category, a full day and approved_at = received_at for leave");
+    }
+    $insert('scheduling_absence_requests', [
+        'id' => $id, 'faculty_id' => $a['teacher_id'], 'source' => $a['source'], 'fms_ref' => 'LV-' . $id,
+        'date_from' => $a['date'], 'date_to' => $a['date_to'], 'reason' => $reason, 'submitted_at' => $a['received_at'],
+    ]);
+    foreach ($a['substitutes'] as $key => $sub) {
+        [$date, $rowId] = explode(':', $key);
+        $insert('scheduling_substitutions', ['absence_request_id' => $id, 'meeting_id' => $meetingId[(int) $rowId][(int) date('N', strtotime($date))],
+                                             'class_date' => $date, 'substitute_faculty_id' => $sub]);
+    }
+}
+// A cancelled leave and a leave outside the term's class dates must not show up.
+$insert('scheduling_absence_requests', ['id' => 498, 'faculty_id' => 2, 'source' => 'leave', 'fms_ref' => 'LV-498', 'date_from' => '2026-09-01',
+                                        'date_to' => '2026-09-01', 'reason' => 'sick', 'status' => 'cancelled']);
+$insert('scheduling_absence_requests', ['id' => 499, 'faculty_id' => 2, 'source' => 'leave', 'fms_ref' => 'LV-499', 'date_from' => '2026-01-15',
+                                        'date_to' => '2026-01-16', 'reason' => 'sick']);
+
+// The teachers' logins and their notices, written oldest first as they arrived.
+$teacherUser = [];
+foreach (schedTeacherNoticeRows() + [schedCurrentTeacherId() => []] as $tid => $notices) {
+    $insert('users', ['username' => 'teacher' . $tid, 'email' => 'teacher' . $tid . '@example.test', 'password_hash' => '!',
+                      'full_name' => schedTeacherRows()[$tid]['name'], 'role_key' => 'faculty']);
+    $teacherUser[$tid] = $lastId();
+    $pdo->prepare('UPDATE scheduling_faculty SET user_id = ? WHERE id = ?')->execute([$teacherUser[$tid], $tid]);
+    foreach (array_reverse($notices) as $n) {
+        $category = array_search($n['icon'], SCHED_NOTICE_ICONS, true);
+        if ($category === false) {
+            throw new RuntimeException("Notice icon {$n['icon']} has no category");
+        }
+        $insert('scheduling_notifications', ['recipient_user_id' => $teacherUser[$tid], 'category' => $category, 'title' => $n['text'],
+                                             'message' => $n['text'], 'created_at' => $n['at']]);
+    }
+}
+// A notice to a user who is not a teacher must not show up.
+$insert('scheduling_notifications', ['recipient_user_id' => $userId['Ana Cruz'], 'category' => 'return', 'title' => 'not a teacher',
+                                     'message' => 'x', 'created_at' => '2026-07-20 09:00']);
 schedDbForget();
 
 // ---------------------------------------------------------------- 4. compare
@@ -389,6 +479,10 @@ schedDbForget();
  * - schedConflictRows: suggested fixes are not stored (the server's check works
  *   them out in step 3); missing optional keys get their null default.
  * - schedConflictTypes: no page uses the order, so keys are compared sorted.
+ * - schedSectionRows: a section named only by a special class (outside the sample's
+ *   slice of sections) is left out.
+ * - schedSpecialClassRows: the sample's rows list their keys in different orders, so
+ *   keys are compared sorted.
  */
 $normalise = [
     'schedTeacherRows' => static function (array $teachers, bool $sample): array {
@@ -414,6 +508,11 @@ $normalise = [
         ksort($types);
         return $types;
     },
+    'schedSectionRows' => static fn(array $rows, bool $sample): array => array_diff_key($rows, array_flip($outsideSlice)),
+    'schedSpecialClassRows' => static fn(array $rows, bool $sample): array => array_map(static function (array $r): array {
+        ksort($r);
+        return $r;
+    }, $rows),
 ];
 
 echo "\nSample written to the tables; database sources against the sample:\n";
@@ -426,6 +525,13 @@ foreach ($pairs as $sampleFn => $dbFn) {
         $say(false, "$dbFn() = $sampleFn()", $e->getMessage());
     }
 }
+
+// The signed-in teacher: the login linked to the sample's teacher, then nobody.
+$_SESSION['user_id'] = $teacherUser[schedCurrentTeacherId()];
+$say(schedDbCurrentTeacherId() === schedCurrentTeacherId(), 'schedDbCurrentTeacherId() = schedCurrentTeacherId() for that teacher\'s login');
+$_SESSION['user_id'] = $userId['Ana Cruz'];
+$say(schedDbCurrentTeacherId() === 0, 'schedDbCurrentTeacherId() is 0 for a login with no teacher record');
+unset($_SESSION['user_id']);
 
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';

@@ -620,13 +620,18 @@ function schedAutoAssignProposal(): array
  * Special class requests (scheduling_special_classes + _meetings): make-up,
  * extra lab or petition classes outside the regular rows. Every request uses a
  * time block; with a date it meets once on that date, without one every week. status: draft,
- * submitted (DB 'pending'), returned (needs a schema change), approved.
+ * submitted (DB 'pending'), returned, approved.
  * students = how many attend (a section's size, or the students named in a petition).
+ * Database: requests of the open term (rejected and cancelled ones are history); title =
+ * subject code + kind; submitted_at = requested_at once sent; attachment = the file's name.
  */
 function schedSpecialClassRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbSpecialClassRows();
+    }
     $sc = static fn(array $r): array => $r + ['date' => null, 'attachment' => null, 'submitted_at' => null,
-        'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null];
+        'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null, 'return_reason' => null];
     return [
         301 => $sc(['title' => 'HM205 lab', 'kind' => 'laboratory', 'group' => 'BSHM-42001', 'students' => 30, 'subject' => 'HM205',
             'subject_name' => 'Kitchen Essentials (lab)', 'teacher_id' => 12, 'room' => 'MB-210',
@@ -683,9 +688,12 @@ function schedPublishAudience(): array
 
 // ================================================================ SOURCE: faculty self-service
 
-/** Teacher record of the signed-in Faculty member. Back end: scheduling_faculty.user_id = current user. */
+/** Teacher record of the signed-in Faculty member (database: scheduling_faculty.user_id = current user; 0 = none). */
 function schedCurrentTeacherId(): int
 {
+    if (schedUsesDatabase()) {
+        return schedDbCurrentTeacherId();
+    }
     return 1;
 }
 
@@ -733,6 +741,9 @@ function schedAvailabilitySubmissionRows(): array
  */
 function schedFacultyDutyRows(): array
 {
+    if (schedUsesDatabase()) {
+        return []; // Faculty Management sends the duties in the API phase (integration events).
+    }
     return [
         1 => [[[5], '15:00', '17:00', 'Consultation']],
     ];
@@ -744,9 +755,13 @@ function schedFacultyDutyRows(): array
  * (attendance.no_show). date = first day, date_to = last day (same day for one day).
  * substitutes = 'Y-m-d:row id' => substitute teacher id (one class on one date).
  * The status (pending until every class is covered) is worked out in schedAbsences().
+ * Database: absences that touch the open term's class dates (cancelled ones left out).
  */
 function schedAbsenceRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbAbsenceRows();
+    }
     return [
         401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'date_to' => '2026-08-26', 'half_day' => null, 'source' => 'leave',
                 'category' => 'Official business', 'received_at' => '2026-07-20 09:02', 'approved_at' => '2026-07-20 09:02', 'substitutes' => []],
@@ -759,9 +774,25 @@ function schedAbsenceRows(): array
     ];
 }
 
-/** Notices sent to each teacher (notifications), newest first. */
+/** Leave categories (scheduling_absence_requests.reason) as people read them. */
+const SCHED_LEAVE_CATEGORIES = ['sick' => 'Sick leave', 'official' => 'Official business', 'personal' => 'Personal leave', 'other' => 'Other leave'];
+
+/** Icon of each notice category (scheduling_notifications.category). */
+const SCHED_NOTICE_ICONS = [
+    'deadline' => 'ti-calendar-event', 'submission' => 'ti-circle-check', 'return' => 'ti-arrow-back-up',
+    'approval' => 'ti-circle-check', 'publish' => 'ti-speakerphone', 'substitution' => 'ti-plane-departure',
+    'exam' => 'ti-calendar-event', 'system' => 'ti-bell',
+];
+
+/**
+ * Notices sent to each teacher (notifications), newest first.
+ * Database: the 20 latest of each teacher's login; text = the notice title, icon from its category.
+ */
 function schedTeacherNoticeRows(): array
 {
+    if (schedUsesDatabase()) {
+        return schedDbTeacherNoticeRows();
+    }
     return [
         1 => [
             ['icon' => 'ti-plane-departure', 'text' => 'Leave for Wed, 26 Aug approved in Faculty Management · 2 classes sent for cover', 'at' => '2026-07-20 09:02'],

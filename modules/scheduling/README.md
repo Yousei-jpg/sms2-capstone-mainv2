@@ -148,7 +148,9 @@ Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from 
 `schedSubjects()`, `schedCurriculum()`, `schedSectionRows()`, `schedTeacherRows()`,
 `schedScheduleRowsSource()`, `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()`,
 `schedAvailabilitySubmissionRows()`, `schedPublishedVersions()`, and `schedCurrentStaffName()` (the
-signed-in user's full name).
+signed-in user's full name); third slice: `schedSpecialClassRows()`, `schedAbsenceRows()`,
+`schedCurrentTeacherId()`, `schedTeacherNoticeRows()`, and `schedFacultyDutyRows()` (empty in database
+mode until Faculty Management sends duties in the API phase).
 
 Notes on the second slice:
 
@@ -166,7 +168,24 @@ Notes on the second slice:
   are term-wide totals (the database counts its rows), qualified subjects have no order in the
   database, and conflict types are compared by key.
 - Until every source is switched, database mode mixes real tables with the sample for the rest (for
-  example the setup checklist and special classes).
+  example the setup checklist and the dashboards).
+
+Notes on the third slice:
+
+- Special classes: only draft, pending (shown as submitted), returned and approved requests of the open
+  term are listed (rejected and cancelled are history). The title is the subject code and the kind
+  ("CJ311 petition"); students = the section's size, else the students listed, else `student_count`.
+  `requested_at` is the time it was sent (null while a draft); the attachment shows its file name.
+- Absences: those whose days touch the open term's class dates, cancelled ones left out. The leave
+  category label comes from `SCHED_LEAVE_CATEGORIES`; a leave arrives when it is approved, so its
+  approved time is the time it was received. Substitutes are keyed `class date:row id` as in the sample.
+- The signed-in teacher is `scheduling_faculty.user_id`; a Faculty login with no teacher record sees
+  "Your account is not linked to a faculty record yet" (0).
+- Teacher notices: the 20 latest of the teacher's login; text = the notice title, icon from its category
+  (`SCHED_NOTICE_ICONS`).
+- `check-db-source.php` leaves out a section that only a special class names (BSHM-42001 is outside the
+  sample's slice of sections) and compares special-class keys sorted (the sample lists them in different
+  orders).
 
 | Function | Source |
 |---|---|

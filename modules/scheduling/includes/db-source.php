@@ -577,3 +577,152 @@ function schedDbAvailabilitySubmissionRows(): array
         return $out;
     });
 }
+
+// ================================================================ special classes
+
+/** Word after the subject code in a special class's title. */
+const SCHED_SPECIAL_TITLE_WORDS = ['laboratory' => 'lab', 'makeup' => 'make-up', 'petition' => 'petition', 'irregular' => 'irregular'];
+
+/**
+ * Special classes of the open term. group = the section, or "N students"; students = the
+ * section's size, else the students listed, else the count given on the petition. One-time
+ * meetings give the date; weekly ones none.
+ */
+function schedDbSpecialClassRows(): array
+{
+    return schedDbMemo('special_classes', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT sc.id, sc.class_type, sc.status, sc.reason, sc.attachment_path, sc.requested_at, sc.decided_at,
+                    sc.review_comment, sc.return_reason, sc.faculty_id, sc.student_count,
+                    s.code AS subject, s.title AS subject_name, sec.code AS section, sec.expected_students,
+                    r.code AS room, tb.label AS block, m.meeting_date,
+                    (SELECT COUNT(*) FROM scheduling_special_class_students st WHERE st.special_class_id = sc.id) AS listed,
+                    enc.full_name AS encoder, rev.full_name AS reviewer
+               FROM scheduling_special_classes sc
+               JOIN scheduling_subjects s ON s.id = sc.subject_id
+               LEFT JOIN scheduling_sections sec ON sec.id = sc.section_id
+               LEFT JOIN scheduling_rooms r ON r.id = sc.room_id
+               LEFT JOIN (SELECT special_class_id, MIN(time_block_id) AS time_block_id, MIN(meeting_date) AS meeting_date
+                            FROM scheduling_special_class_meetings GROUP BY special_class_id) m ON m.special_class_id = sc.id
+               LEFT JOIN scheduling_time_blocks tb ON tb.id = m.time_block_id
+               LEFT JOIN users enc ON enc.id = sc.requested_by
+               LEFT JOIN users rev ON rev.id = sc.decided_by
+              WHERE sc.term_id = ? AND sc.status IN ('draft', 'pending', 'returned', 'approved')
+              ORDER BY sc.id",
+            [schedDbTermId()]
+        ) as $r) {
+            $students = $r['section'] !== null ? (int) $r['expected_students']
+                : ((int) $r['listed'] > 0 ? (int) $r['listed'] : (int) ($r['student_count'] ?? 0));
+            $out[(int) $r['id']] = [
+                'title' => $r['subject'] . ' ' . (SCHED_SPECIAL_TITLE_WORDS[$r['class_type']] ?? $r['class_type']),
+                'kind' => (string) $r['class_type'],
+                'group' => $r['section'] !== null ? (string) $r['section'] : $students . ' students',
+                'students' => $students,
+                'subject' => (string) $r['subject'],
+                'subject_name' => (string) $r['subject_name'],
+                'teacher_id' => $r['faculty_id'] === null ? null : (int) $r['faculty_id'],
+                'room' => (string) ($r['room'] ?? ''),
+                'block' => (string) ($r['block'] ?? ''),
+                'date' => $r['meeting_date'] === null ? null : (string) $r['meeting_date'],
+                'encoder' => (string) ($r['encoder'] ?? ''),
+                'submitted_at' => $r['status'] === 'draft' ? null : schedDbMinute($r['requested_at']),
+                'status' => $r['status'] === 'pending' ? 'submitted' : (string) $r['status'],
+                'reason' => (string) $r['reason'],
+                'attachment' => $r['attachment_path'] === null ? null : basename((string) $r['attachment_path']),
+                'reviewed_by' => $r['reviewer'] === null ? null : (string) $r['reviewer'],
+                'reviewed_at' => schedDbMinute($r['decided_at']),
+                'review_comment' => $r['review_comment'] === null ? null : (string) $r['review_comment'],
+                'return_reason' => $r['return_reason'] === null ? null : (string) $r['return_reason'],
+            ];
+        }
+        return $out;
+    });
+}
+
+// ================================================================ faculty self-service (2)
+
+/** The signed-in user's teacher record, or 0. */
+function schedDbCurrentTeacherId(): int
+{
+    $userId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return 0;
+    }
+    return schedDbMemo('current_teacher_' . $userId, static function () use ($userId): int {
+        $rows = schedDbRows('SELECT id FROM scheduling_faculty WHERE user_id = ?', [$userId]);
+        return $rows ? (int) $rows[0]['id'] : 0;
+    });
+}
+
+/**
+ * Absences whose days touch the open term's classes, with the substitutes
+ * assigned so far ('Y-m-d:row id' => teacher id). A leave arrives when it is
+ * approved, so approved_at = received_at for leave; a missed class has none.
+ */
+function schedDbAbsenceRows(): array
+{
+    return schedDbMemo('absences', static function (): array {
+        $term = schedDbCurrentTerm();
+        if ($term === null) {
+            return [];
+        }
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT id, faculty_id, source, date_from, date_to, half_day, reason, submitted_at
+               FROM scheduling_absence_requests
+              WHERE status <> 'cancelled' AND date_to >= ? AND date_from <= ?
+              ORDER BY id",
+            [$term['classes_start'], $term['classes_end']]
+        ) as $a) {
+            $received = (string) schedDbMinute($a['submitted_at']);
+            $out[(int) $a['id']] = [
+                'teacher_id' => (int) $a['faculty_id'],
+                'date' => (string) $a['date_from'],
+                'date_to' => (string) $a['date_to'],
+                'half_day' => $a['half_day'] === 'none' ? null : strtoupper((string) $a['half_day']),
+                'source' => (string) $a['source'],
+                'category' => SCHED_LEAVE_CATEGORIES[$a['reason']] ?? (string) $a['reason'],
+                'received_at' => $received,
+                'approved_at' => $a['source'] === 'leave' ? $received : null,
+                'substitutes' => [],
+            ];
+        }
+        if ($out) {
+            foreach (schedDbRows(
+                'SELECT sb.absence_request_id, sb.class_date, m.entry_id, sb.substitute_faculty_id
+                   FROM scheduling_substitutions sb
+                   JOIN scheduling_schedule_entry_meetings m ON m.id = sb.meeting_id
+                  WHERE sb.absence_request_id IN (' . implode(',', array_keys($out)) . ')
+                  ORDER BY sb.class_date, sb.id'
+            ) as $s) {
+                $out[(int) $s['absence_request_id']]['substitutes'][$s['class_date'] . ':' . $s['entry_id']] = (int) $s['substitute_faculty_id'];
+            }
+        }
+        return $out;
+    });
+}
+
+/** teacher id => the 20 latest notices of the teacher's login: [icon, text, at]. */
+function schedDbTeacherNoticeRows(): array
+{
+    return schedDbMemo('teacher_notices', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            'SELECT faculty_id, category, title, created_at
+               FROM (SELECT f.id AS faculty_id, n.category, n.title, n.created_at,
+                            ROW_NUMBER() OVER (PARTITION BY f.id ORDER BY n.created_at DESC, n.id DESC) AS rn
+                       FROM scheduling_notifications n
+                       JOIN scheduling_faculty f ON f.user_id = n.recipient_user_id) x
+              WHERE rn <= 20
+              ORDER BY faculty_id, rn'
+        ) as $n) {
+            $out[(int) $n['faculty_id']][] = [
+                'icon' => SCHED_NOTICE_ICONS[$n['category']] ?? 'ti-bell',
+                'text' => (string) $n['title'],
+                'at' => (string) schedDbMinute($n['created_at']),
+            ];
+        }
+        return $out;
+    });
+}
