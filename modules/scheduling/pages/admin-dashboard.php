@@ -170,24 +170,10 @@ $insightLink = [
         ['ti-shield-x', 'danger', (string) $failed['total'], 'Failed sign-ins, 24 h', $failedNote, null, $securityUrl ? [$securityUrl, 'Security Settings'] : null],
         ['ti-brain', 'warning', count($activeModels) . ' / ' . count($models), 'AI models active', $modelsNote, null, null],
     ];
-    foreach ($tiles as [$icon, $kind, $value, $label, $note, $spark, $go]): ?>
-        <div class="col-12 col-sm-6 col-xl-3">
-            <section class="card sched-card sched-kpi <?= e($kind) ?> h-100">
-                <div class="card-body d-flex align-items-start gap-3">
-                    <span class="stat-icon flex-shrink-0" style="width:2.6rem;height:2.6rem"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?></span>
-                    <div class="flex-grow-1">
-                        <div class="small text-muted"><?= e($label) ?></div>
-                        <div class="d-flex align-items-end justify-content-between gap-2">
-                            <div class="sched-dash-value <?= $kind === 'danger' && $value !== '0' ? 'text-danger' : '' ?>"><?= e($value) ?></div>
-                            <?= $spark ?? '' ?>
-                        </div>
-                        <div class="sched-kpi-note"><?= e($note) ?></div>
-                        <?php if ($go): ?><a class="small fw-semibold" href="<?= e($go[0]) ?>"><?= e($go[1]) ?></a><?php endif; ?>
-                    </div>
-                </div>
-            </section>
-        </div>
-    <?php endforeach; ?>
+    foreach ($tiles as [$icon, $kind, $value, $label, $note, $spark, $go]) {
+        echo schedDashTile($icon, $kind, $value, $label, $note, $spark, $go);
+    }
+    ?>
 </div>
 
 <div class="row g-3">

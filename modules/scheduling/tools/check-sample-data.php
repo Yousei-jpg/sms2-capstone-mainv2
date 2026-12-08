@@ -493,6 +493,45 @@ $cellHours = 0;
 foreach ($heat['cells'] as $byHour) { foreach ($byHour as $codes) { $cellHours += count($codes); } }
 if ($cellHours < $useNow['all']['booked']) { $err('Heatmap shows fewer room-hours than the booked hours'); }
 
+// 18. Overview, Staff dashboard (P07): return risk, return reasons and teacher suggestions.
+$risk = schedReturnRiskScores();
+$openHard = [];
+foreach (schedConflicts() as $c) {
+    if ($c['status'] === 'open' && $c['severity'] === 'hard' && isset($c['row']['section'])) { $openHard[$c['row']['section']] = true; }
+}
+foreach ($sections as $code => $s) {
+    $needs = in_array($s['status'], ['draft', 'returned', 'submitted'], true);
+    if ($needs && !isset($risk[$code])) { $err("Return risk: $code ({$s['status']}) has no score"); }
+    if (!$needs && isset($risk[$code])) { $err("Return risk: $code ({$s['status']}) should not have a score"); }
+    if (isset($openHard[$code], $risk[$code]) && $risk[$code] < SCHED_RISK_MEDIUM) { $err("Return risk: $code has an open hard conflict but scores below Medium"); }
+    if ($s['return_reason'] !== null && !isset(SCHED_RETURN_REASONS[$s['return_reason']])) { $err("$code: unknown return reason {$s['return_reason']}"); }
+    if ($s['status'] === 'returned' && ($s['return_reason'] === null || ($s['review_comment'] ?? '') === '')) { $err("$code is returned without a reason and a comment"); }
+    if ($s['status'] !== 'returned' && $s['return_reason'] !== null) { $err("$code has a return reason but is not returned"); }
+}
+foreach ($risk as $code => $pct) {
+    if (!isset($sections[$code])) { $err("Return risk for unknown section $code"); }
+    if ($pct < 0 || $pct > 100) { $err("Return risk for $code is outside 0-100"); }
+}
+$rstats = schedReturnStats();
+if ($rstats['reviewed'] !== schedAiModels()['return_risk']['rows']) { $err('Return stats: reviewed sections differ from the return-risk model rows'); }
+if (array_sum($rstats['reasons']) !== $rstats['returned'] || array_diff_key($rstats['reasons'], SCHED_RETURN_REASONS)) { $err('Return stats: reasons do not add up to the returns or use unknown keys'); }
+$emptyRows = [];
+foreach (schedUnassignedRows() as $u) { $emptyRows[$u['section'] . '|' . $u['subject']] = true; }
+foreach (schedTeacherSuggestions() as $g) {
+    $where = "Teacher suggestion {$g['section']} {$g['subject']}";
+    if (!isset($emptyRows[$g['section'] . '|' . $g['subject']])) { $err("$where: not an empty row"); }
+    if (($sections[$g['section']]['status'] ?? '') !== 'draft') { $err("$where: section is not a draft"); }
+    $prev = 101;
+    foreach ($g['candidates'] as [$tid, $match, $termsTaught]) {
+        $t = $teachers[$tid] ?? null;
+        if (!$t) { $err("$where: unknown teacher $tid"); continue; }
+        if (!in_array($g['subject'], $t['subjects'], true)) { $err("$where: {$t['name']} is not qualified"); }
+        if ($t['load_units'] + ($subjects[$g['subject']]['units'] ?? 0) > $t['max_units']) { $err("$where: {$t['name']} would pass the unit limit"); }
+        if ($match < 0 || $match > 100 || $match > $prev || $termsTaught < 0) { $err("$where: match % out of range or not best first"); }
+        $prev = $match;
+    }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

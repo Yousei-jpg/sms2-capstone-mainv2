@@ -587,6 +587,10 @@ button.sched-paint-cell:focus-visible { outline: 2px solid var(--sms-primary); o
 .sched-chart-line { fill: none; stroke: var(--sms-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .sched-chart-dot, .sched-chart-focus { fill: var(--sms-primary); stroke: var(--sms-surface-solid); stroke-width: 2; }
 .sched-chart-dot.is-partial { fill: var(--sms-surface-solid); stroke: var(--sms-primary); stroke-width: 2.5; }
+.sched-chart-ref { fill: none; stroke: var(--sms-text-muted); stroke-width: 2; stroke-dasharray: 6 5; stroke-linecap: round; }
+/* Legend swatches for a line graph: solid = the series, dashed = the reference line */
+.sched-legend i.is-line, .sched-legend i.is-dashed { width: 18px; height: 0; border-radius: 0; vertical-align: 3px; border-top: 2.5px solid var(--sms-primary); }
+.sched-legend i.is-dashed { border-top: 2px dashed var(--sms-text-muted); }
 .sched-chart-value { fill: var(--sms-text); font-size: 12px; font-weight: 600; }
 .sched-chart-cross { stroke: var(--sms-text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .sched-chart-hit { fill: transparent; cursor: crosshair; }
@@ -631,6 +635,13 @@ a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-pr
 .sched-insights li.is-danger > .ti { color: var(--sms-danger); }
 .sched-insights li.is-success > .ti { color: var(--sms-success); }
 .sched-insights li.is-info > .ti { color: var(--sms-info); }
+
+/* P07 Staff: return-risk reasons keep a readable width (the table scrolls on phones) */
+.sched-risk-why { min-width: 15rem; }
+
+/* P07 Staff: teacher suggestions */
+.sched-suggest { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.sched-suggest li { padding: 0.6rem 0.75rem; border: 1px solid var(--sms-border); border-radius: 10px; background: var(--sms-surface-solid); }
 
 /* P26 AI Model Training */
 .sched-ai-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }

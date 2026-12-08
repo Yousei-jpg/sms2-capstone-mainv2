@@ -54,8 +54,8 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=12`, `scheduling.js?v=8`, page scripts `?v=6`).
-- Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedChartToggle()`);
+  (now `scheduling.css?v=13`, `scheduling.js?v=8`, page scripts `?v=6`).
+- Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedChartToggle()`; the line graph takes a dashed reference line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
 ## Design documents (the source of truth for the pages)
@@ -84,7 +84,7 @@ Groups 1–5 are built and tested for all six roles. **Group 6 is NOT finished**
 | 3 | P20 Submitted Drafts, P18 Approval Queue, P19 Publish Schedule |
 | 4 | P21 Faculty Home, P22 My Schedule, P23 Availability & Preferences, P24 My Absences & Coverage |
 | 5 | P13 Special Class Scheduling, P17 Substitute Assignment Tracker, P10 Schedule Cloning Tool, P14 Exam Timetable Generator, P25 Calendar Integration |
-| 6 | **In progress.** Done (8 Dec 2026): P01 Admin Dashboard v2, P26 AI Model Training (both screens), P07 Admin dashboard. Still to do: P07 Staff, P07 AO (+ AI insights tab), P21 Faculty dashboard |
+| 6 | **In progress.** Done (8 Dec 2026): P01 Admin Dashboard v2, P26 AI Model Training (both screens), P07 Admin dashboard, P07 Staff dashboard. Still to do: P07 AO (+ AI insights tab), P21 Faculty dashboard |
 
 **Group 6 = the 8 screens of `SMS2_Class_Scheduling_Dashboards_AI.pdf`** (this was missed at first):
 1. P01 Admin Dashboard v2 (Super Admin): scorecards incl. sign-ins last 7 days and AI models active,
@@ -113,7 +113,7 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   1 class covered; 403 Ramos Sat 29 Aug, covered), 6 hard + 4 soft open conflicts, 1 accepted.
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
-  (CLI only; 17 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests).
+  (CLI only; 18 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests).
 - Live checks exist twice and must stay identical: P11 (`section-assignment.js`), P13
   (`schedSpecialClassCheck()` in PHP = `special-class.js`), P14 Edit Slot (`exam-timetable.js`).
 
@@ -132,12 +132,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
 
 ## Then: back-end phase
 
-1. One new migration (dated file in `database/`) with the **13 DB changes** listed at the end of
+1. One new migration (dated file in `database/`) with the **14 DB changes** listed at the end of
    `modules/scheduling/README.md` (setup_data deadline, campus, pe_nstp blocks, room note, prefer_not,
    conflicts.staff_reason, special-class returned + review_comment, load_preference,
    special-class attachment + student_count, calendar-token include flags (+ decide hash vs encrypted
    token — **ask the user**), solver_jobs.settings_json, the AI tables scheduling_ai_models +
-   scheduling_ai_predictions, solver job type ai_training).
+   scheduling_ai_predictions, solver job type ai_training, section_submissions.return_reason).
 2. Replace each SOURCE function with queries (mapping table in the README "Back-end phase" section).
    Keep the derived helpers; keep pages unchanged.
 3. Turn preview forms into real POST handlers (CSRF, `logActivity()`, role checks via `schedCanEdit()`).

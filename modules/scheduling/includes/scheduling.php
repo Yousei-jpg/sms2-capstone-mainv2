@@ -192,7 +192,7 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=12" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=13" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=8" defer></script>' . "\n";
 }
 
@@ -275,6 +275,25 @@ function schedViewOnlyNotice(string $slug): void
     echo '<div class="alert alert-secondary sched-alert d-flex align-items-center gap-2" role="status">'
         . smsIcon('eye', ['aria-hidden' => 'true'])
         . '<span><strong>View only.</strong> Your role can see this page but cannot change it.</span></div>';
+}
+
+/**
+ * A dashboard scorecard in its grid column (P01 and the P07 dashboards).
+ *   $kind   info | primary | success | warning | danger (danger shows a non-zero value in red)
+ *   $spark  optional HTML beside the value (a sparkline); $after optional HTML under the note
+ *   $go     optional [url, label] link
+ */
+function schedDashTile(string $icon, string $kind, string $value, string $label, string $note, ?string $spark = null, ?array $go = null, string $after = ''): string
+{
+    return '<div class="col-12 col-sm-6 col-xl-3"><section class="card sched-card sched-kpi ' . e($kind) . ' h-100">'
+        . '<div class="card-body d-flex align-items-start gap-3">'
+        . '<span class="stat-icon flex-shrink-0" style="width:2.6rem;height:2.6rem">' . smsIcon($icon, ['aria-hidden' => 'true']) . '</span>'
+        . '<div class="flex-grow-1"><div class="small text-muted">' . e($label) . '</div>'
+        . '<div class="d-flex align-items-end justify-content-between gap-2">'
+        . '<div class="sched-dash-value ' . ($kind === 'danger' && $value !== '0' ? 'text-danger' : '') . '">' . e($value) . '</div>' . ($spark ?? '')
+        . '</div><div class="sched-kpi-note">' . e($note) . '</div>' . $after
+        . ($go ? '<a class="small fw-semibold" href="' . e($go[0]) . '">' . e($go[1]) . '</a>' : '')
+        . '</div></div></section></div>';
 }
 
 /**

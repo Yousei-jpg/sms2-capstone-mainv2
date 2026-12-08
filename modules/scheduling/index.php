@@ -6,7 +6,8 @@
  *   Admin            - dashboard: room use, heatmap, use by room type, next-term
  *                      forecast (AI), insights, setup checklist, deadlines (Dashboards and AI 04)
  *   Super Admin      - the Admin view, read only
- *   Staff            - my sections and what was returned   (p21)
+ *   Staff            - dashboard: my progress, pace graph, insights, return risk
+ *                      and teacher suggestions (AI), my sections (Dashboards and AI 05)
  *   Academic Officer - queues waiting for a decision        (p28)
  *   Registrar        - the Academic Officer view, read only
  * Faculty members are sent to Faculty Home (P21).
@@ -40,7 +41,7 @@ if ($view === 'faculty') {
 
 $pageBannerIcon = 'ti-chart-pie';
 $pageBannerDescription = match ($view) {
-    'staff' => 'Home page of the scheduling module. Your sections and what needs attention.',
+    'staff' => 'My sections: progress, what needs work, AI checks and insights.',
     'officer' => 'Home page of the scheduling module. What is waiting for your decision.',
     'admin' => 'Rooms, time blocks and setup: scorecards, graphs, forecast and insights.',
     default => 'Home page of the scheduling module.',
@@ -171,103 +172,7 @@ $daysLeft = static fn(string $ymd): int => (int) floor((strtotime($ymd) - strtot
     <?php require __DIR__ . '/includes/partials/overview-admin.php'; ?>
 
 <?php elseif ($view === 'staff'): ?>
-    <?php
-    $due = schedDeadline('staff_drafts');
-    $sections = schedMySections();
-    $statusOrder = ['Draft', 'Submitted', 'Returned', 'Approved', 'Not started'];
-    $statusCounts = array_fill_keys($statusOrder, 0);
-    foreach ($sections as $s) { $statusCounts[$s['status']] = ($statusCounts[$s['status']] ?? 0) + 1; }
-    $returned = schedReturnedToMe();
-    ?>
-    <?php if ($due !== null):
-        $left = $daysLeft($due['due_date']); ?>
-        <div class="alert alert-info sched-alert d-flex gap-2" role="status">
-            <?= smsIcon('ti-calendar-event', ['aria-hidden' => 'true']) ?>
-            <span>
-                Section drafts for <strong><?= e($termLabel) ?></strong> are due <strong><?= e(schedShortDate($due['due_date'])) ?></strong>
-                (<?= $left > 0 ? $left . ' day' . ($left === 1 ? '' : 's') . ' left' : ($left === 0 ? 'due today' : 'past due') ?>).
-                Submit each section for review when it has no hard conflicts.
-            </span>
-        </div>
-    <?php endif; ?>
-
-    <div class="row g-3">
-        <div class="col-12 col-xl-8">
-            <section class="card sched-card h-100" aria-labelledby="sched-my-h">
-                <div class="card-body">
-                    <div class="sched-card-head">
-                        <h2 id="sched-my-h"><?= smsIcon('ti-users-group', ['aria-hidden' => 'true']) ?> My sections (<?= count($sections) ?>)</h2>
-                    </div>
-                    <div class="sched-chips mb-3" data-sched-filter="#schedMySections" role="group" aria-label="Filter by status">
-                        <button type="button" class="sched-chip" data-filter="all" aria-pressed="true">All<span class="sched-chip-count"><?= count($sections) ?></span></button>
-                        <?php foreach ($statusCounts as $st => $n): ?>
-                            <button type="button" class="sched-chip" data-filter="<?= e(strtolower(str_replace(' ', '-', $st))) ?>" aria-pressed="false"><?= e($st) ?><span class="sched-chip-count"><?= $n ?></span></button>
-                        <?php endforeach; ?>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table sched-table submodule-table" id="schedMySections">
-                            <thead>
-                                <tr><th scope="col">Section</th><th scope="col">Year</th><th scope="col">Clean rows</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Action</span></th></tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($sections as $s): ?>
-                                    <tr data-group="<?= e(strtolower(str_replace(' ', '-', $s['status']))) ?>"<?= $s['status'] === 'Returned' ? ' class="sched-row-flag"' : '' ?>>
-                                        <td class="sched-code"><?= e($s['code']) ?></td>
-                                        <td><?= e($s['year_level']) ?></td>
-                                        <td><?= (int) $s['rows_done'] ?> / <?= (int) $s['rows_total'] ?></td>
-                                        <td><?= schedStatusBadge($s['status']) ?></td>
-                                        <td class="text-end"><?= schedPageLink('section-assignment-tool', 'Open', 'sched-link', ['section' => $s['code']]) ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                                <tr class="sched-empty" hidden><td colspan="5" class="text-center text-muted py-3">No sections with this status.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="sched-table-foot">
-                        <span>Clean rows = rows with no hard conflict.</span>
-                        <span data-sched-count="#schedMySections" data-total="<?= count($sections) ?>">Showing <?= count($sections) ?> of <?= count($sections) ?></span>
-                    </div>
-                </div>
-            </section>
-        </div>
-        <div class="col-12 col-xl-4 d-flex flex-column gap-3">
-            <section class="card sched-card" aria-labelledby="sched-ret-h">
-                <div class="card-body">
-                    <div class="sched-card-head">
-                        <h2 id="sched-ret-h"><?= smsIcon('ti-arrow-back-up', ['aria-hidden' => 'true']) ?> Returned to me</h2>
-                    </div>
-                    <?php if ($returned === []): ?>
-                        <p class="text-muted small mb-0">Nothing returned. Sections the Academic Officer sends back appear here with the comment.</p>
-                    <?php endif; ?>
-                    <?php foreach ($returned as $r): ?>
-                        <div class="sched-return mb-2">
-                            <div class="d-flex align-items-center gap-2"><strong><?= e($r['code']) ?></strong> <?= schedStatusBadge('Returned') ?></div>
-                            <small class="text-muted"><?= e($r['reviewer']) ?> · <?= e(date('j M', strtotime($r['returned_on']))) ?></small>
-                            <blockquote>“<?= e($r['comment']) ?>”</blockquote>
-                            <?= schedPageLink('submitted-drafts', 'Open in Submitted Drafts') ?>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            </section>
-            <section class="card sched-card" aria-labelledby="sched-quick-h">
-                <div class="card-body">
-                    <div class="sched-card-head">
-                        <h2 id="sched-quick-h"><?= smsIcon('ti-bolt', ['aria-hidden' => 'true']) ?> Quick links</h2>
-                    </div>
-                    <div class="d-grid gap-2">
-                        <?php foreach ([['special-class-scheduling', 'ti-star', 'New special class'], ['room-availability-checker', 'ti-door', 'Find a free room']] as [$slug, $icon, $label]):
-                            $url = schedPageUrl($slug); ?>
-                            <?php if ($url !== null): ?>
-                                <a class="btn btn-light sched-quick" href="<?= e($url) ?>"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?> <?= e($label) ?></a>
-                            <?php else: ?>
-                                <span class="btn btn-light sched-quick disabled" aria-disabled="true" title="This page is not built yet"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?> <?= e($label) ?></span>
-                            <?php endif; ?>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
-            </section>
-        </div>
-    </div>
+    <?php require __DIR__ . '/includes/partials/overview-staff.php'; ?>
 
 <?php elseif ($view === 'officer'): ?>
     <?php

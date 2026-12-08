@@ -28,20 +28,31 @@ function schedChartScale(float $max): array
 }
 
 /**
- * One-series line graph.
- *   $points  list of ['label' => x-axis label ('' = none), 'tip' => tooltip title, 'value' => number]
+ * Line graph: one series, with an optional dashed reference line (e.g. the pace needed).
+ *   $points  list of ['label' => x-axis label ('' = none), 'tip' => tooltip title,
+ *            'value' => number or null (no data yet, e.g. a future day), 'ref' => optional number]
  *   $opts    unit (tooltip: "21 sign-ins"), aria (summary for screen readers),
- *            partial_last (true = the last point is "so far": hollow marker, "so far" in the tooltip)
+ *            partial_last (true = the last point with a value is "so far": hollow marker),
+ *            tip (fn(array $point): string, the tooltip text; default "<value> <unit>"),
+ *            ref_label (text at the end of the reference line)
  */
 function schedLineChart(string $id, array $points, array $opts = []): string
 {
     $w = 480; $h = 230; $l = 34; $r = 16; $t = 14; $b = 30;
     $n = count($points);
-    [$top, $step] = schedChartScale((float) max(array_column($points, 'value') ?: [0]));
+    $values = array_values(array_filter(array_column($points, 'value'), static fn($v): bool => $v !== null));
+    $refs = array_values(array_filter(array_map(static fn(array $p) => $p['ref'] ?? null, $points), static fn($v): bool => $v !== null));
+    [$top, $step] = schedChartScale((float) max(array_merge($values, $refs) ?: [0]));
     $x = static fn(int $i): float => $n > 1 ? $l + ($w - $l - $r) * $i / ($n - 1) : $l;
     $y = static fn(float $v): float => $t + ($h - $t - $b) * (1 - $v / $top);
     $unit = $opts['unit'] ?? '';
     $partial = !empty($opts['partial_last']);
+    $lastI = null;
+    foreach ($points as $i => $p) {
+        if ($p['value'] !== null) {
+            $lastI = $i;
+        }
+    }
 
     $svg = '';
     for ($v = 0.0; $v <= $top + 1e-9; $v += $step) {
@@ -50,24 +61,42 @@ function schedLineChart(string $id, array $points, array $opts = []): string
               . '<text class="sched-chart-axis" x="' . ($l - 8) . '" y="' . ($yy + 4) . '" text-anchor="end">' . e((string) (0 + $v)) . '</text>';
     }
     $path = '';
+    $refPath = '';
     $tips = [];
     foreach ($points as $i => $p) {
         $px = round($x($i), 1);
-        $py = round($y((float) $p['value']), 1);
-        $path .= ($i ? 'L' : 'M') . $px . ' ' . $py;
+        $hasValue = $p['value'] !== null;
+        $py = round($y((float) ($hasValue ? $p['value'] : ($p['ref'] ?? 0))), 1);
+        if ($hasValue) {
+            $path .= ($path === '' ? 'M' : 'L') . $px . ' ' . $py;
+        }
+        if (isset($p['ref'])) {
+            $refPath .= ($refPath === '' ? 'M' : 'L') . $px . ' ' . round($y((float) $p['ref']), 1);
+        }
         if ($p['label'] !== '') {
             $svg .= '<text class="sched-chart-axis" x="' . $px . '" y="' . ($h - 8) . '" text-anchor="middle">' . e($p['label']) . '</text>';
         }
-        $soFar = $partial && $i === $n - 1;
+        $soFar = $partial && $i === $lastI;
+        $text = isset($opts['tip']) ? (string) $opts['tip']($p)
+            : $p['value'] . ($unit !== '' ? ' ' . $unit : '') . ($soFar ? ' so far' : '');
         $tips[] = ['x' => round($px / $w * 100, 2), 'y' => round($py / $h * 100, 2), 'px' => $px, 'py' => $py,
-                   'title' => $p['tip'], 'text' => $p['value'] . ($unit !== '' ? ' ' . $unit : '') . ($soFar ? ' so far' : '')];
+                   'title' => $p['tip'], 'text' => $text];
+    }
+    if ($refPath !== '') {
+        $svg .= '<path class="sched-chart-ref" d="' . $refPath . '"/>';
+        if (($opts['ref_label'] ?? '') !== '') {
+            $endRef = end($points)['ref'] ?? null;
+            if ($endRef !== null) {
+                $svg .= '<text class="sched-chart-axis" x="' . round($x($n - 1) - 4, 1) . '" y="' . round($y((float) $endRef) - 8, 1) . '" text-anchor="end">' . e($opts['ref_label']) . '</text>';
+            }
+        }
     }
     $svg .= '<path class="sched-chart-line" d="' . $path . '"/>';
-    if ($n) {
-        $last = end($tips);
+    if ($lastI !== null) {
+        $last = $tips[$lastI];
         $svg .= '<circle class="sched-chart-dot' . ($partial ? ' is-partial' : '') . '" cx="' . $last['px'] . '" cy="' . $last['py'] . '" r="4.5"/>'
               . '<text class="sched-chart-value" x="' . ($last['px'] - 8) . '" y="' . ($last['py'] - 10) . '" text-anchor="end">'
-              . e(end($points)['value'] . ($partial ? ' so far' : '')) . '</text>';
+              . e($points[$lastI]['value'] . ($partial ? ' so far' : '')) . '</text>';
     }
     // Hover layer: a crosshair and a marker moved by scheduling.js, and one wide hit column per point.
     $svg .= '<line class="sched-chart-cross" x1="0" x2="0" y1="' . $t . '" y2="' . ($h - $b) . '" hidden/>'

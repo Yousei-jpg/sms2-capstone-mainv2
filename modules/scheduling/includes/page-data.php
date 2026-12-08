@@ -254,12 +254,14 @@ function schedCurriculum(): array
  * Sections of the open term with their review state
  * (scheduling_sections + scheduling_section_submissions).
  * status: not_started, draft, submitted, returned, approved.
+ * return_reason: the Academic Officer's reason category when returning (SCHED_RETURN_REASONS;
+ * needs a schema change), null otherwise.
  */
 function schedSectionRows(): array
 {
     $sec = static fn(string $program, int $year, int $max, string $status, ?string $assigned, array $extra = []): array =>
         ['program' => $program, 'year_level' => $year, 'max_students' => $max, 'status' => $status, 'assigned_to' => $assigned] + $extra
-        + ['submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null];
+        + ['submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null, 'return_reason' => null];
     $ana = 'Ana Cruz';
     return [
         'BSIT-41001' => $sec('BSIT', 1, 45, 'approved', $ana, ['submitted_at' => '2026-07-14 15:20', 'reviewed_by' => 'Dr. Elena Ramos', 'reviewed_at' => '2026-07-16 10:05']),
@@ -273,7 +275,7 @@ function schedSectionRows(): array
         'BSIT-42001' => $sec('BSIT', 2, 40, 'draft', $ana),
         'BSIT-42002' => $sec('BSIT', 2, 40, 'draft', $ana),
         'BSIT-42003' => $sec('BSIT', 2, 40, 'returned', $ana, ['submitted_at' => '2026-07-15 11:40', 'reviewed_by' => 'Dr. Elena Ramos', 'reviewed_at' => '2026-07-17 14:30',
-            'review_comment' => 'IT311 lab needs a 3-hour Saturday block, not two 1.5-hour blocks.']),
+            'review_comment' => 'IT311 lab needs a 3-hour Saturday block, not two 1.5-hour blocks.', 'return_reason' => 'lab_split']),
         'BSIT-42004' => $sec('BSIT', 2, 40, 'draft', $ana),
         'BSIT-42005' => $sec('BSIT', 2, 40, 'not_started', $ana),
         'BSIT-42006' => $sec('BSIT', 2, 40, 'draft', 'Paolo Lim'),
@@ -1040,6 +1042,59 @@ function schedSectionForecast(): array
             'BSIT' => [14, 13, 15], 'BSCS' => [2, 2, 3], 'BSBA' => [1, 1, 2],
             'BSHM' => [1, 1, 2], 'BSCrim' => [2, 1, 2], 'BSEd' => [0, 0, 1],
         ],
+    ];
+}
+
+/** Reason categories the Academic Officer picks when returning a section. */
+const SCHED_RETURN_REASONS = [
+    'lab_split' => 'Lab subject split into short blocks',
+    'hard_conflict' => 'Open hard conflict',
+    'teacher_load' => 'Teacher over the unit limit',
+    'room' => 'Wrong room type or size',
+    'gap' => 'Long gap between classes',
+    'other' => 'Other',
+];
+
+/** Return-risk levels: at or above this % = High / Medium; below Medium = Low. */
+const SCHED_RISK_HIGH = 50;
+const SCHED_RISK_MEDIUM = 30;
+
+/**
+ * Return-risk scores of the open term's sections (scheduling_ai_predictions of the return-risk
+ * model, target type section): code => % chance the Academic Officer returns it if submitted
+ * as it is now. Every draft, returned and submitted section has one. The reasons shown beside
+ * a score are built from the section's own rows and conflicts (schedSectionRiskReasons()).
+ */
+function schedReturnRiskScores(): array
+{
+    return [
+        'BSIT-41005' => 61, 'BSIT-42004' => 52, 'BSIT-42003' => 47, 'BSCS-41002' => 44, 'BSCS-42002' => 41,
+        'BSCrim-42001' => 38, 'BSIT-42001' => 34, 'BSIT-42002' => 31, 'BSIT-42006' => 29, 'BSBA-41005' => 27,
+        'BSIT-41007' => 24, 'BSHM-41003' => 22, 'BSIT-41003' => 21, 'BSIT-41004' => 18, 'BSIT-41006' => 18,
+        'BSIT-41002' => 12,
+    ];
+}
+
+/**
+ * Reviews of the last full academic year (the return-risk model's training data):
+ * reviewed and returned sections, and the returns per reason category.
+ */
+function schedReturnStats(): array
+{
+    return ['label' => 'AY 2025-2026', 'reviewed' => 312, 'returned' => 58,
+            'reasons' => ['lab_split' => 21, 'hard_conflict' => 14, 'teacher_load' => 9, 'room' => 8, 'gap' => 4, 'other' => 2]];
+}
+
+/**
+ * Teacher-match suggestions for empty rows (scheduling_ai_predictions of the teacher-match
+ * model): one entry per empty row shown, candidates best first [teacher id, match %, terms
+ * taught]. terms taught comes from Faculty Management's Teaching History. Only qualified
+ * teachers who stay within their unit limit are suggested (hard rules first).
+ */
+function schedTeacherSuggestions(): array
+{
+    return [
+        ['section' => 'BSIT-41006', 'subject' => 'IT302', 'candidates' => [[3, 88, 4], [2, 74, 6]]],
     ];
 }
 
@@ -2476,6 +2531,180 @@ function schedAdminOverviewInsights(): array
     if ($unused) {
         $out[] = ['key' => 'blocks', 'icon' => 'ti-clock-off', 'tone' => 'info',
             'text' => count($unused) . ' of ' . count($active) . ' time blocks have no class this term, e.g. ' . reset($unused)['label'] . '.'];
+    }
+    return $out;
+}
+
+/** High, Medium or Low for a return-risk %. */
+function schedRiskLevel(int $pct): string
+{
+    return $pct >= SCHED_RISK_HIGH ? 'High' : ($pct >= SCHED_RISK_MEDIUM ? 'Medium' : 'Low');
+}
+
+/**
+ * Why a section may be returned, from its own rows and conflicts (never who encoded it), in
+ * the order of the model's drivers: open hard conflicts, soft warnings without a reason, rows
+ * without a teacher, lab subjects in blocks shorter than their hours. Plain sentences.
+ */
+function schedSectionRiskReasons(string $code): array
+{
+    $out = [];
+    $hard = [];
+    $soft = [];
+    foreach (schedConflicts() as $c) {
+        if ($c['status'] !== 'open' || ($c['row']['section'] ?? '') !== $code) {
+            continue;
+        }
+        if ($c['severity'] === 'hard') {
+            $hard[] = $c['type_name'] . ' on ' . $c['row']['subject'];
+        } elseif ($c['staff_reason'] === null || $c['staff_reason'] === '') {
+            $soft[] = $c['row']['subject'] . ': ' . strtolower($c['type_name']);
+        }
+    }
+    if ($hard) {
+        $out[] = 'Open hard conflict' . (count($hard) > 1 ? 's' : '') . ': ' . implode('; ', $hard);
+    }
+    if ($soft) {
+        $out[] = 'Soft warning without a reason (' . implode('; ', $soft) . ')';
+    }
+    $sec = null;
+    foreach (schedSections() as $x) {
+        if ($x['code'] === $code) {
+            $sec = $x;
+        }
+    }
+    if ($sec !== null && $sec['stats']['filled'] < $sec['stats']['total']) {
+        $empty = $sec['stats']['total'] - $sec['stats']['filled'];
+        $out[] = $empty . ' of ' . $sec['stats']['total'] . ' rows without a teacher';
+    }
+    $subjects = schedSubjects();
+    foreach (schedScheduleRows() as $r) {
+        if ($r['section'] !== $code || $r['start'] === '' || !str_contains($subjects[$r['subject']]['name'] ?? '', '(lab)')) {
+            continue;
+        }
+        $len = (schedMinutes($r['end']) - schedMinutes($r['start'])) / 60;
+        if ($len < ($subjects[$r['subject']]['hours'] ?? 0)) {
+            $out[] = $r['subject'] . ' lab in ' . rtrim(rtrim(number_format($len, 1), '0'), '.') . '-hour blocks, the most common return reason';
+        }
+    }
+    return $out;
+}
+
+/**
+ * Pace of the signed-in Staff member: from the setup-data deadline (drafting starts) to the
+ * Staff deadline. days = [Y-m-d => ['done' => sections submitted or approved that day (null
+ * after today), 'needed' => straight pace to all sections by the deadline]].
+ */
+function schedMyPace(): ?array
+{
+    $start = schedDeadline('setup_data')['due_date'] ?? null;
+    $end = schedDeadline('staff_drafts')['due_date'] ?? null;
+    if ($start === null || $end === null || $end <= $start) {
+        return null;
+    }
+    $mine = array_filter(schedSectionRows(), static fn(array $s): bool => $s['assigned_to'] === schedCurrentStaffName());
+    $total = count($mine);
+    $span = (strtotime($end) - strtotime($start)) / 86400;
+    $days = [];
+    for ($d = $start; $d <= $end; $d = date('Y-m-d', strtotime($d . ' +1 day'))) {
+        $done = null;
+        if ($d <= schedToday()) {
+            $done = 0;
+            foreach ($mine as $s) {
+                $in = $s['submitted_at'] !== null && substr($s['submitted_at'], 0, 10) <= $d;
+                $out = $s['status'] === 'returned' && $s['reviewed_at'] !== null && substr($s['reviewed_at'], 0, 10) <= $d;
+                if ($in && !$out) {
+                    $done++;
+                }
+            }
+        }
+        $days[$d] = ['done' => $done, 'needed' => round($total * ((strtotime($d) - strtotime($start)) / 86400) / $span, 1)];
+    }
+    $today = $days[schedToday()] ?? null;
+    return ['start' => $start, 'end' => $end, 'total' => $total, 'days' => $days,
+            'done' => $today['done'] ?? 0, 'needed_today' => $today['needed'] ?? 0.0,
+            'days_left' => (int) round((strtotime($end) - strtotime(schedToday())) / 86400)];
+}
+
+/**
+ * Rule-based insights for the Staff overview: [key, icon, tone, text].
+ * todo = what still needs work; pace = done against the pace needed; returns = own return rate
+ * against all Staff and last year; reason = the most common return reason.
+ */
+function schedStaffInsights(): array
+{
+    $me = schedCurrentStaffName();
+    $rows = schedSectionRows();
+    $mine = array_filter($rows, static fn(array $s): bool => $s['assigned_to'] === $me);
+    $out = [];
+
+    $working = array_keys(array_filter($mine, static fn(array $s): bool => in_array($s['status'], ['draft', 'returned'], true)));
+    $empty = 0;
+    $emptySections = [];
+    foreach (schedSections() as $x) {
+        if (in_array($x['code'], $working, true) && $x['stats']['filled'] < $x['stats']['total']) {
+            $empty += $x['stats']['total'] - $x['stats']['filled'];
+            $emptySections[] = $x['code'];
+        }
+    }
+    $notStarted = array_keys(array_filter($mine, static fn(array $s): bool => $s['status'] === 'not_started'));
+    $hard = 0;
+    $softNoReason = 0;
+    foreach (schedConflicts() as $c) {
+        if ($c['status'] !== 'open' || !isset($mine[$c['row']['section'] ?? ''])) {
+            continue;
+        }
+        if ($c['severity'] === 'hard') {
+            $hard++;
+        } elseif ($c['staff_reason'] === null || $c['staff_reason'] === '') {
+            $softNoReason++;
+        }
+    }
+    $parts = [];
+    if ($empty) { $parts[] = $empty . ' empty row' . ($empty === 1 ? '' : 's') . ' in ' . count($emptySections) . ' section' . (count($emptySections) === 1 ? '' : 's'); }
+    if ($notStarted) { $parts[] = count($notStarted) . ' section' . (count($notStarted) === 1 ? '' : 's') . ' not started (' . implode(', ', $notStarted) . ')'; }
+    if ($hard) { $parts[] = $hard . ' open hard conflict' . ($hard === 1 ? '' : 's'); }
+    if ($softNoReason) { $parts[] = $softNoReason . ' soft warning' . ($softNoReason === 1 ? '' : 's') . ' without a reason'; }
+    if ($parts) {
+        $last = array_pop($parts);
+        $out[] = ['key' => 'todo', 'icon' => 'ti-list-check', 'tone' => 'warning',
+                  'text' => 'Still to do: ' . ($parts ? implode(', ', $parts) . ' and ' : '') . $last . '.'];
+    }
+
+    $pace = schedMyPace();
+    if ($pace !== null && $pace['days_left'] >= 0) {
+        $left = $pace['total'] - $pace['done'];
+        $needed = (int) round($pace['needed_today']);
+        $on = $pace['done'] >= $needed;
+        $perDay = $pace['days_left'] > 0 ? $left / $pace['days_left'] : (float) $left;
+        $out[] = ['key' => 'pace', 'icon' => $on ? 'ti-trending-up' : 'ti-trending-down', 'tone' => $on ? 'success' : 'danger',
+                  'text' => ($on ? 'On pace: ' : 'Behind pace: ') . $pace['done'] . ' done, about ' . $needed . ' needed by today; '
+                      . $left . ' left in ' . $pace['days_left'] . ' day' . ($pace['days_left'] === 1 ? '' : 's')
+                      . ($left > 0 ? ' (about ' . rtrim(rtrim(number_format($perDay, 1), '0'), '.') . ' a day)' : '') . '.'];
+    }
+
+    $reviewed = static fn(array $list): array => array_filter($list, static fn(array $s): bool => $s['reviewed_at'] !== null);
+    $returned = static fn(array $list): array => array_filter($list, static fn(array $s): bool => $s['status'] === 'returned');
+    $myRev = $reviewed($mine);
+    $allRev = $reviewed($rows);
+    $stats = schedReturnStats();
+    if ($myRev) {
+        $pct = static fn(int $a, int $b): string => $b ? (int) round($a / $b * 100) . '%' : '0%';
+        $mineN = count($returned($myRev));
+        $allN = count($returned($allRev));
+        $out[] = ['key' => 'returns', 'icon' => 'ti-arrow-back-up', 'tone' => 'info',
+                  'text' => $mineN . ' of your ' . count($myRev) . ' reviewed section' . (count($myRev) === 1 ? '' : 's') . ($mineN === 1 ? ' was' : ' were') . ' returned (' . $pct($mineN, count($myRev)) . ').'
+                      . (count($allRev) > count($myRev) ? ' All Staff this term: ' . $allN . ' of ' . count($allRev) . ' (' . $pct($allN, count($allRev)) . ').' : ' No other Staff member has a review yet this term.')
+                      . ' ' . $stats['label'] . ': ' . $stats['returned'] . ' of ' . $stats['reviewed'] . ' (' . $pct($stats['returned'], $stats['reviewed']) . ').'];
+    }
+
+    arsort($stats['reasons']);
+    $top = array_key_first($stats['reasons']);
+    if ($top !== null) {
+        $same = array_keys(array_filter($mine, static fn(array $s): bool => $s['status'] === 'returned' && $s['return_reason'] === $top));
+        $out[] = ['key' => 'reason', 'icon' => 'ti-alert-circle', 'tone' => 'info',
+                  'text' => 'Most common return reason: ' . strtolower(SCHED_RETURN_REASONS[$top]) . ' (' . $stats['reasons'][$top] . ' of ' . $stats['returned'] . ' returns in ' . $stats['label'] . ').'
+                      . ($same ? ' ' . implode(', ', $same) . (count($same) === 1 ? ' was' : ' were') . ' returned for the same reason.' : '')];
     }
     return $out;
 }
