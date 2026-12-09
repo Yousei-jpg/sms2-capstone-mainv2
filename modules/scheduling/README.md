@@ -29,7 +29,7 @@ Next: the back end (below), then the API connections.
 | `pages/room-management.php` | P09 Room Management |
 | `pages/section-assignment-tool.php` | P11 Section Assignment Tool: the section list, then one section with the tabs View Assign Table / View Students (edit / submit / return / student / Auto-Assign proposal modals) |
 | `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping: the faculty list (tabs Faculty Load / Subjects Without a Teacher, with a suggested teacher each), then one teacher with Table View / Calendar View |
-| `pages/conflict-checker.php` | P15 Conflict Checker (counters, filters, Resolve and Accept modals, Export CSV) |
+| `pages/conflict-checker.php` | P15 Conflict Checker (list: four category cards, Run Full Check, filters, Findings table, Export CSV; `?conflict=ID`: clashing classes, Suggested Fixes table, Apply fix / Accept warning) |
 | `pages/room-availability-checker.php` | P16 Room Availability Checker (search, free rooms, room day view) |
 | `pages/submitted-drafts.php` | P20 Submitted Drafts (Staff: status tabs, officer comments, Returned to me) |
 | `pages/approval-queue.php` | P18 Approval Queue (tabs, waiting list, item details, Approve / Approve selected, Return to Staff modal) |
@@ -66,7 +66,7 @@ Next: the back end (below), then the API connections.
 | `assets/js/scheduling.js` | Shared: preview forms, saving forms (check, confirm, post once), filters, search, CSV export, time-block overlap check, room drawer |
 | `assets/js/teacher-mapping.js` | P12: keeps the open tab in the address (`?view=`), points at a class in the Calendar View |
 | `assets/js/section-assignment.js` | P11: live conflict check (same rules as `schedCheckCandidate()`), edit row, subject ticks, submit for review, lock, Auto-Assign selection; posts with the database |
-| `assets/js/conflict-checker.js` | P15: Resolve and Accept modals; post with the database |
+| `assets/js/conflict-checker.js` | P15 one conflict: Apply fix turns on once a fix is chosen (a click on the row chooses it) |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff (with the database they post) |
 | `assets/js/availability.js` | P23: paint availability (click, drag, keyboard), rank subjects |
 | `assets/js/special-class.js` | P13: live check of a special class (same rules as `schedSpecialClassCheck()`) |
@@ -94,7 +94,7 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
 | P09 Room Management | full | full | – | view | – | – |
 | P11 Section Assignment Tool | view | view | draft | full | – | – |
 | P12 Teacher Schedule Mapping | view | view | – | full | – | – |
-| P15 Conflict Checker | view | view | view (Open own rows) | full | – | – |
+| P15 Conflict Checker | view | view | view (own rows open in P11) | full | – | – |
 | P16 Room Availability Checker | full (Edit room) | full (Edit room) | view | full | view | – |
 | P20 Submitted Drafts | – | – | full (own work) | – | – | – |
 | P18 Approval Queue | view | – | – | full | – | – |
@@ -531,7 +531,7 @@ Slice 2 (Group 2, `includes/actions-assign.php` and the conflict check `includes
   are picked (one without a warning if there is one). A teacher with no units to spare is refused with
   the load (no time can change that). *Auto-Assign* queues a teachers-only job
   (`{"scope":"teachers","department":…}`).
-- **P15 Conflict Checker.** *Run Check Now* runs the full check and sets `last_conflict_check_at`.
+- **P15 Conflict Checker.** *Run Full Check* (was *Run Check Now*) runs the full check and sets `last_conflict_check_at`.
   *Resolve*: the suggested fixes are worked out by `schedConflictFixes()` (another teacher, time block
   or room for a row that is not locked or approved; each passes the live check; a free teacher who would
   go over the unit limit is offered last as a warning, as the mockup shows). *Apply fix* checks that the
@@ -951,3 +951,35 @@ Super Admin view only).
 subject without a teacher, in the same order; only active qualified teachers; the model's pick used where it
 ranked the subject; nobody over the limit with every suggestion counted; "nobody" only when no qualified
 teacher has units left; the sample shows a model pick, a rule pick and a subject nobody can take.
+
+## P15 layout (10 Dec 2026)
+
+P15 was redone after the user's 2 mockups. Who can open it did not change (Academic Officer full; Super
+Admin, Admin and Staff view only); the handlers did not change (`run_check`, `apply_fix`, `accept_warning`).
+
+- **The list.** Four cards, one per group of conflict types (`schedConflictCategory()`,
+  `SCHED_CONFLICT_CATEGORIES` in `page-data.php`): *Teacher* (teacher overlap, teacher not available, load
+  limit, missing qualification, outside preferred hours), *Room* (room double-booked, unavailable room, room
+  type mismatch), *Section* (section overlap, long gap, missing meetings), *Capacity* (over capacity, room
+  nearly full). Each counts the open conflicts. The card holding the table has *Run Full Check* (Academic
+  Officer) and a line with the open high / medium counts, the accepted warnings and the last check.
+  Filters Type (the four groups), Severity, Program; the address filters `?section`, `?teacher`, `?type`
+  (one conflict type, from the Academic Officer dashboard) and `?room` still show as removable chips.
+  Columns: Type (group pill + the conflict type), Findings (one sentence, e.g. "Ms. Joy Aquino is assigned to
+  BSIT-41005 (IT302) and BSIT-41003 (IT302) on MWF 9:30 – 10:30 AM", a grey line saying what to do, and the
+  Staff reason when there is one), Date & Time (when the check found it), Affected (sections), Encoder,
+  Severity (**High** = hard conflict, **Medium** = soft warning), Action (*Resolve* for the Academic Officer,
+  *View* for the others). Export CSV.
+- **`?conflict=ID`: one conflict** (a page, not a modal any more). *Back to Checker*; the card *Clashing
+  Classes* (for an overlap; otherwise the conflict type) with a one-line summary and a card per class
+  (section and status, subject, days and time, room, teacher, encoder; the clashing room or teacher in red),
+  with the swap icon between two classes. Hard conflict: *Suggested Fixes* as a table (Option = the row it
+  changes → the change; Status = *No new conflict* or *Over unit limit*), *Open in Section Assignment Tool*,
+  *Change Teacher* (teacher conflicts: P12 on that teacher) or *Find a Free Room* (room conflicts: P16 with
+  the day, time, room type and seats), Cancel and *Apply fix*. Soft warning: the reason box and *Accept
+  warning*; an accepted warning shows its reason. View roles see the same without the radios and forms;
+  Staff get *Open in Section Assignment Tool* only for rows they encoded.
+- A conflict that is no longer open (fixed, or cleared by the last check) sends the address back to the list
+  with a message, so *Apply fix* lands on the list with "Fix applied …".
+- With the database the fixes are worked out for the one conflict shown (`schedConflictFixes()`), not for
+  every row of the list.

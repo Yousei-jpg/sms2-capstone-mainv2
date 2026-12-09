@@ -289,15 +289,10 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 .sched-mini-stat.is-primary .ti { color: #7c3aed; background: rgba(124, 58, 237, 0.12); }
 .sched-mini-stat.is-info .ti { color: var(--sms-primary); background: var(--sms-primary-xlight); }
 
-/* Conflict pair + fixes (Resolve modal) */
+/* Clashing classes (P15, one conflict) */
 .sched-pair { display: flex; align-items: stretch; gap: 0.75rem; flex-wrap: wrap; }
-.sched-pair-card { flex: 1 1 14rem; border: 1px solid var(--sms-border); border-radius: 10px; padding: 0.7rem 0.85rem; font-size: 0.88rem; }
-.sched-pair-arrow { align-self: center; color: var(--sms-danger); font-size: 1.3rem; }
-.sched-fix {
-    display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--sms-border); border-radius: 10px;
-    padding: 0.6rem 0.8rem; font-size: 0.88rem; cursor: pointer; margin: 0;
-}
-.sched-fix:has(input:checked) { border-color: var(--sms-primary); box-shadow: 0 0 0 1px var(--sms-primary); }
+.sched-pair-card { flex: 1 1 14rem; border: 1px solid var(--sms-border); border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem; }
+.sched-pair-arrow { align-self: center; color: var(--sms-danger); font-size: 1.4rem; }
 
 /* Room day timeline (P16) */
 .sched-timeline { border: 1px solid var(--sms-border); border-radius: 10px; padding: 0.4rem 0.6rem 0.6rem; }
@@ -368,7 +363,7 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 .sched-table .btn, .sched-sev { white-space: nowrap; }
 .sched-timeline-scale span:last-child { transform: translateX(-100%); }
 /* components.css caps form modals at 480px; these two-column ones need more room. */
-#schedEditModal .modal-dialog, #schedSubmitModal .modal-dialog, #schedResolveModal .modal-dialog {
+#schedEditModal .modal-dialog, #schedSubmitModal .modal-dialog {
     width: min(780px, calc(100vw - 2rem)); max-width: 780px;
 }
 .sched-nowrap td, .sched-nowrap th { white-space: nowrap; }
@@ -844,4 +839,46 @@ a.sched-tab { text-decoration: none; }
     #schedUnassignedList { min-width: 62rem; }
     #schedClassList { min-width: 50rem; }
     #schedCanTake { min-width: 44rem; }
+}
+
+/* Conflict Checker (P15): category pills and cards, findings, one conflict */
+.sched-cat { display: inline-block; border-radius: 999px; padding: 0.12rem 0.6rem; font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
+.sched-cat.is-teacher { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
+.sched-cat.is-room { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.sched-cat.is-section { background: rgba(13, 148, 136, 0.14); color: #0f766e; }
+.sched-cat.is-capacity { background: rgba(219, 39, 119, 0.12); color: #be185d; }
+[data-theme="dark"] .sched-cat.is-teacher { color: #c4b5fd; }
+[data-theme="dark"] .sched-cat.is-room { color: #93c5fd; }
+[data-theme="dark"] .sched-cat.is-section { color: #5eead4; }
+[data-theme="dark"] .sched-cat.is-capacity { color: #f9a8d4; }
+.sched-mini-stat.is-cat-teacher .ti { color: #7c3aed; background: rgba(124, 58, 237, 0.12); }
+.sched-mini-stat.is-cat-room .ti { color: #2563eb; background: rgba(37, 99, 235, 0.12); }
+.sched-mini-stat.is-cat-section .ti { color: #0d9488; background: rgba(13, 148, 136, 0.14); }
+.sched-mini-stat.is-cat-capacity .ti { color: #db2777; background: rgba(219, 39, 119, 0.12); }
+[data-theme="dark"] .sched-mini-stat.is-cat-teacher .ti { color: #c4b5fd; }
+[data-theme="dark"] .sched-mini-stat.is-cat-room .ti { color: #93c5fd; }
+[data-theme="dark"] .sched-mini-stat.is-cat-section .ti { color: #5eead4; }
+[data-theme="dark"] .sched-mini-stat.is-cat-capacity .ti { color: #f9a8d4; }
+.sched-conf-summary { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; font-size: 0.8rem; color: var(--sms-text-muted); margin: -0.25rem 0 0.75rem; }
+.sched-conf-summary b { font-size: 0.9rem; }
+#schedConflicts .sched-finding { min-width: 18rem; }
+#schedConflicts .sched-finding > span { display: block; font-size: 0.88rem; }
+#schedConflicts .sched-finding small { font-size: 0.76rem; margin-top: 0.15rem; }
+#schedConflicts .sched-finding b { white-space: nowrap; }
+.sched-pair-facts { list-style: none; padding: 0; margin: 0.35rem 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; color: var(--sms-text-muted); }
+.sched-pair-facts li { display: inline-flex; align-items: center; gap: 0.25rem; }
+.sched-pair-facts li.is-hit { color: var(--sms-danger); font-weight: 600; }
+.sched-staff-reason { font-size: 0.85rem; border-left: 3px solid var(--sms-warning); padding: 0.4rem 0.75rem; background: var(--sms-surface-muted); border-radius: 0 8px 8px 0; }
+#schedFixes tbody tr:has(input) { cursor: pointer; }
+#schedFixes tbody tr.is-chosen td { background: var(--sms-primary-xlight); }
+.sched-fix-option { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; cursor: pointer; }
+.sched-fix-option .form-check-input { margin-top: 0.2rem; flex: none; }
+.sched-fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1rem; }
+@media (max-width: 991.98px) {
+    #schedConflicts { min-width: 60rem; }
+}
+@media (max-width: 767.98px) {
+    .sched-pair { flex-direction: column; }
+    .sched-pair-card { flex: none; }
+    .sched-pair-arrow { transform: rotate(90deg); }
 }

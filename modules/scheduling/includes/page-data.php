@@ -1784,6 +1784,27 @@ function schedConflictCounts(): array
 }
 
 /**
+ * The group a conflict type belongs to on P15 (its four cards and Type filter):
+ * teacher, room, section or capacity.
+ */
+const SCHED_CONFLICT_CATEGORIES = [
+    'teacher' => ['Teacher', 'Teacher clashes'],
+    'room' => ['Room', 'Room clashes'],
+    'section' => ['Section', 'Section clashes'],
+    'capacity' => ['Capacity', 'Over capacity'],
+];
+
+function schedConflictCategory(string $type): string
+{
+    return match ($type) {
+        'room_overlap', 'room_unavailable', 'room_type_mismatch' => 'room',
+        'section_overlap', 'long_section_gap', 'missing_meetings' => 'section',
+        'room_capacity', 'room_nearly_full' => 'capacity',
+        default => 'teacher',   // teacher_overlap, faculty_unavailable, load_limit, missing_qualification, outside_preferred_hours
+    };
+}
+
+/**
  * Live-check result of one row, from the open conflicts it caused:
  * ['status' => ok|soft|hard, 'message' => …, 'reason' => staff reason or null].
  */
