@@ -326,6 +326,16 @@ function schedDbScheduleId(): int
     });
 }
 
+/** The working version's number and status (version 1, status none when the term has none). */
+function schedDbWorkingVersion(): array
+{
+    return schedDbMemo('working_version', static function (): array {
+        $id = schedDbScheduleId();
+        $v = $id ? schedDbRows('SELECT version_no, status FROM scheduling_schedules WHERE id = ?', [$id]) : [];
+        return $v ? ['version' => (int) $v[0]['version_no'], 'status' => (string) $v[0]['status']] : ['version' => 1, 'status' => 'none'];
+    });
+}
+
 /** Every version that was published, newest first. */
 function schedDbPublishedVersions(): array
 {

@@ -607,3 +607,64 @@ function schedRoomFits(array $room, array $row): bool
 {
     return $room['status'] === 'available' && $room['room_type'] === $row['room_type'] && $room['capacity'] >= $row['students'];
 }
+
+// ================================================================ fresh database data for saves (Group 3)
+
+/**
+ * schedSpecialCheckContext() read fresh from the database, for a save: the rows, teachers,
+ * rooms and blocks of schedCheckDataDb(), the requests and leave read again, and no Faculty
+ * Management duties (they arrive in the API phase).
+ */
+function schedSpecialCheckContextDb(): array
+{
+    schedDbForget();
+    $data = schedCheckDataDb();
+    $specials = [];
+    foreach (schedDbSpecialClassRows() as $id => $r) {
+        $b = $data['blocks'][$r['block']] ?? null;
+        $specials[$id] = $r + [
+            'id' => $id,
+            'start' => $b['start_time'] ?? '',
+            'end' => $b['end_time'] ?? '',
+            'days' => $r['date'] !== null ? [(int) date('N', strtotime($r['date']))] : ($b['days'] ?? []),
+        ];
+    }
+    $leave = [];
+    foreach (schedDbAbsenceRows() as $a) {
+        $leave[$a['teacher_id']][] = [$a['date'], $a['date_to']];
+    }
+    return [
+        'teachers' => $data['teachers'],
+        'blocks' => $data['blocks'],
+        'rooms' => $data['rooms'],
+        'subjects' => schedDbSubjects(),
+        'term' => schedDbCurrentTerm(),
+        'rows' => array_values($data['rows']),
+        'specials' => $specials,
+        'sections' => schedDbSectionRows(),
+        'leave' => $leave,
+        'duties' => [],
+    ];
+}
+
+/** schedPublishInputs() read fresh from the database (after the full check has run). */
+function schedPublishInputsDb(): array
+{
+    $data = schedCheckDataDb();
+    $scheduleId = schedDbScheduleId();
+    $total = (int) (schedDbRow('SELECT COUNT(*) AS n FROM scheduling_sections WHERE term_id = ?', [schedDbTermId()])['n'] ?? 0);
+    $approved = (int) (schedDbRow(
+        "SELECT COUNT(*) AS n FROM scheduling_section_submissions sub JOIN scheduling_sections sec ON sec.id = sub.section_id
+          WHERE sub.schedule_id = ? AND sec.term_id = ? AND sub.status = 'approved'",
+        [$scheduleId, schedDbTermId()]
+    )['n'] ?? 0);
+    $hard = (int) (schedDbRow(
+        "SELECT COUNT(*) AS n FROM scheduling_conflicts c
+           JOIN scheduling_conflict_types t ON t.code = c.conflict_type_code
+           JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+          WHERE e.schedule_id = ? AND c.status = 'open' AND t.severity = 'hard'",
+        [$scheduleId]
+    )['n'] ?? 0);
+    return ['counts' => ['total' => $total, 'approved' => $approved], 'hard' => $hard, 'teachers' => $data['teachers'],
+            'blocks' => $data['blocks'], 'rooms' => $data['rooms'], 'term' => schedDbCurrentTerm(), 'deadlines' => schedDbTermDeadlines()];
+}

@@ -3,7 +3,8 @@
  * SMS 2 - Class Schedule - Approval Queue (P18, mockups p37–p38)
  *
  * Section drafts and special class requests waiting for a decision.
- *   Academic Officer (full): Approve, Approve selected, Return to Staff (comment required).
+ *   Academic Officer (full): Approve, Approve selected, Return to Staff (main reason and comment
+ *   required). With the database they post (includes/actions-review.php).
  *   Super Admin (view only): tabs and item details.
  * ?item=sec-CODE or ?item=sc-ID opens an item.
  */
@@ -21,6 +22,11 @@ $pageBannerIcon = 'ti-circle-check';
 $pageBannerDescription = 'Section drafts and special class requests waiting for your decision.';
 
 schedPreflight('approval-queue');
+schedHandlePost('approval-queue', [
+    'approve_item' => 'schedActQueueApprove',
+    'approve_selected' => 'schedActQueueApproveSelected',
+    'return_item' => 'schedActQueueReturn',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -85,6 +91,11 @@ $returnData = [];
     <?php if ($isOfficer): ?>
         <span class="small text-muted" data-selected-count>0 selected</span>
         <button type="button" class="btn btn-success btn-sm" data-approve-selected disabled><?= smsIcon('ti-checks', ['aria-hidden' => 'true']) ?> Approve selected</button>
+        <?php if (schedUsesDatabase()): ?>
+            <form method="post" id="schedApproveSelForm" hidden data-sched-post data-sched-confirm="Approve the ticked items? Each encoder is notified.">
+                <?= csrfField() ?><?= schedActionField('approve_selected') ?>
+            </form>
+        <?php endif; ?>
     <?php endif; ?>
     <label class="visually-hidden" for="qSort">Sort</label>
     <select class="form-select form-select-sm w-auto ms-auto" id="qSort" data-queue-sort>
@@ -191,6 +202,11 @@ $returnData = [];
                                 <button type="button" class="btn btn-light" data-return="<?= e($i['key']) ?>"><?= smsIcon('ti-arrow-back-up', ['aria-hidden' => 'true']) ?> Return to Staff</button>
                                 <?php if ($i['hard'] > 0): ?>
                                     <?= schedPageLink('conflict-checker', 'Fix conflicts', 'btn btn-danger', ['section' => $i['code']]) ?>
+                                <?php elseif (schedUsesDatabase()): ?>
+                                    <form method="post" class="d-inline" data-sched-post>
+                                        <?= csrfField() ?><?= schedActionField('approve_item') ?><input type="hidden" name="item" value="<?= e($i['key']) ?>">
+                                        <button type="submit" class="btn btn-success"><?= smsIcon('ti-check', ['aria-hidden' => 'true']) ?> Approve</button>
+                                    </form>
                                 <?php else: ?>
                                     <button type="button" class="btn btn-success" data-sched-action="Preview only: <?= e($i['title']) ?> is not approved yet. <?= e((string) $i['encoder']) ?> will be notified when it is."><?= smsIcon('ti-check', ['aria-hidden' => 'true']) ?> Approve</button>
                                 <?php endif; ?>
@@ -209,15 +225,20 @@ $returnData = [];
 <?php if ($isOfficer): schedJsonData('schedReturnData', $returnData); ?>
 <div class="modal fade" id="schedReturnModal" tabindex="-1" aria-labelledby="schedReturnTitle" aria-hidden="true">
     <div class="modal-dialog">
-        <form class="modal-content" method="post" novalidate data-no-loader data-return-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-return-form<?= schedUsesDatabase() ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedReturnTitle"><?= smsIcon('ti-arrow-back-up', ['aria-hidden' => 'true', 'class' => 'text-warning']) ?> Return to Staff</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('return_item') ?>
                 <input type="hidden" name="item" value="">
                 <p>Return <strong data-r-title></strong> (<span data-r-encoder></span>) for changes.</p>
+                <label class="form-label" for="qReason">Main reason <span class="text-danger">*</span></label>
+                <select class="form-select mb-3" id="qReason" name="return_reason" required>
+                    <option value="">Choose…</option>
+                    <?php foreach (SCHED_RETURN_REASONS as $key => $label): ?><option value="<?= e($key) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                </select>
                 <label class="form-label" for="qComment">Comment to Staff <span class="text-danger">*</span></label>
                 <textarea class="form-control" id="qComment" name="comment" rows="4" minlength="10" maxlength="500" required
                           placeholder="Tell Staff exactly what to change"></textarea>

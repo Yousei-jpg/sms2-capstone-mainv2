@@ -26,6 +26,7 @@ require_once __DIR__ . '/../../../includes/audit.php';
 require_once __DIR__ . '/conflict-check.php';
 require_once __DIR__ . '/actions-setup.php';
 require_once __DIR__ . '/actions-assign.php';
+require_once __DIR__ . '/actions-review.php';
 
 /** A message for the user: the save is refused and nothing is changed. */
 final class SchedInputError extends RuntimeException
@@ -269,8 +270,8 @@ function schedActorIsStaff(): bool
     return (function_exists('smsNormalizeRoleKey') ? smsNormalizeRoleKey($role) : $role) === 'staff';
 }
 
-/** In-app notices for the given users (inactive and unknown users are skipped). */
-function schedNotifyUsers(array $userIds, string $category, string $title, string $message, ?string $link = null): int
+/** In-app notices for the given users (inactive and unknown users are skipped); $email = also by email (sent in the API phase). */
+function schedNotifyUsers(array $userIds, string $category, string $title, string $message, ?string $link = null, bool $email = false): int
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $userIds))));
     if ($ids === []) {
@@ -284,13 +285,14 @@ function schedNotifyUsers(array $userIds, string $category, string $title, strin
         schedDbInsert('scheduling_notifications', [
             'recipient_user_id' => (int) $u['id'], 'category' => $category,
             'title' => mb_substr($title, 0, 150), 'message' => mb_substr($message, 0, 500), 'link_url' => $link,
+            'email_status' => $email ? 'pending' : 'not_required',
         ]);
     }
     return count($users);
 }
 
 /** In-app notices (scheduling_notifications) for every active user with one of the roles. */
-function schedNotifyRoles(array $roles, string $category, string $title, string $message, ?string $link = null): int
+function schedNotifyRoles(array $roles, string $category, string $title, string $message, ?string $link = null, bool $email = false): int
 {
     if ($roles === []) {
         return 0;
@@ -303,6 +305,7 @@ function schedNotifyRoles(array $roles, string $category, string $title, string 
         schedDbInsert('scheduling_notifications', [
             'recipient_user_id' => (int) $u['id'], 'category' => $category,
             'title' => mb_substr($title, 0, 150), 'message' => mb_substr($message, 0, 500), 'link_url' => $link,
+            'email_status' => $email ? 'pending' : 'not_required',
         ]);
     }
     return count($users);

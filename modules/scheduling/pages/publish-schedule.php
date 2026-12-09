@@ -3,7 +3,8 @@
  * SMS 2 - Class Schedule - Publish Schedule (P19, mockups p39–p40)
  *
  * Readiness check, timetable preview and publishing of the term schedule.
- *   Academic Officer (full): Publish (only when all checks pass; typed confirmation).
+ *   Academic Officer (full): Publish (only when all checks pass; typed confirmation). With the
+ *   database it posts (schedActPublish() in includes/actions-review.php checks everything again).
  *   Super Admin (view only).
  * GET: by = section | teacher | room, id = what to preview.
  */
@@ -21,6 +22,7 @@ $pageBannerIcon = 'ti-speakerphone';
 $pageBannerDescription = 'Check readiness, preview and publish the term schedule.';
 
 schedPreflight('publish-schedule');
+schedHandlePost('publish-schedule', ['publish' => 'schedActPublish']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -64,7 +66,9 @@ $caption = match ($by) {
 // Versions: this term's and earlier terms'.
 $versions = schedPublishedVersions();
 $thisTerm = array_values(array_filter($versions, static fn(array $v): bool => $v['term_id'] === ($term['id'] ?? 0)));
-$nextVersion = $thisTerm ? max(array_column($thisTerm, 'version')) + 1 : 1;
+$working = schedWorkingVersion();
+$isPublished = $working['status'] === 'published';
+$nextVersion = $working['status'] === 'draft' ? $working['version'] : ($thisTerm ? max(array_column($thisTerm, 'version')) + 1 : 1);
 $counts = schedSectionCounts();
 $conf = schedConflictCounts();
 $audience = schedPublishAudience();
@@ -90,7 +94,12 @@ $maxUnits = $teachers ? max(array_column($teachers, 'max_units')) : 24;
                         </li>
                     <?php endforeach; ?>
                 </ul>
-                <?php if ($isOfficer): ?>
+                <?php if ($isOfficer && $isPublished): ?>
+                    <div class="alert alert-success sched-alert d-flex gap-2 mt-auto mb-0">
+                        <?= smsIcon('ti-circle-check', ['aria-hidden' => 'true']) ?>
+                        <span>Version <?= (int) $working['version'] ?> of this term is published. Its rows are read-only.</span>
+                    </div>
+                <?php elseif ($isOfficer): ?>
                     <div class="mt-auto pt-3 text-end">
                         <button type="button" class="btn btn-primary" <?= $ready ? 'data-bs-toggle="modal" data-bs-target="#schedPublishModal"' : 'disabled' ?>
                                 title="<?= $ready ? 'Publish the term schedule' : 'Every check must pass first' ?>">
@@ -158,16 +167,16 @@ $maxUnits = $teachers ? max(array_column($teachers, 'max_units')) : 24;
 </div>
 </div>
 
-<?php if ($isOfficer && $ready): ?>
+<?php if ($isOfficer && $ready && !$isPublished): ?>
 <div class="modal fade" id="schedPublishModal" tabindex="-1" aria-labelledby="schedPublishTitle" aria-hidden="true">
     <div class="modal-dialog">
-        <form class="modal-content" method="post" novalidate data-no-loader data-publish-form>
+        <form class="modal-content" method="post" novalidate data-no-loader data-publish-form<?= schedUsesDatabase() ? ' data-sched-post' : '' ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedPublishTitle"><?= smsIcon('ti-speakerphone', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> Confirm Publish</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('publish') ?>
                 <p class="small">
                     <span class="badge-sms badge-sms--success"><?= smsIcon('ti-circle-check', ['aria-hidden' => 'true']) ?> <?= count($checks) ?> of <?= count($checks) ?> checks pass</span>
                     <span class="text-muted ms-1"><?= (int) $counts['total'] ?> sections · <?= (int) $conf['hard'] ?> hard conflicts · all teachers ≤ <?= (int) $maxUnits ?> units</span>

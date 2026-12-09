@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=16`, `scheduling.js?v=9`, page scripts `?v=7`).
+  (now `scheduling.css?v=16`, `scheduling.js?v=10`, page scripts `?v=8`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -161,8 +161,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    (`includes/conflict-check.php`; every row save locks the version, refuses a hard conflict, then re-runs
    the full check and syncs `scheduling_conflicts`) + `includes/actions-assign.php`: P11 save row / lock /
    submit / return (new Main reason select) / approve / Auto-Assign (queues a solver job) / accept proposal,
-   P12 assign / Auto-Assign teachers, P15 Run Check Now / apply fix / accept warning. Next slice: Group 3
-   (P20, P18 reusing the P11 review handlers, P19 Publish), then Groups 4, 5, 6.
+   P12 assign / Auto-Assign teachers, P15 Run Check Now / apply fix / accept warning. Slice 3 (9 Dec 2026):
+   `includes/actions-review.php`: P18 approve / approve selected / return (sections via the P11 handlers,
+   special class requests with the P13 check read fresh: `schedSpecialCheckContextDb()`; new Main reason
+   select), P19 publish (full check + the five readiness checks again, archives the old version, notices,
+   `schedule.published` event). P20 has no form. Not built yet: changes after publishing (new draft
+   version) and viewing an old version. Next slice: Group 4 (P23, P24, P25), then Groups 5, 6.
 
 ## Then: back-end phase
 

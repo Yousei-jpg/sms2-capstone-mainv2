@@ -48,6 +48,7 @@ Next: the back end (below), then the API connections.
 | `includes/actions.php` | Saving forms (step 3): `schedHandlePost()` (sign-in, CSRF, role, one transaction, audit log, flash message, redirect), `schedFormMode()`, `schedActionButton()`, input and notice helpers |
 | `includes/actions-setup.php` | Step 3 handlers of P03 (open / save / close term), P08 (add / edit / deactivate / reactivate / delete block) and P09 (add / edit room) |
 | `includes/conflict-check.php` | The server's conflict check: the full check of every row (`schedFindConflicts()`), the live check of one row (`schedCheckCandidate()`, same lines as the Edit modal), suggested fixes (`schedConflictFixes()`) |
+| `includes/actions-review.php` | Step 3 handlers of P18 (approve, approve selected, return: sections with the P11 handlers, special class requests with the P13 check) and P19 (publish) |
 | `includes/actions-assign.php` | Step 3 handlers of P11 (save row, lock, submit, return, approve, Auto-Assign, accept proposal), P12 (assign, Auto-Assign teachers) and P15 (Run Check Now, apply fix, accept warning); `schedSyncConflicts()` |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
 | `includes/charts.php` | Dashboard charts in plain SVG/HTML: line graph (hover, arrow keys, optional dashed second line), sparkline, bar list (optional grey / red bars), range plot (dot, range, compare ring), columns, heatmap (a real table; hover, arrow keys), Table view switch |
@@ -59,7 +60,7 @@ Next: the back end (below), then the API connections.
 | `assets/js/scheduling.js` | Shared: preview forms, saving forms (check, confirm, post once), filters, search, CSV export, time-block overlap check, room drawer |
 | `assets/js/section-assignment.js` | P11: live conflict check (same rules as `schedCheckCandidate()`), edit row, subject ticks, submit for review, lock, Auto-Assign selection; posts with the database |
 | `assets/js/conflict-checker.js` | P15: Resolve and Accept modals; post with the database |
-| `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff |
+| `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff (with the database they post) |
 | `assets/js/availability.js` | P23: paint availability (click, drag, keyboard), rank subjects |
 | `assets/js/special-class.js` | P13: live check of a special class (same rules as `schedSpecialClassCheck()`) |
 | `assets/js/exam-timetable.js` | P14: Edit Slot live check (section, room, proctor, seats, exams per day) |
@@ -507,5 +508,35 @@ a gap of exactly `SCHED_LONG_GAP_HOURS` counts (one minute less does not), and t
 new row's units to the teacher's load. Each of 21 deliberate one-line bugs in the handlers and the
 check (a mutation test, run once) makes one of the checkers fail.
 
-Next slices: Group 3 (P20, P18 Approve / Return: the same review handlers as P11, P19 Publish),
-Group 4 (P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).
+Slice 3 (Group 3, `includes/actions-review.php`):
+
+- **P20 Submitted Drafts** has no form (the mockup only lists Staff's items and opens P11 or P13).
+- **P18 Approval Queue.** *Approve* and *Return to Staff* decide a section with the P11 handlers, and a
+  special class request here: it must still be waiting (`pending`), Approve runs the P13 check
+  (`schedSpecialClassCheck()`) on data read fresh from the database and refuses a hard line, Return
+  needs the main reason (new select, as on P11: `scheduling_special_classes.return_reason` must be set)
+  and a comment of 10 to 500 characters. The encoder gets a notice; *Also send by email* marks it
+  `email_status = pending` (the email is sent in the API phase). *Approve selected* approves each ticked
+  item on its own (a savepoint each): items that no longer pass are skipped and named.
+- **P19 Publish.** Typed PUBLISH; every handler of the schedule locks the working version first
+  (`schedLockVersion()`). Publishing runs the full conflict check again and the five readiness checks
+  on fresh data (`schedPublishChecks(schedPublishInputsDb())`, the same rules as the page), then
+  publishes the working version (the term's earlier published version is archived), stops its
+  unfinished Auto-Assign jobs, notifies faculty, Staff and the Super Admin (in-app + email) and writes
+  the `schedule.published` event to `sys_integration_events` (the mockup's "writes the integration
+  event"; the other modules read it in the API phase). After that the rows are read-only: every save
+  is refused, and P19 shows "Version N of this term is published". The page reads the version's number
+  and status from the new source `schedWorkingVersion()`.
+- The special class check and the publish checks now take what they read as a parameter
+  (`schedSpecialCheckContext()` / `schedPublishInputs()` for the pages, the `…Db()` versions in
+  `includes/conflict-check.php` for a save); a run over 58,349 candidates gave the same result as before.
+
+`tools/check-db-source.php` adds 12 checks for slice 3: the special class check reads the same data from
+the database as from the sample (24,314 candidates), each P18 decision and refusal, Approve selected
+with skipped items, the publish refusals, and a full publish (version, jobs, notices, event, then saves
+refused). Each of 13 deliberate one-line bugs in the handlers makes the checker fail.
+
+Not built yet: changes after publishing (a new draft version with a change log, as the Confirm
+Publish modal says) and opening an older published version read-only (P19 *View*).
+
+Next slices: Group 4 (P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).

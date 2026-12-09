@@ -229,13 +229,13 @@ function schedAssets(): void
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
     echo '<link href="' . $base . '/css/scheduling.css?v=16" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=9" defer></script>' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=10" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=7" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=8" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */

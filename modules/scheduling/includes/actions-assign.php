@@ -17,17 +17,26 @@ declare(strict_types=1);
 // ================================================================ shared
 
 /**
- * The id of the working version, which must still be a draft. Every handler calls this first, so
- * the version row is always the first lock taken (then the section): two saves cannot deadlock.
+ * Locks the working version (the open term's newest) and returns its id and status. Every
+ * handler of the schedule takes this lock first (then the section's), so two saves cannot
+ * deadlock and run one after the other.
  */
-function schedNeedDraftVersion(): int
+function schedLockVersion(): array
 {
     schedNeedTerm();
     $id = schedDbScheduleId();
-    $v = $id ? schedDbRow('SELECT status FROM scheduling_schedules WHERE id = ? FOR UPDATE', [$id]) : null;
+    $v = $id ? schedDbRow('SELECT id, status, version_no FROM scheduling_schedules WHERE id = ? FOR UPDATE', [$id]) : null;
     if ($v === null) {
         throw new SchedInputError('The open term has no schedule version yet.');
     }
+    return ['id' => (int) $v['id'], 'status' => (string) $v['status'], 'version' => (int) $v['version_no']];
+}
+
+/** The id of the working version, which must still be a draft (locked by schedLockVersion()). */
+function schedNeedDraftVersion(): int
+{
+    $v = schedLockVersion();
+    $id = $v['id'];
     if ($v['status'] !== 'draft') {
         throw new SchedInputError('The schedule is published, so it cannot be changed here.');
     }
@@ -466,7 +475,7 @@ function schedRecordReview(array $sec, string $decision, ?string $reason, ?strin
     return max($now, $sent);
 }
 
-/** P11 Return to Staff (Academic Officer): a comment of 10 characters or more and the main reason. */
+/** P11 / P18 Return to Staff (Academic Officer): the main reason and a comment of 10 to 500 characters (email = 1: also by email). */
 function schedActReturnSection(array $in): array
 {
     $sec = schedSectionToReview($in);
@@ -486,7 +495,7 @@ function schedActReturnSection(array $in): array
         [schedUserId(), $at, $comment, $reason, (int) $sec['submission_id']]
     );
     schedNotifyUsers([(int) $sec['assigned_staff_id']], 'return', $sec['code'] . ' was returned', $comment,
-        schedModuleUrl('pages/section-assignment-tool.php?section=' . rawurlencode((string) $sec['code'])));
+        schedModuleUrl('pages/section-assignment-tool.php?section=' . rawurlencode((string) $sec['code'])), schedIn($in, 'email') === '1');
     return ['message' => $sec['code'] . ' is returned to Staff with your comment.'];
 }
 

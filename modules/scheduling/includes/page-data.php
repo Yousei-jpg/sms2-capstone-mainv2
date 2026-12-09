@@ -685,6 +685,18 @@ function schedPublishedVersions(): array
     ];
 }
 
+/**
+ * The open term's working version (scheduling_schedules, the newest version_no): its number and
+ * status (draft | published | archived; none = the term has no version yet).
+ */
+function schedWorkingVersion(): array
+{
+    if (schedUsesDatabase()) {
+        return schedDbWorkingVersion();
+    }
+    return ['version' => 1, 'status' => 'draft'];
+}
+
 /** People notified when the schedule is published (counts for the Confirm Publish modal). */
 function schedPublishAudience(): array
 {
@@ -1869,19 +1881,31 @@ function schedReviewItems(): array
 }
 
 /**
- * The five publish checks. Each: label, detail, pass, fix (page slug) and fix label.
+ * What the publish checks read: the pages' data (sample or database by mode). Publishing reads
+ * the same parts fresh from the database instead (schedPublishInputsDb()).
  */
-function schedPublishChecks(): array
+function schedPublishInputs(): array
 {
-    $counts = schedSectionCounts();
-    $conf = schedConflictCounts();
-    $teachers = schedTeachers();
+    return ['counts' => schedSectionCounts(), 'hard' => schedConflictCounts()['hard'], 'teachers' => schedTeachers(),
+            'blocks' => schedTimeBlocks(), 'rooms' => schedRooms(), 'term' => schedCurrentTerm(), 'deadlines' => schedTermDeadlines()];
+}
+
+/**
+ * The five publish checks. Each: label, detail, pass, fix (page slug) and fix label.
+ * $in = what they read (schedPublishInputs() when not given).
+ */
+function schedPublishChecks(?array $in = null): array
+{
+    $in ??= schedPublishInputs();
+    $counts = $in['counts'];
+    $conf = ['hard' => $in['hard']];
+    $teachers = $in['teachers'];
     $over = array_filter($teachers, static fn(array $t): bool => $t['load_units'] > $t['max_units']);
     $max = $teachers ? max(array_column($teachers, 'max_units')) : 24;
-    $blocks = array_filter(schedTimeBlocks(), static fn(array $b): bool => (int) $b['is_active'] === 1);
-    $rooms = array_filter(schedRooms(), static fn(array $r): bool => $r['status'] === 'available');
-    $term = schedCurrentTerm();
-    $deadlinesSet = $term && !in_array('', array_column(schedTermDeadlines(), 'due_date'), true);
+    $blocks = array_filter($in['blocks'], static fn(array $b): bool => (int) $b['is_active'] === 1);
+    $rooms = array_filter($in['rooms'], static fn(array $r): bool => $r['status'] === 'available');
+    $term = $in['term'];
+    $deadlinesSet = $term && !in_array('', array_column($in['deadlines'], 'due_date'), true);
     return [
         ['label' => 'All sections approved', 'detail' => $counts['approved'] . ' of ' . $counts['total'] . ' approved',
          'pass' => $counts['total'] > 0 && $counts['approved'] === $counts['total'], 'fix' => 'approval-queue', 'fix_label' => 'Approval Queue'],
@@ -2065,19 +2089,46 @@ function schedAvailabilityKinds(array $teacher, int $day, string $start, string 
 }
 
 /**
+ * What the special class check reads: the pages' data (sample or database by mode).
+ * A save reads the same parts fresh from the database instead (schedSpecialCheckContextDb()).
+ * leave = teacher id => [[first day, last day], …].
+ */
+function schedSpecialCheckContext(): array
+{
+    $leave = [];
+    foreach (schedAbsenceRows() as $a) {
+        $leave[$a['teacher_id']][] = [$a['date'], $a['date_to']];
+    }
+    return [
+        'teachers' => schedTeachers(),
+        'blocks' => array_column(schedTimeBlocks(), null, 'label'),
+        'rooms' => array_column(schedRooms(), null, 'code'),
+        'subjects' => schedSubjects(),
+        'term' => schedCurrentTerm(),
+        'rows' => schedScheduleRows(),
+        'specials' => schedSpecialClasses(),
+        'sections' => schedSectionRows(),
+        'leave' => $leave,
+        'duties' => schedFacultyDutyRows(),
+    ];
+}
+
+/**
  * The live check of a special class request, the same rules as the form's
  * check in special-class.js. $req needs teacher_id, room, block, date (or
  * null = weekly), subject, students and group. Returns lines
  * [label, status ok|soft|hard|info, text] plus hard / soft counts.
+ * $ctx = what it reads (schedSpecialCheckContext() when not given).
  */
-function schedSpecialClassCheck(array $req, ?int $ownId = null): array
+function schedSpecialClassCheck(array $req, ?int $ownId = null, ?array $ctx = null): array
 {
+    $ctx ??= schedSpecialCheckContext();
     $lines = [];
-    $teacher = schedTeachers()[$req['teacher_id']] ?? null;
-    $block = schedTimeBlockByLabel((string) $req['block']);
-    $room = schedRoomByCode((string) $req['room']);
-    $subject = schedSubjects()[$req['subject']] ?? null;
-    $term = schedCurrentTerm();
+    $teacher = $ctx['teachers'][$req['teacher_id']] ?? null;
+    $block = $ctx['blocks'][(string) $req['block']] ?? null;
+    $room = $ctx['rooms'][(string) $req['room']] ?? null;
+    $subject = $ctx['subjects'][$req['subject']] ?? null;
+    $term = $ctx['term'];
     if (!$teacher || !$block || !$room || !$subject) {
         return ['lines' => [['label' => 'Check', 'status' => 'info', 'text' => 'Choose a subject, teacher, time block and room to run the check.']],
                 'hard' => 0, 'soft' => 0];
@@ -2093,8 +2144,8 @@ function schedSpecialClassCheck(array $req, ?int $ownId = null): array
         && schedMinutes($x['start']) < schedMinutes($end) && schedMinutes($start) < schedMinutes($x['end']);
 
     // Other bookings at that time: weekly rows, then other special classes that are not drafts.
-    $others = array_values(array_filter(schedScheduleRows(), $hits));
-    foreach (schedSpecialClasses() as $o) {
+    $others = array_values(array_filter($ctx['rows'], $hits));
+    foreach ($ctx['specials'] as $o) {
         if ($o['id'] === $ownId || $o['status'] === 'draft' || !$hits($o)) {
             continue;
         }
@@ -2139,7 +2190,7 @@ function schedSpecialClassCheck(array $req, ?int $ownId = null): array
         $lines[] = ['label' => 'Room', 'status' => 'ok', 'text' => $room['code'] . ' is free · ' . $room['capacity'] . ' seats'];
     }
 
-    if (isset(schedSectionRows()[$req['group']])) {
+    if (isset($ctx['sections'][$req['group']])) {
         $sClash = null;
         foreach ($others as $o) { if ($o['section'] === $req['group']) { $sClash = $o; break; } }
         $lines[] = $sClash
@@ -2157,15 +2208,15 @@ function schedSpecialClassCheck(array $req, ?int $ownId = null): array
     }
 
     if ($date !== null) {
-        foreach (schedAbsences($teacher['id']) as $a) {
-            if ($date >= $a['date'] && $date <= $a['date_to']) {
+        foreach ($ctx['leave'][$teacher['id']] ?? [] as [$from, $to]) {
+            if ($date >= $from && $date <= $to) {
                 $lines[] = ['label' => 'Availability', 'status' => 'hard', 'text' => $teacher['name'] . ' is on leave that day'];
                 break;
             }
         }
     }
     $duty = null;
-    foreach (schedFacultyDutyRows()[$teacher['id']] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
+    foreach ($ctx['duties'][$teacher['id']] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
         if (array_intersect($dDays, $days) && schedMinutes($dFrom) < schedMinutes($end) && schedMinutes($start) < schedMinutes($dTo)) {
             $duty = $dLabel;
         }

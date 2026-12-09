@@ -1,4 +1,8 @@
-/* SMS 2 - Approval Queue (front-end phase): item details, sort, selection, Return modal. */
+/*
+ * SMS 2 - Approval Queue: item details, sort, selection, Return modal. With the sample data the
+ * buttons show a "Preview only" toast; with the database Approve selected and Return post
+ * (scheduling.js checks the fields and asks the confirm first).
+ */
 (function () {
     'use strict';
     var table = document.getElementById('schedQueue');
@@ -44,8 +48,22 @@
     };
     picks.forEach(function (c) { c.addEventListener('change', refresh); });
     document.querySelectorAll('[data-filter-chip]').forEach(function (chip) { chip.addEventListener('click', function () { setTimeout(refresh, 0); }); });
+    var approveForm = document.getElementById('schedApproveSelForm');
     if (approveSel) {
         approveSel.addEventListener('click', function () {
+            if (approveForm) {
+                approveForm.querySelectorAll('input[name="items[]"]').forEach(function (i) { i.remove(); });
+                Array.prototype.forEach.call(picks, function (c) {
+                    if (!c.checked || c.closest('tr').hidden) { return; }
+                    var i = document.createElement('input');
+                    i.type = 'hidden';
+                    i.name = 'items[]';
+                    i.value = c.getAttribute('data-pick');
+                    approveForm.appendChild(i);
+                });
+                if (approveForm.requestSubmit) { approveForm.requestSubmit(); } else { approveForm.submit(); }
+                return;
+            }
             var names = Array.prototype.filter.call(picks, function (c) { return c.checked && !c.closest('tr').hidden; })
                 .map(function (c) { return c.closest('tr').querySelector('[data-item-title]').textContent; });
             toast('Preview only: ' + names.join(', ') + ' ' + (names.length === 1 ? 'is' : 'are') + ' not approved yet. Each encoder will be notified when it is.');
@@ -66,6 +84,7 @@
             if (!d) { return; }
             form.item.value = key;
             form.comment.value = '';
+            form.return_reason.value = '';
             modal.querySelector('[data-r-title]').textContent = d.title;
             modal.querySelector('[data-r-encoder]').textContent = d.encoder;
             modal.querySelector('[data-r-first]').textContent = d.first;
@@ -74,6 +93,7 @@
         });
     });
     form.addEventListener('submit', function (ev) {
+        if (form.hasAttribute('data-sched-post')) { return; }   // database: it posts
         ev.preventDefault();
         if (!form.checkValidity()) { form.reportValidity(); return; }
         var d = info[form.item.value] || {};

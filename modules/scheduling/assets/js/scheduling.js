@@ -205,6 +205,11 @@
         var go = form.querySelector('[data-publish-go]');
         input.addEventListener('input', function () { go.disabled = input.value.trim() !== 'PUBLISH'; });
         form.addEventListener('submit', function (ev) {
+            if (form.hasAttribute('data-sched-post')) {
+                // Database: it posts once the word is typed (the server checks it again).
+                if (input.value.trim() !== 'PUBLISH') { ev.preventDefault(); delete form.dataset.posting; }
+                return;
+            }
             ev.preventDefault();
             if (input.value.trim() !== 'PUBLISH') { return; }
             var modal = form.closest('.modal');

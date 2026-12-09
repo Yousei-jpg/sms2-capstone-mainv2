@@ -118,6 +118,7 @@ $pairs = [
     'schedLastConflictCheck' => 'schedDbLastConflictCheck',
     'schedAvailabilitySubmissionRows' => 'schedDbAvailabilitySubmissionRows',
     'schedPublishedVersions' => 'schedDbPublishedVersions',
+    'schedWorkingVersion' => 'schedDbWorkingVersion',
     'schedSpecialClassRows' => 'schedDbSpecialClassRows',
     'schedAbsenceRows' => 'schedDbAbsenceRows',
     'schedTeacherNoticeRows' => 'schedDbTeacherNoticeRows',
@@ -157,6 +158,7 @@ foreach ($pairs as $sampleFn => $dbFn) {
             'schedDbTermDeadlines' => count($value) === 5 && array_column($value, 'due_date') === array_fill(0, 5, ''),
             'schedDbConflictTypes' => count($value) === 13, // reference rows from the schema migration
             'schedDbLastConflictCheck' => $value === '',
+            'schedDbWorkingVersion' => $value === ['version' => 1, 'status' => 'none'],
             'schedDbReturnStats' => $value === ['label' => '', 'reviewed' => 0, 'returned' => 0, 'avg_review_days' => null, 'reasons' => []],
             'schedDbAiModels' => array_keys($value) === array_keys(SCHED_AI_MODEL_INFO) && array_unique(array_column($value, 'status')) === ['none'],
             'schedDbAiModelDetails' => array_keys($value) === array_keys(SCHED_AI_MODEL_INFO) && !array_filter($value, static fn(array $d): bool => $d['versions'] || $d['test']),
@@ -1004,8 +1006,11 @@ schedDbForget();
  * - schedTeacherSuggestions: the sample lists only the row the Staff dashboard shows; the
  *   database has one for every ranked empty row, so only the sample's rows are compared.
  * - schedTeacherMatchBest: pages look subjects up by code (no order), so keys are compared sorted.
+ * - schedWorkingVersion: the loader keeps an unpublished version 1 (archived), so the working
+ *   draft is version 2 in the database: the sample side gets version 2.
  */
 $normalise = [
+    'schedWorkingVersion' => static fn(array $v, bool $sample): array => $sample ? ['version' => 2] + $v : $v,
     'schedTeacherRows' => static function (array $teachers, bool $sample): array {
         $units = [];
         foreach (schedScheduleRowsSource() as $r) {
@@ -1652,6 +1657,176 @@ $act('Saving needs a draft version: rows of a published version are refused',
         return schedActSaveRow(['section' => $clashRow['section'], 'subject' => $clashRow['subject'], 'teacher_id' => '1', 'block' => 'MWF-A', 'room' => 'CL-201']);
     },
     $refused('The schedule is published'));
+$_SESSION = [];
+
+// ---------------------------------------------------------------- step 3, slice 3: P18, P19
+// (includes/actions-review.php; P20 Submitted Drafts has no form)
+
+// The special class check reads the same from the database as from the sample, for every
+// request and every teacher, time block, room and date tried. Stated adjustments: the loads
+// and availability of the slice 2 comparison, no Faculty Management duties, and the section
+// named only by a special class (outside the sample's slice) exists in the database.
+$dbCtx = schedSpecialCheckContextDb();
+$adjCtx = schedSpecialCheckContext();
+$adjCtx['teachers'] = $checkSample['teachers'];
+$adjCtx['duties'] = [];
+$adjCtx['sections'] = $dbCtx['sections'];
+$specialDiff = '';
+$specialCases = 0;
+foreach ($adjCtx['specials'] as $sc) {
+    $specialCases++;
+    if (schedSpecialClassCheck($sc, $sc['id'], $adjCtx) != schedSpecialClassCheck($sc, $sc['id'], $dbCtx)) {
+        $specialDiff = "request {$sc['id']} as saved";
+    }
+    foreach (array_keys($adjCtx['teachers']) as $tid) {
+        foreach (array_keys($adjCtx['blocks']) as $b) {
+            foreach (array_keys($adjCtx['rooms']) as $room) {
+                foreach (array_unique([null, $sc['date'], '2026-08-27'], SORT_REGULAR) as $date) {
+                    $req = ['teacher_id' => $tid, 'block' => $b, 'room' => $room, 'date' => $date] + $sc;
+                    $specialCases++;
+                    $a = schedSpecialClassCheck($req, $sc['id'], $adjCtx);
+                    $d = schedSpecialClassCheck($req, $sc['id'], $dbCtx);
+                    if ($a != $d && $specialDiff === '') {
+                        $specialDiff = "request {$sc['id']} with teacher $tid, $b, $room, " . ($date ?? 'weekly') . ': sample '
+                            . json_encode(array_column($a['lines'], 'text')) . ' vs database ' . json_encode(array_column($d['lines'], 'text'));
+                    }
+                }
+            }
+        }
+    }
+}
+$say($specialDiff === '', "schedSpecialCheckContextDb() gives the special class check the same data as the sample ($specialCases cases)", $specialDiff);
+
+$special = schedSpecialClasses();
+$clean = array_key_first(array_filter($special, static fn(array $r): bool => $r['status'] === 'submitted'));
+$cleanTitle = $special[$clean]['title'] . ' · ' . $special[$clean]['group'];
+$returnSpecial = array_keys(array_filter($special, static fn(array $r): bool => $r['status'] === 'submitted'))[1];
+$draftSpecial = array_key_first(array_filter($special, static fn(array $r): bool => $r['status'] === 'draft'));
+$waitingClean = array_values(array_filter(schedReviewItems(), static fn(array $i): bool => $i['kind'] === 'section' && $i['status'] === 'submitted' && $i['hard'] === 0));
+$notice = static fn(string $name, string $category): ?array => schedDbRows(
+    'SELECT title, email_status FROM scheduling_notifications WHERE recipient_user_id = ? AND category = ? ORDER BY id DESC LIMIT 1',
+    [$userId[$name], $category])[0] ?? null;
+
+$act('P18 Approve: a submitted section with no hard conflict is approved (the P11 handler)',
+    static function () use ($as, $officer, $waitingClean, $status): array {
+        $as('academic_officer', $officer);
+        return [schedActQueueApprove(['item' => $waitingClean[0]['key']])['message'], $status($waitingClean[0]['code'])];
+    },
+    static fn($r): bool => $r === [$waitingClean[0]['code'] . ' is approved.', 'approved']);
+$act('P18 Approve: a clean special class request is approved and its encoder notified',
+    static function () use ($as, $officer, $clean, $special, $notice): array {
+        $as('academic_officer', $officer);
+        $msg = schedActQueueApprove(['item' => 'sc-' . $clean])['message'];
+        $row = schedDbRows('SELECT status, decided_by, decided_at IS NOT NULL AS decided FROM scheduling_special_classes WHERE id = ?', [$clean])[0];
+        return [$msg, $row['status'], (int) $row['decided_by'], (int) $row['decided'], $notice($special[$clean]['encoder'], 'approval')];
+    },
+    static fn($r): bool => $r[0] === $cleanTitle . ' is approved.' && $r[1] === 'approved' && $r[2] === $userId[$officer] && $r[3] === 1
+        && $r[4] === ['title' => $cleanTitle . ' was approved', 'email_status' => 'not_required']);
+$unqualified = array_values(array_filter(schedTeachers(), static fn(array $t): bool => !in_array($special[$clean]['subject'], $t['subjects'], true)))[0];
+$act('P18 Approve: a request that fails the special class check (teacher not qualified) is refused',
+    static function () use ($as, $officer, $clean, $unqualified) {
+        $as('academic_officer', $officer);
+        schedDbExec('UPDATE scheduling_special_classes SET faculty_id = ? WHERE id = ?', [$unqualified['id'], $clean]);
+        return schedActQueueApprove(['item' => 'sc-' . $clean]);
+    },
+    $refused($cleanTitle . ' cannot be approved: '));
+$act('P18 Approve: a request that is still a draft is refused',
+    static function () use ($as, $officer, $draftSpecial) {
+        $as('academic_officer', $officer);
+        return schedActQueueApprove(['item' => 'sc-' . $draftSpecial]);
+    },
+    $refused($special[$draftSpecial]['title'] . ' · ' . $special[$draftSpecial]['group'] . ' is a draft, not waiting for a decision'));
+$act('P18 Return (special class): the main reason is needed; then the request is returned with the comment, by email too',
+    static function () use ($as, $officer, $returnSpecial, $special, $notice): array {
+        $as('academic_officer', $officer);
+        $out = [];
+        foreach ([['item' => 'sc-' . $returnSpecial, 'comment' => 'Use the Saturday lab block instead.'],
+                  ['item' => 'sc-' . $returnSpecial, 'return_reason' => 'lab_split', 'comment' => 'Use the Saturday lab block instead.', 'email' => '1']] as $in) {
+            try {
+                $out[] = schedActQueueReturn($in)['message'];
+            } catch (SchedInputError $e) {
+                $out[] = 'refused: ' . $e->getMessage();
+            }
+        }
+        $out[] = schedDbRows('SELECT status, return_reason, review_comment FROM scheduling_special_classes WHERE id = ?', [$returnSpecial])[0];
+        $out[] = $notice($special[$returnSpecial]['encoder'], 'return')['email_status'] ?? null;
+        return $out;
+    },
+    static fn($r): bool => $r[0] === 'refused: Choose the main reason for returning.' && str_ends_with($r[1], ' is returned to Staff with your comment.')
+        && $r[2] === ['status' => 'returned', 'return_reason' => 'lab_split', 'review_comment' => 'Use the Saturday lab block instead.'] && $r[3] === 'pending');
+$act('P18 Return (section): returned with a review row; without the email tick the notice is in-app only',
+    static function () use ($as, $officer, $waitingClean, $status, $notice): array {
+        $as('academic_officer', $officer);
+        $code = $waitingClean[1]['code'];
+        $msg = schedActQueueReturn(['item' => 'sec-' . $code, 'return_reason' => 'gap', 'comment' => 'Close the long gap on Tuesday.'])['message'];
+        return [$msg, $status($code), schedDbRows('SELECT decision, return_reason FROM scheduling_section_reviews ORDER BY id DESC LIMIT 1')[0],
+                $notice($waitingClean[1]['encoder'], 'return')['email_status'] ?? null];
+    },
+    static fn($r): bool => $r === [$waitingClean[1]['code'] . ' is returned to Staff with your comment.', 'returned',
+                                   ['decision' => 'returned', 'return_reason' => 'gap'], 'not_required']);
+$act('P18 Approve selected: items that pass are approved, the others are skipped and named (savepoint each)',
+    static function () use ($as, $officer, $waitingClean, $clean, $draftSpecial, $status): array {
+        $as('academic_officer', $officer);
+        $msg = schedActQueueApproveSelected(['items' => ['sec-' . $waitingClean[0]['code'], 'sc-' . $draftSpecial, 'sc-' . $clean, 'nonsense']])['message'];
+        return [$msg, $status($waitingClean[0]['code']), schedDbRows('SELECT status FROM scheduling_special_classes WHERE id = ?', [$clean])[0]['status'],
+                schedDbRows('SELECT status FROM scheduling_special_classes WHERE id = ?', [$draftSpecial])[0]['status']];
+    },
+    static fn($r): bool => str_starts_with($r[0], '2 approved: ' . $waitingClean[0]['code'] . ', ' . $cleanTitle . '. Not approved: ')
+        && str_contains($r[0], 'is a draft, not waiting') && str_contains($r[0], 'Pick an item of the queue') && array_slice($r, 1) === ['approved', 'approved', 'draft']);
+$act('P18 Approve selected: when nothing passes, nothing is saved',
+    static function () use ($as, $officer, $draftSpecial) {
+        $as('academic_officer', $officer);
+        return schedActQueueApproveSelected(['items' => ['sc-' . $draftSpecial]]);
+    },
+    $refused('Nothing approved: '));
+$act('P19 Publish: the typed word must be PUBLISH',
+    static function () use ($as, $officer) {
+        $as('academic_officer', $officer);
+        return schedActPublish(['confirm' => 'publish']);
+    },
+    $refused('Type PUBLISH to confirm.'));
+$act('P19 Publish: refused while checks fail (the database counts its own rows: the unit limit passes)',
+    static function () use ($as, $officer) {
+        $as('academic_officer', $officer);
+        return schedActPublish(['confirm' => 'PUBLISH']);
+    },
+    $refused('Not published: All sections approved, No hard conflicts do not pass yet.'));
+$hardEntries = array_values(array_unique(array_column(array_filter(schedConflicts(),
+    static fn(array $c): bool => $c['severity'] === 'hard' && $c['status'] === 'open' && $c['type'] !== 'load_limit'), 'entry_id')));
+$act('P19 Publish: when every check passes the version is published, jobs stopped, people notified and the event written',
+    static function () use ($as, $officer, $hardEntries, $count): array {
+        $as('academic_officer', $officer);
+        $id = schedDbScheduleId();
+        $in = implode(', ', array_map('intval', $hardEntries));
+        schedDbExec("DELETE sub FROM scheduling_substitutions sub JOIN scheduling_schedule_entry_meetings m ON m.id = sub.meeting_id WHERE m.entry_id IN ($in)");
+        schedDbExec("DELETE FROM scheduling_schedule_entries WHERE id IN ($in)");
+        schedDbExec("INSERT INTO scheduling_section_submissions (schedule_id, section_id, status)
+                     SELECT ?, id, 'approved' FROM scheduling_sections WHERE term_id = ?
+                     ON DUPLICATE KEY UPDATE status = 'approved'", [$id, schedDbTermId()]);
+        $job = schedDbInsert('scheduling_solver_jobs', ['job_type' => 'auto_assign', 'schedule_id' => $id, 'status' => 'queued', 'input_revision' => 0,
+                                                       'requested_by' => schedUserId(), 'created_at' => schedStamp()]);
+        $msg = schedActPublish(['confirm' => 'PUBLISH'])['message'];
+        $v = schedDbRows('SELECT status, published_by, published_at IS NOT NULL AS stamped FROM scheduling_schedules WHERE id = ?', [$id])[0];
+        $event = schedDbRows("SELECT aggregate_id, payload FROM sys_integration_events WHERE event_type = 'schedule.published' ORDER BY id DESC LIMIT 1")[0] ?? null;
+        $again = [];
+        foreach ([static fn() => schedActPublish(['confirm' => 'PUBLISH']),
+                  static fn() => schedActRunCheck([])] as $try) {
+            try {
+                $again[] = $try();
+            } catch (SchedInputError $e) {
+                $again[] = $e->getMessage();
+            }
+        }
+        return [$msg, $v['status'], (int) $v['published_by'], (int) $v['stamped'],
+                schedDbRows('SELECT status, failure_reason FROM scheduling_solver_jobs WHERE id = ?', [$job])[0],
+                (int) ($event['aggregate_id'] ?? 0), json_decode((string) ($event['payload'] ?? ''), true)['version'] ?? null,
+                $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'publish' AND email_status = 'pending'"),
+                $again, $id];
+    },
+    static fn($r): bool => preg_match('/^AY .+ is published as version 2\. (\d+) people were notified\.$/', $r[0], $m) === 1
+        && (int) $m[1] === $r[7] && $r[7] > 0 && $r[1] === 'published' && $r[2] === $userId[$officer] && $r[3] === 1
+        && $r[4] === ['status' => 'failed', 'failure_reason' => 'The schedule was published before the job finished.']
+        && $r[5] === $r[9] && $r[6] === 2 && $r[8] === ['The schedule is published, so it cannot be changed here.', 'The schedule is published, so it cannot be changed here.']);
 $_SESSION = [];
 
 // The derived deadline status agrees with the sample's statuses.
