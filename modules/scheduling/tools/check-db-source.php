@@ -1829,6 +1829,195 @@ $act('P19 Publish: when every check passes the version is published, jobs stoppe
         && $r[5] === $r[9] && $r[6] === 2 && $r[8] === ['The schedule is published, so it cannot be changed here.', 'The schedule is published, so it cannot be changed here.']);
 $_SESSION = [];
 
+// ---------------------------------------------------------------- step 3, slice 4: P23, P25 (Group 4)
+/** Signs in as a teacher; a teacher without a login gets one (inside the rolled-back test). */
+$asTeacher = static function (int $tid) use ($teacherUser): int {
+    $uid = $teacherUser[$tid] ?? null;
+    if ($uid === null) {
+        $uid = schedDbInsert('users', ['username' => 'grp4-' . $tid, 'email' => 'grp4-' . $tid . '@example.test', 'password_hash' => '!',
+                                       'full_name' => schedTeacherRows()[$tid]['name'], 'role_key' => 'faculty']);
+        schedDbExec('UPDATE scheduling_faculty SET user_id = ? WHERE id = ?', [$uid, $tid]);
+    }
+    $_SESSION = ['user_id' => $uid, 'user_role_key' => 'faculty', 'user_name' => schedTeacherRows()[$tid]['name']];
+    return $uid;
+};
+/** Availability as the grid cells the page posts: [[day, "HH:MM", kind], …]; cells on a duty are locked on the page, so not posted. */
+$cellsOf = static function (array $availability, array $duties = []): array {
+    $onDuty = static function (int $day, int $m) use ($duties): bool {
+        foreach ($duties as [$days, $start, $end]) {
+            if (in_array($day, $days, true) && schedMinutes($start) <= $m && $m < schedMinutes($end)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    $cells = [];
+    foreach ($availability as [$days, $start, $end, $kind]) {
+        foreach ($days as $day) {
+            for ($m = schedMinutes($start); $m < schedMinutes($end); $m += SCHED_AVAIL_GRID[2]) {
+                if (!$onDuty($day, $m)) {
+                    $cells[$day . '|' . schedHm($m)] = [$day, schedHm($m), $kind];
+                }
+            }
+        }
+    }
+    ksort($cells);
+    return array_values($cells);
+};
+$availIn = static function (int $tid, array $over = []) use ($cellsOf): array {
+    $form = schedAvailabilitySubmissionRows()[$tid] ?? ['preferred_subjects' => [], 'load_preference' => 'full', 'note' => ''];
+    return array_replace(['availability' => json_encode($cellsOf(schedTeacherRows()[$tid]['availability'], schedFacultyDutyRows()[$tid] ?? [])),
+                          'preferred_subjects' => json_encode($form['preferred_subjects']),
+                          'load_preference' => $form['load_preference'], 'note' => $form['note']], $over);
+};
+/** Every cell of the grid painted $kind (the teacher's duty cells left out, as the page does). */
+$fullGrid = static function (string $kind, int $tid) use ($cellsOf): array {
+    $grid = schedAvailGrid(schedTimeBlocks(), []);
+    return $cellsOf([[[1, 2, 3, 4, 5, 6], schedHm($grid[0]), schedHm($grid[1]), $kind]], schedFacultyDutyRows()[$tid] ?? []);
+};
+$say(schedAvailGrid(schedTimeBlocks(), [])[1] >= max(array_map(static fn(array $b): int => schedMinutes($b['end_time']), schedTimeBlocks()))
+     && schedAvailGrid([], [[[2], '16:00', '18:00', 'prefer_not']]) === [7 * 60, 18 * 60, 30],
+     'schedAvailGrid() covers every time block (evening blocks too) and the teacher\'s own hours');
+
+foreach ([1, 7] as $tid) {
+    $act("P23 Submit Availability: teacher $tid's own hours, subjects, load and note saved again come back the same",
+        static function () use ($tid, $asTeacher, $availIn) {
+            $asTeacher($tid);
+            return schedActSaveAvailability($availIn($tid));
+        },
+        static fn($r): bool => is_array($r) && str_starts_with($r['message'], 'Your availability for ' . schedTermLabel(schedCurrentTerm()) . ' is saved: ')
+            && $cellsOf(schedDbTeacherRows()[$tid]['availability']) === $cellsOf(schedTeacherRows()[$tid]['availability'], schedFacultyDutyRows()[$tid] ?? [])
+            && array_diff_key(schedDbAvailabilitySubmissionRows()[$tid], ['submitted_at' => 1]) === array_diff_key(schedAvailabilitySubmissionRows()[$tid], ['submitted_at' => 1])
+            && schedDbAvailabilitySubmissionRows()[$tid]['submitted_at'] === schedNow());
+}
+$act('P23 Submit Availability: an evening block can be painted, new subjects ranked, load and note saved',
+    static function () use ($asTeacher, $availIn) {
+        $asTeacher(1);
+        return schedActSaveAvailability($availIn(1, ['availability' => json_encode([[6, '18:00', 'available'], [6, '18:30', 'available'], [6, '19:00', 'available'], [1, '07:00', 'preferred']]),
+            'preferred_subjects' => json_encode(array_slice(array_keys(schedSubjects()), 0, 3)), 'load_preference' => 'light', 'note' => 'Evenings on Saturday only.']));
+    },
+    static fn($r): bool => is_array($r) && str_contains($r['message'], ' is saved: 2 teaching hours, 3 preferred subjects.')
+        && schedDbTeacherRows()[1]['availability'] === [[[1], '07:00', '07:30', 'preferred'], [[6], '18:00', '19:30', 'available']]
+        && schedDbAvailabilitySubmissionRows()[1]['preferred_subjects'] === array_slice(array_keys(schedSubjects()), 0, 3)
+        && schedDbAvailabilitySubmissionRows()[1]['load_preference'] === 'light'
+        && schedDbAvailabilitySubmissionRows()[1]['note'] === 'Evenings on Saturday only.');
+$act('P23 Submit Availability: a draft form is submitted and its old slots replaced (teacher 9)',
+    static function () use ($asTeacher) {
+        $asTeacher(9);
+        return schedActSaveAvailability(['availability' => json_encode([[2, '13:00', 'available'], [2, '13:30', 'available']]),
+                                         'preferred_subjects' => '[]', 'load_preference' => 'regular', 'note' => '']);
+    },
+    static fn($r): bool => is_array($r) && str_contains($r['message'], ' is saved: 1 teaching hour, 0 preferred subjects.')
+        && schedDbTeacherRows()[9]['availability'] === [[[2], '13:00', '14:00', 'available']]
+        && $count("SELECT COUNT(*) AS n FROM scheduling_availability_submissions WHERE faculty_id = 9 AND status = 'submitted'") === 1
+        && $count('SELECT COUNT(*) AS n FROM scheduling_availability_slots s JOIN scheduling_availability_submissions a ON a.id = s.submission_id WHERE a.faculty_id = 9') === 1);
+$act('P23 Submit Availability: marking the class hours not available adds the conflicts and says so',
+    static function () use ($asTeacher, $availIn, $fullGrid, $count) {
+        $asTeacher(1);
+        $cells = $fullGrid('unavailable', 1);
+        $cells[0][2] = 'available';
+        $open = static fn(): int => $count("SELECT COUNT(*) AS n FROM scheduling_conflicts c JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+                                            WHERE c.conflict_type_code = 'faculty_unavailable' AND c.status = 'open' AND e.faculty_id = 1");
+        $before = $open();
+        $msg = schedActSaveAvailability($availIn(1, ['availability' => json_encode($cells)]))['message'];
+        return [$msg, $open() - $before];
+    },
+    static fn($r): bool => is_array($r) && preg_match('/ (\d+) of your assigned classes now clash(es)? with it; the Academic Officer sees/', $r[0], $m) === 1
+        && (int) $m[1] === $r[1] && $r[1] > 0);
+foreach ([
+    'a cell off the grid' => [['availability' => '[[1,"07:15","preferred"]]'], 'The availability grid has a cell that is not on the grid'],
+    'Sunday' => [['availability' => '[[7,"08:00","preferred"]]'], 'The availability grid has a cell that is not on the grid'],
+    'an unknown kind' => [['availability' => '[[1,"08:00","maybe"]]'], 'The availability grid has a cell that is not on the grid'],
+    'a grid that is not sent' => [['availability' => ''], 'The availability grid was not sent'],
+    'no teaching hours' => [['availability' => '[[1,"08:00","prefer_not"],[1,"08:30","unavailable"]]'], 'Paint the hours you can teach'],
+    'an unknown subject' => [['preferred_subjects' => '["XX999"]'], 'XX999 is not an active subject.'],
+    'a subject list that is not a list of codes' => [['preferred_subjects' => '[1]'], 'The preferred subjects were not sent'],
+    'an unknown load' => [['load_preference' => 'huge'], 'Choose a load preference.'],
+    'a note over 255 characters' => [['note' => str_repeat('a', 256)], 'The note can be at most 255 characters.'],
+] as $what => [$over, $start]) {
+    $act("P23 Submit Availability: $what is refused",
+        static function () use ($asTeacher, $availIn, $over) {
+            $asTeacher(1);
+            return schedActSaveAvailability($availIn(1, $over));
+        },
+        $refused($start));
+}
+$act('P23 Submit Availability: refused after the deadline',
+    static function () use ($asTeacher, $availIn) {
+        $asTeacher(1);
+        schedDbExec("UPDATE scheduling_term_deadlines SET due_date = ? WHERE term_id = ? AND deadline_type = 'faculty_availability'",
+                    [date('Y-m-d', strtotime(schedToday() . ' -1 day')), schedDbTermId()]);
+        return schedActSaveAvailability($availIn(1));
+    },
+    $refused('Availability was due ' . date('D, j M', strtotime(schedToday() . ' -1 day')) . ', so it is read-only now.'));
+$act('P23 Submit Availability: refused for an account with no faculty record',
+    static function () use ($userId, $ana, $availIn) {
+        $_SESSION = ['user_id' => $userId[$ana], 'user_role_key' => 'faculty', 'user_name' => $ana];
+        return schedActSaveAvailability($availIn(1));
+    },
+    $refused('Your account is not linked to a faculty record yet.'));
+$dutyRefusal = '';
+try {
+    schedAvailabilityCells('[[5,"15:30","preferred"]]', SCHED_AVAIL_GRID, [[[5], '15:00', '17:00', 'Consultation']]);
+} catch (SchedInputError $e) {
+    $dutyRefusal = $e->getMessage();
+}
+$say($dutyRefusal === 'Friday 3:30 PM is your Consultation duty from Faculty Management, so it cannot be painted.',
+     'P23 Submit Availability: a cell on a Faculty Management duty is refused', $dutyRefusal);
+$say(schedAvailabilitySlots([1 => [480 => 'preferred', 510 => 'preferred', 540 => 'available', 600 => 'available'], 3 => [420 => 'prefer_not']], 30)
+     === [[1, 480, 540, 'preferred'], [1, 540, 570, 'available'], [1, 600, 630, 'available'], [3, 420, 450, 'prefer_not']],
+     'schedAvailabilitySlots() joins cells that follow each other with the same kind');
+
+$activeLinks = static fn(int $uid): int => $count("SELECT COUNT(*) AS n FROM scheduling_calendar_tokens WHERE user_id = ? AND scope = 'faculty' AND revoked_at IS NULL", [$uid]);
+$act('P25 Make my link: refused when the teacher already has one',
+    static function () use ($asTeacher) {
+        $asTeacher(1);
+        return schedActMakeFeedLink([]);
+    },
+    $refused('You already have a private link.'));
+$act('P25 Make my link: stores only the hash and the last 4 characters; the session keeps the link to show once',
+    static function () use ($asTeacher, $activeLinks) {
+        $uid = $asTeacher(2);
+        return [schedActMakeFeedLink([])['message'], (string) ($_SESSION['sched_new_feed_token'] ?? ''), $activeLinks($uid),
+                schedDbRows("SELECT token_hash, token_hint, include_substitute + include_proctor + include_room_section AS flags
+                               FROM scheduling_calendar_tokens WHERE user_id = ? AND revoked_at IS NULL", [$uid])[0] ?? null];
+    },
+    static fn($r): bool => $r[0] === 'Your private link is made. Copy it now: it is shown only this once.'
+        && preg_match('/^[0-9a-f]{48}$/', $r[1]) === 1 && $r[2] === 1
+        && $r[3] === ['token_hash' => hash('sha256', $r[1]), 'token_hint' => substr($r[1], -4), 'flags' => 3]
+        && schedDbCalendarFeed(2)['token_hint'] === substr($r[1], -4));
+$act('P25 Reset link: the old link stops, the new one keeps the feed settings',
+    static function () use ($asTeacher, $activeLinks, $count) {
+        $uid = $asTeacher(1);
+        schedDbExec("UPDATE scheduling_calendar_tokens SET include_proctor = 0 WHERE user_id = ? AND revoked_at IS NULL", [$uid]);
+        $msg = schedActResetFeedLink([])['message'];
+        return [$msg, (string) ($_SESSION['sched_new_feed_token'] ?? ''), $activeLinks($uid),
+                $count("SELECT COUNT(*) AS n FROM scheduling_calendar_tokens WHERE token_hash = ? AND revoked_at IS NOT NULL", [hash('sha256', 'new-1')])];
+    },
+    static fn($r): bool => str_starts_with($r[0], 'Your link is reset and the old one stopped working.')
+        && $r[2] === 1 && $r[3] === 1 && schedDbCalendarFeed(1)['token_hint'] === substr($r[1], -4)
+        && schedDbCalendarFeed(1)['include'] === ['classes' => true, 'substitute' => true, 'proctor' => false, 'room_section' => true]);
+$act('P25 Save feed settings: the ticked parts are saved (classes are always in)',
+    static function () use ($asTeacher) {
+        $asTeacher(1);
+        return schedActSaveFeedSettings(['include' => ['classes', 'proctor']]);
+    },
+    static fn($r): bool => is_array($r) && $r['message'] === 'The feed settings are saved: Published classes, proctor duties.'
+        && schedDbCalendarFeed(1)['include'] === ['classes' => true, 'substitute' => false, 'proctor' => true, 'room_section' => false]);
+foreach ([
+    'Save feed settings with an unknown part' => [1, static fn() => schedActSaveFeedSettings(['include' => ['everything']]), 'The feed settings were not understood.'],
+    'Save feed settings without a link' => [2, static fn() => schedActSaveFeedSettings(['include' => ['proctor']]), 'Make your private link first'],
+    'Reset link without a link' => [2, static fn() => schedActResetFeedLink([]), 'You don\'t have a private link yet.'],
+] as $what => [$tid, $run, $start]) {
+    $act("P25 $what is refused",
+        static function () use ($asTeacher, $tid, $run) {
+            $asTeacher($tid);
+            return $run();
+        },
+        $refused($start));
+}
+$_SESSION = [];
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {

@@ -42,6 +42,11 @@ $pageBannerIcon = 'ti-calendar-share';
 $pageBannerDescription = 'Put your teaching schedule in your phone or Google calendar.';
 
 schedPreflight('calendar-integration');
+schedHandlePost('calendar-integration', [
+    'make_link' => 'schedActMakeFeedLink',
+    'reset_link' => 'schedActResetFeedLink',
+    'save_feed' => 'schedActSaveFeedSettings',
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -55,7 +60,11 @@ if ($feed && !preg_match('#^https?://#', $feedUrl)) {
     $feedUrl = (isset($_SERVER['HTTP_HOST']) ? ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST']) : '')
         . BASE_URL . '/modules/scheduling/ics.php?t=';
 }
-$feedUrl .= $feed ? str_repeat('•', 12) . $feed['token_hint'] : '';
+// Right after Make link / Reset link the full link is shown once (the session keeps it for that one page).
+$newToken = (string) ($_SESSION['sched_new_feed_token'] ?? '');
+unset($_SESSION['sched_new_feed_token']);
+$showFull = $feed && $newToken !== '' && substr($newToken, -4) === $feed['token_hint'];
+$feedUrl .= $feed ? ($showFull ? $newToken : str_repeat('•', 12) . $feed['token_hint']) : '';
 $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => true];
 ?>
 
@@ -101,9 +110,16 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
     <div class="card-body">
         <div class="sched-card-head"><h2 id="sched-cal-link-h"><?= smsIcon('ti-link', ['aria-hidden' => 'true']) ?> Private subscription link</h2></div>
         <?php if ($feed): ?>
+            <?php if ($showFull): ?>
+                <div class="alert alert-warning sched-alert d-flex gap-2" role="status"><?= smsIcon('ti-eye', ['aria-hidden' => 'true']) ?>
+                    <span>This is your full link. <strong>Copy it now</strong>: it is shown only this once.</span></div>
+            <?php endif; ?>
             <div class="d-flex flex-wrap gap-2">
-                <label class="visually-hidden" for="calLink">Subscription link (hidden except its last 4 characters)</label>
+                <label class="visually-hidden" for="calLink"><?= $showFull ? 'Subscription link' : 'Subscription link (hidden except its last 4 characters)' ?></label>
                 <input class="form-control font-monospace flex-grow-1 w-auto" id="calLink" value="<?= e($feedUrl) ?>" readonly>
+                <?php if ($showFull): ?>
+                    <button type="button" class="btn btn-primary" data-sched-copy="#calLink"><?= smsIcon('ti-copy', ['aria-hidden' => 'true']) ?> Copy</button>
+                <?php endif; ?>
                 <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#schedResetLinkModal"><?= smsIcon('ti-refresh', ['aria-hidden' => 'true']) ?> Reset link</button>
             </div>
             <p class="small text-muted mt-2 mb-0">For your safety SMS 2 keeps only a fingerprint of the link, so the full link is shown once, right after you make or reset it.
@@ -112,7 +128,8 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
                 The Super Admin can also revoke it. Made <?= e(schedShortDate(substr($feed['created_at'], 0, 10))) ?><?= $feed['last_used_at'] ? ' · last used ' . e(schedWhen($feed['last_used_at'])) : ' · not used yet' ?>.</p>
         <?php else: ?>
             <p class="text-muted">You don't have a private link yet.</p>
-            <button type="button" class="btn btn-primary" data-sched-action="Preview only: your private link is not made yet."><?= smsIcon('ti-link', ['aria-hidden' => 'true']) ?> Make my link</button>
+            <?= schedActionButton('make_link', [], 'Preview only: your private link is not made yet.', 'btn btn-primary', 'Make my link',
+                smsIcon('ti-link', ['aria-hidden' => 'true']) . ' Make my link') ?>
         <?php endif; ?>
     </div>
 </section>
@@ -120,18 +137,18 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
 <section class="card sched-card" aria-labelledby="sched-cal-inc-h">
     <div class="card-body">
         <div class="sched-card-head"><h2 id="sched-cal-inc-h"><?= smsIcon('ti-list-check', ['aria-hidden' => 'true']) ?> What the feed includes</h2></div>
-        <form method="post" novalidate data-no-loader data-sched-preview="Preview only: your feed settings are not saved yet.">
-            <?= csrfField() ?>
+        <form method="post" novalidate data-no-loader <?= schedFormMode('Preview only: your feed settings are not saved yet.') ?>>
+            <?= csrfField() ?><?= schedActionField('save_feed') ?>
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <?php foreach (['classes' => 'Published classes', 'substitute' => 'Substitute duties (dated)', 'proctor' => 'Proctor duties (exams)', 'room_section' => 'Room and section in each event'] as $k => $label): ?>
                     <div class="form-check sched-check-pill">
-                        <input class="form-check-input" type="checkbox" id="inc_<?= e($k) ?>" name="include[]" value="<?= e($k) ?>" <?= !empty($include[$k]) ? 'checked' : '' ?>>
+                        <input class="form-check-input" type="checkbox" id="inc_<?= e($k) ?>" name="include[]" value="<?= e($k) ?>" <?= !empty($include[$k]) ? 'checked' : '' ?><?= $k === 'classes' ? ' disabled title="Always in the feed"' : '' ?>>
                         <label class="form-check-label" for="inc_<?= e($k) ?>"><?= e($label) ?></label>
                     </div>
                 <?php endforeach; ?>
             </div>
-            <button type="submit" class="btn btn-light btn-sm"><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save</button>
-            <span class="small text-muted ms-2">Leave days are removed from your classes; the substitute sees them instead.</span>
+            <button type="submit" class="btn btn-light btn-sm" <?= $feed ? '' : 'disabled' ?>><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save</button>
+            <span class="small text-muted ms-2"><?= $feed ? 'Leave days are removed from your classes; the substitute sees them instead.' : 'Make your private link first: these settings belong to it.' ?></span>
         </form>
     </div>
 </section>
@@ -144,13 +161,13 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
 <div class="modal fade" id="schedResetLinkModal" tabindex="-1" aria-labelledby="schedResetLinkTitle" aria-hidden="true">
     <div class="modal-dialog">
         <form class="modal-content" method="post" novalidate data-no-loader data-sched-close
-              data-sched-preview="Preview only: your link is not reset yet. When it is, the old link stops working at once.">
+              <?= schedFormMode('Preview only: your link is not reset yet. When it is, the old link stops working at once.') ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedResetLinkTitle"><?= smsIcon('ti-refresh', ['aria-hidden' => 'true', 'class' => 'text-danger']) ?> Reset link</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <?= csrfField() ?>
+                <?= csrfField() ?><?= schedActionField('reset_link') ?>
                 <p class="mb-2">Make a new private link?</p>
                 <ul class="sched-effects mb-0">
                     <li><?= smsIcon('ti-link-off', ['aria-hidden' => 'true']) ?><span>The old link stops working at once, in every calendar that uses it.</span></li>

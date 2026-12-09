@@ -166,7 +166,10 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    special class requests with the P13 check read fresh: `schedSpecialCheckContextDb()`; new Main reason
    select), P19 publish (full check + the five readiness checks again, archives the old version, notices,
    `schedule.published` event). P20 has no form. Not built yet: changes after publishing (new draft
-   version) and viewing an old version. Next slice: Group 4 (P23, P24, P25), then Groups 5, 6.
+   version) and viewing an old version. Slice 4 (9 Dec 2026): `includes/actions-faculty.php`: P23 submit
+   availability (own data; the grid now widens to every time block, `schedAvailGrid()`), P25 make / reset
+   link (hash + hint stored, full link shown once from the session) and feed settings. P21, P22, P24 have
+   no form. Next slice: Group 5 (P13, P17, P10, P14), then Group 6 (P26).
 
 ## Then: back-end phase
 

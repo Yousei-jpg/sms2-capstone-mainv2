@@ -728,6 +728,31 @@ const SCHED_LOAD_PREFERENCES = [
     'light' => 'Light load (9 – 14 units)',
 ];
 
+/** What a cell of the P23 availability grid can mean (scheduling_availability_slots.kind). */
+const SCHED_AVAIL_KINDS = [
+    'preferred' => 'Preferred', 'available' => 'Available', 'prefer_not' => 'Prefer not', 'unavailable' => 'Not available',
+];
+
+/** The smallest P23 grid: Mon–Sat, from 7:00 AM to 5:00 PM (minutes), in 30-minute cells. */
+const SCHED_AVAIL_GRID = [7 * 60, 17 * 60, 30];
+
+/**
+ * DERIVED. The P23 grid [from, to, step] in minutes: SCHED_AVAIL_GRID widened to cover every
+ * time block of the term (evening blocks too, so a teacher can mark them) and the teacher's
+ * own hours. The page draws it and the save checks the posted cells against it.
+ */
+function schedAvailGrid(array $blocks, array $availability): array
+{
+    [$from, $to, $step] = SCHED_AVAIL_GRID;
+    $spans = array_merge(array_map(static fn(array $b): array => [$b['start_time'], $b['end_time']], $blocks),
+                         array_map(static fn(array $a): array => [$a[1], $a[2]], $availability));
+    foreach ($spans as [$start, $end]) {
+        $from = min($from, intdiv(schedMinutes($start), $step) * $step);
+        $to = max($to, (int) ceil(schedMinutes($end) / $step) * $step);
+    }
+    return [$from, $to, $step];
+}
+
 /**
  * Availability submissions (scheduling_availability_submissions): when the
  * teacher submitted, load preference, note and ranked preferred subjects.

@@ -48,6 +48,7 @@ Next: the back end (below), then the API connections.
 | `includes/actions.php` | Saving forms (step 3): `schedHandlePost()` (sign-in, CSRF, role, one transaction, audit log, flash message, redirect), `schedFormMode()`, `schedActionButton()`, input and notice helpers |
 | `includes/actions-setup.php` | Step 3 handlers of P03 (open / save / close term), P08 (add / edit / deactivate / reactivate / delete block) and P09 (add / edit room) |
 | `includes/conflict-check.php` | The server's conflict check: the full check of every row (`schedFindConflicts()`), the live check of one row (`schedCheckCandidate()`, same lines as the Edit modal), suggested fixes (`schedConflictFixes()`) |
+| `includes/actions-faculty.php` | Step 3 handlers of P23 (submit availability) and P25 (make link, reset link, feed settings): own data only |
 | `includes/actions-review.php` | Step 3 handlers of P18 (approve, approve selected, return: sections with the P11 handlers, special class requests with the P13 check) and P19 (publish) |
 | `includes/actions-assign.php` | Step 3 handlers of P11 (save row, lock, submit, return, approve, Auto-Assign, accept proposal), P12 (assign, Auto-Assign teachers) and P15 (Run Check Now, apply fix, accept warning); `schedSyncConflicts()` |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
@@ -534,9 +535,39 @@ Slice 3 (Group 3, `includes/actions-review.php`):
 `tools/check-db-source.php` adds 12 checks for slice 3: the special class check reads the same data from
 the database as from the sample (24,314 candidates), each P18 decision and refusal, Approve selected
 with skipped items, the publish refusals, and a full publish (version, jobs, notices, event, then saves
-refused). Each of 13 deliberate one-line bugs in the handlers makes the checker fail.
+refused). A mutation test of 13 deliberate one-line bugs in the handlers was started: 6 were confirmed to
+make the checker fail; the other runs were cut short when the local MariaDB crashed (9 Dec 2026), and
+they were not repeated (many back-to-back rebuilds of the scratch database caused that crash).
 
 Not built yet: changes after publishing (a new draft version with a change log, as the Confirm
 Publish modal says) and opening an older published version read-only (P19 *View*).
 
-Next slices: Group 4 (P23, P24, P25), Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).
+Slice 4 (Group 4, `includes/actions-faculty.php`). A teacher changes only their own data: the teacher is
+always the signed-in user's faculty record (`schedNeedOwnTeacher()`), never a posted id.
+
+- **P21 Faculty Home, P22 My Schedule, P24 My Absences** have no form (leave is filed in Faculty Management).
+- **P23 Submit Availability.** Until the faculty availability deadline (then read-only). The page posts
+  the painted cells as JSON; the server checks each cell is on the grid (Mon–Sat, 30 minutes) and not on
+  a Faculty Management duty, joins cells that follow each other into `scheduling_availability_slots`,
+  replaces the ranked `scheduling_subject_preferences` (active subjects, 20 at most), and saves the load
+  preference and the note (255 characters, the column's size: the page allowed 500 before). The form
+  becomes `submitted` (a draft form too). The conflict check reads availability, so the working version
+  is locked first and the conflicts are synced; the message says how many assigned classes now clash.
+  **Changed on the page:** the grid ran from 7:00 AM to 5:00 PM, but the term has an evening block
+  (TTh-N, 6:00–7:30 PM) and teacher 7 marked 4:00–6:00 PM, so no teacher could mark the evening block and
+  saving would have dropped hours. The grid now widens to cover every time block and the teacher's own
+  hours (`schedAvailGrid()`; 7:00 AM – 7:30 PM with the sample).
+- **P25 Calendar link.** *Make my link* and *Reset link* store only the SHA-256 hash and the last 4
+  characters (`token_hint`) of a new random token (48 hex characters); the token itself stays in the
+  session for one page view, where P25 shows the full link once with a Copy button, then masked again.
+  Reset revokes the old link at once and keeps its feed settings. *Save* (what the feed includes)
+  needs a link; published classes are always in the feed (the box is now disabled). *Add to Google
+  Calendar* stays a preview until the feed endpoint (`ics.php`) is built in the API phase.
+
+`tools/check-db-source.php` adds 26 checks for slice 4: the grid covers every block, each teacher's own
+hours saved again come back the same (teachers 1 and 7), an evening block, a draft form, the new
+conflicts and the message, 12 refusals (off the grid, Sunday, unknown kind or subject, no teaching hours,
+load, note length, deadline, no faculty record, a duty cell, …), the slot joining, and every P25 action
+and refusal (the hash and hint of the token, the old link revoked, the settings kept).
+
+Next slices: Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).

@@ -20,6 +20,7 @@ $pageBannerIcon = 'ti-hand-stop';
 $pageBannerDescription = 'The hours you can teach and the subjects you prefer for the coming term.';
 
 schedPreflight('availability-preferences');
+schedHandlePost('availability-preferences', ['save_availability' => 'schedActSaveAvailability']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -36,12 +37,8 @@ $submission = schedAvailabilitySubmissionRows()[$teacherId] ?? null;
 $duties = schedFacultyDutyRows()[$teacherId] ?? [];
 $subjects = schedSubjects();
 
-const SCHED_AVAIL_KINDS = [
-    'preferred' => 'Preferred', 'available' => 'Available', 'prefer_not' => 'Prefer not', 'unavailable' => 'Not available',
-];
-// Grid: Mon–Sat, 7:00 AM – 5:00 PM in 30-minute cells.
-$gridFrom = 7 * 60;
-$gridTo = 17 * 60;
+// Grid: Mon–Sat in 30-minute cells, 7:00 AM – 5:00 PM widened to every time block (evening blocks too).
+[$gridFrom, $gridTo, $gridStep] = schedAvailGrid(schedTimeBlocks(), $teacher['availability'] ?? []);
 $kindAt = static function (int $day, int $m) use ($teacher): string {
     $k = '';
     foreach ($teacher['availability'] ?? [] as [$days, $s, $e, $kind]) {
@@ -72,8 +69,8 @@ $preferred = $submission['preferred_subjects'] ?? [];
     </div>
 <?php endif; ?>
 
-<form method="post" action="" novalidate data-sched-preview="Preview only: your availability is not saved yet." data-avail-form>
-    <?= csrfField() ?>
+<form method="post" action="" novalidate <?= schedFormMode('Preview only: your availability is not saved yet.') ?> data-avail-form>
+    <?= csrfField() ?><?= schedActionField('save_availability') ?>
     <input type="hidden" name="availability" value="" data-avail-json>
     <input type="hidden" name="preferred_subjects" value="" data-pref-json>
     <div class="row g-3">
@@ -96,12 +93,12 @@ $preferred = $submission['preferred_subjects'] ?? [];
                             <thead><tr><th scope="col"><span class="visually-hidden">Time</span></th>
                                 <?php for ($d = 1; $d <= 6; $d++): ?><th scope="col"><?= SCHED_DAY_SHORT[$d] ?></th><?php endfor; ?></tr></thead>
                             <tbody>
-                                <?php for ($m = $gridFrom; $m < $gridTo; $m += 30): ?>
+                                <?php for ($m = $gridFrom; $m < $gridTo; $m += $gridStep): ?>
                                     <tr>
                                         <th scope="row"><?= $m % 60 === 0 ? e(schedTime(schedHm($m))) : '' ?></th>
                                         <?php for ($d = 1; $d <= 6; $d++):
                                             $duty = $dutyAt($d, $m);
-                                            $label = SCHED_DAY_NAMES[$d] . ' ' . schedTimeRange(schedHm($m), schedHm($m + 30));
+                                            $label = SCHED_DAY_NAMES[$d] . ' ' . schedTimeRange(schedHm($m), schedHm($m + $gridStep));
                                             if ($duty):
                                                 $first = $m === max($gridFrom, schedMinutes($duty[1])); ?>
                                                 <td class="is-duty"><span class="sched-paint-cell" title="<?= e($duty[3]) ?> · Faculty Management" aria-label="<?= e($label . ': ' . $duty[3] . ' duty, locked') ?>">
@@ -166,7 +163,7 @@ $preferred = $submission['preferred_subjects'] ?? [];
                         <?php endforeach; ?>
                     </select>
                     <label class="form-label" for="aNote">Note to the Academic Officer</label>
-                    <textarea class="form-control" id="aNote" name="note" rows="3" maxlength="500" <?= $open ? '' : 'readonly' ?>><?= e($submission['note'] ?? '') ?></textarea>
+                    <textarea class="form-control" id="aNote" name="note" rows="3" maxlength="255" <?= $open ? '' : 'readonly' ?>><?= e($submission['note'] ?? '') ?></textarea>
                 </div>
             </section>
             <?php if ($open): ?>

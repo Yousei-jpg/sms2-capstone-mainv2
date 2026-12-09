@@ -27,6 +27,7 @@ require_once __DIR__ . '/conflict-check.php';
 require_once __DIR__ . '/actions-setup.php';
 require_once __DIR__ . '/actions-assign.php';
 require_once __DIR__ . '/actions-review.php';
+require_once __DIR__ . '/actions-faculty.php';
 
 /** A message for the user: the save is refused and nothing is changed. */
 final class SchedInputError extends RuntimeException
