@@ -728,6 +728,74 @@ foreach ($headcount as $key => $n) {
 if (!$anyClash) {
     $err('Students: no student has a clash, so the View Students check is never shown');
 }
+// 22. Teacher Schedule Mapping (P12): employee numbers, status, and the suggested teacher of each
+//     subject without one (qualified, active, within the unit limit with every suggestion counted).
+$tAll = schedTeachers();
+$emp = array_column($tAll, 'employee_no');
+if (count($emp) !== count(array_unique($emp))) {
+    $err('Teachers: employee numbers repeat');
+}
+foreach ($tAll as $id => $t) {
+    if (!preg_match('/^EMP-\d{4}$/', $t['employee_no'])) {
+        $err("Teacher $id: employee number '{$t['employee_no']}' is not EMP-0000");
+    }
+    if (!in_array($t['status'], ['active', 'on_leave', 'inactive'], true)) {
+        $err("Teacher $id: unknown status '{$t['status']}'");
+    }
+}
+$unassigned = schedUnassignedRows();
+$suggest = schedUnassignedSuggestions();
+if (array_keys($suggest) !== array_map(static fn(array $r): string => $r['section'] . '|' . $r['subject'], $unassigned)) {
+    $err('Suggestions: not one per subject without a teacher, in the same order');
+}
+$extra = [];
+$aiRows = [];
+foreach (schedTeacherSuggestions() as $g) {
+    $aiRows[$g['section'] . '|' . $g['subject']] = $g['candidates'];
+}
+foreach ($suggest as $key => $g) {
+    $qual = array_keys(array_filter($tAll, static fn(array $t): bool => $t['status'] === 'active' && in_array($g['subject'], $t['subjects'], true)));
+    if ($g['qualified'] !== $qual) {
+        $err("Suggestion $key: qualified teachers listed wrongly");
+    }
+    if ($g['teacher_id'] === null) {
+        if ($g['reason'] === '' || $g['basis'] !== null) {
+            $err("Suggestion $key: nobody suggested but no reason given");
+        }
+        continue;
+    }
+    $t = $tAll[$g['teacher_id']];
+    if (!in_array($g['teacher_id'], $qual, true)) {
+        $err("Suggestion $key: {$t['name']} is not an active teacher qualified for {$g['subject']}");
+    }
+    $extra[$g['teacher_id']] = ($extra[$g['teacher_id']] ?? 0) + $g['units'];
+    if ($g['basis'] === 'ai' && !in_array($g['teacher_id'], array_column($aiRows[$key] ?? [], 0), true)) {
+        $err("Suggestion $key: marked as the model's pick but the model did not rank this teacher");
+    }
+    if (isset($aiRows[$key]) && $g['basis'] !== 'ai') {
+        $err("Suggestion $key: the model ranked this subject but its candidate was not used");
+    }
+}
+foreach ($extra as $id => $units) {
+    if ($tAll[$id]['load_units'] + $units > $tAll[$id]['max_units']) {
+        $err("Suggestions: {$tAll[$id]['name']} would reach " . ($tAll[$id]['load_units'] + $units) . '/' . $tAll[$id]['max_units'] . ' units');
+    }
+}
+// Nobody suggested only when no qualified teacher could still take the subject at the end.
+foreach ($suggest as $key => $g) {
+    if ($g['teacher_id'] === null) {
+        foreach ($g['qualified'] as $id) {
+            if ($tAll[$id]['load_units'] + ($extra[$id] ?? 0) + $g['units'] <= $tAll[$id]['max_units']) {
+                $err("Suggestion $key: nobody suggested although {$tAll[$id]['name']} still has units left");
+            }
+        }
+    }
+}
+if (!array_filter($suggest, static fn(array $g): bool => $g['basis'] === 'ai') || !array_filter($suggest, static fn(array $g): bool => $g['basis'] === 'rule')
+    || !array_filter($suggest, static fn(array $g): bool => $g['teacher_id'] === null)) {
+    $err('Suggestions: the sample should show a model pick, a rule pick and a subject nobody can take');
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

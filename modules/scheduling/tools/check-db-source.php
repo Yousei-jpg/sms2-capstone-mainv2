@@ -346,8 +346,8 @@ $deptOfTeacher = [];
 foreach (schedTeacherRows() as $id => $t) {
     [$title, $first, $last] = explode(' ', $t['name'], 3);
     $insert('scheduling_faculty', [
-        'id' => $id, 'employee_no' => sprintf('T-%03d', $id), 'title' => $title, 'first_name' => $first, 'last_name' => $last,
-        'department_id' => $deptId[$t['department']], 'employment_type' => $t['employment_type'],
+        'id' => $id, 'employee_no' => $t['employee_no'], 'title' => $title, 'first_name' => $first, 'last_name' => $last,
+        'department_id' => $deptId[$t['department']], 'employment_type' => $t['employment_type'], 'status' => $t['status'],
     ]);
     foreach ($t['subjects'] as $sub) {
         $insert('scheduling_faculty_qualifications', ['faculty_id' => $id, 'subject_id' => $subjectId[$sub]]);

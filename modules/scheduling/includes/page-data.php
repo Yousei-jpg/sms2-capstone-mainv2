@@ -459,6 +459,8 @@ function schedSectionStudentRows(): ?array
 
 /**
  * Teachers (scheduling_faculty + qualifications + availability).
+ * employee_no = the school's employee number; status = active, on_leave or
+ * inactive (only active teachers can be given new classes).
  * load_units = units across the whole term (scheduling_v_faculty_load);
  * the sample rows below hold only part of most teachers' classes.
  * availability = submitted slots [days, start, end, kind]; kind is
@@ -472,9 +474,13 @@ function schedTeacherRows(): array
     if (schedUsesDatabase()) {
         return schedDbTeacherRows();
     }
-    $t = static fn(string $name, string $dept, int $load, array $subjects, array $availability): array =>
-        ['name' => $name, 'department' => $dept, 'employment_type' => 'full_time', 'load_units' => $load,
-         'subjects' => $subjects, 'availability' => $availability];
+    $no = [1 => 'EMP-0412', 2 => 'EMP-0438', 3 => 'EMP-0451', 4 => 'EMP-0387', 5 => 'EMP-0403', 6 => 'EMP-0356', 7 => 'EMP-0429',
+           8 => 'EMP-0465', 9 => 'EMP-0472', 10 => 'EMP-0331', 11 => 'EMP-0394', 12 => 'EMP-0481', 13 => 'EMP-0417'];
+    $n = 0;
+    $t = static function (string $name, string $dept, int $load, array $subjects, array $availability) use ($no, &$n): array {
+        return ['name' => $name, 'employee_no' => $no[++$n], 'department' => $dept, 'employment_type' => 'full_time', 'status' => 'active',
+                'load_units' => $load, 'subjects' => $subjects, 'availability' => $availability];
+    };
     $ccs = 'College of Computer Studies';
     return [
         1 => $t('Prof. Mark Villanueva', $ccs, 18, ['IT301', 'IT305', 'IT231'], [
@@ -1598,6 +1604,120 @@ function schedAvailabilitySummary(array $availability): string
 function schedTeacher(?int $id): ?array
 {
     return $id === null ? null : (schedTeachers()[$id] ?? null);
+}
+
+/** Units left at or below this (but above 0) = "Limited" on P12: room for one more class at most. */
+const SCHED_LOAD_LIMITED_LEFT = 5;
+
+/**
+ * Load status of a teacher (P12): unavailable (on leave or inactive: no new classes), over (above
+ * the unit limit: blocks publishing), full (at the limit), limited (1 to SCHED_LOAD_LIMITED_LEFT
+ * units left) or available. Returns [key, label, tone for schedStatusBadge-like pills].
+ */
+function schedTeacherLoadStatus(array $t): array
+{
+    $left = $t['max_units'] - $t['load_units'];
+    return match (true) {
+        ($t['status'] ?? 'active') !== 'active' => ['unavailable', 'Unavailable'],
+        $left < 0 => ['over', 'Over the limit'],
+        $left === 0 => ['full', 'Full'],
+        $left <= SCHED_LOAD_LIMITED_LEFT => ['limited', 'Limited'],
+        default => ['available', 'Available'],
+    };
+}
+
+/**
+ * A suggested teacher for each subject without a teacher (P12, Subjects Without a Teacher),
+ * in the order of schedUnassignedRows(), keyed "section|subject". Only active, qualified
+ * teachers who stay within their unit limit are suggested; the suggestions count against
+ * each other (a teacher with 6 units left is suggested for two 3-unit subjects, not ten).
+ * The subjects the teacher-match model ranked come first (so its pick is the one shown on every
+ * page), then those with the fewest qualified teachers. Each subject takes the
+ * teacher-match model's candidates in their order where the model ranked it
+ * (schedTeacherSuggestions(), basis 'ai' with the match % and terms taught), else the qualified
+ * teacher with the most units left (basis 'rule', the lightest load, as Auto-Assign prefers).
+ * The time and room are picked when the subject is assigned (live check), not here.
+ * Each entry: the unassigned row + teacher_id (null = nobody), basis, score, terms,
+ * load_after (the teacher's units with this and the earlier suggestions), qualified (ids of
+ * active qualified teachers) and reason (why nobody, or '').
+ */
+function schedUnassignedSuggestions(?array $rows = null): array
+{
+    $teachers = schedTeachers();
+    $rows ??= schedUnassignedRows();
+    $left = [];
+    foreach ($teachers as $id => $t) {
+        $left[$id] = $t['max_units'] - $t['load_units'];
+    }
+    $ai = [];
+    foreach (schedTeacherSuggestions() as $g) {
+        $ai[$g['section'] . '|' . $g['subject']] = $g['candidates'];
+    }
+    $qualified = [];
+    foreach ($rows as $i => $r) {
+        $qualified[$i] = array_values(array_map(static fn(array $t): int => $t['id'], array_filter($teachers,
+            static fn(array $t): bool => ($t['status'] ?? 'active') === 'active' && in_array($r['subject'], $t['subjects'], true))));
+    }
+    $order = array_keys($rows);
+    $rank = static fn(int $i): array => [isset($ai[$rows[$i]['section'] . '|' . $rows[$i]['subject']]) ? 0 : 1, count($qualified[$i]), $i];
+    usort($order, static fn(int $a, int $b): int => $rank($a) <=> $rank($b));
+    $out = [];
+    foreach ($order as $i) {
+        $r = $rows[$i];
+        $key = $r['section'] . '|' . $r['subject'];
+        $pick = null;
+        $basis = null;
+        $score = null;
+        $terms = null;
+        foreach ($ai[$key] ?? [] as [$tid, $pct, $taught]) {
+            if (in_array($tid, $qualified[$i], true) && $left[$tid] >= $r['units']) {
+                [$pick, $basis, $score, $terms] = [$tid, 'ai', $pct, $taught];
+                break;
+            }
+        }
+        if ($pick === null) {
+            foreach ($qualified[$i] as $tid) {
+                if ($left[$tid] >= $r['units'] && ($pick === null || $left[$tid] > $left[$pick])) {
+                    $pick = $tid;
+                }
+            }
+            $basis = $pick === null ? null : 'rule';
+        }
+        $reason = '';
+        if ($pick !== null) {
+            $left[$pick] -= $r['units'];
+        } elseif (!$qualified[$i]) {
+            $reason = 'No active teacher is qualified for ' . $r['subject'] . '.';
+        } else {
+            $reason = 'Every qualified teacher is full once the other suggestions are counted: ' . implode(', ', array_map(static fn(int $tid): string =>
+                $teachers[$tid]['name'] . ' (' . ($teachers[$tid]['max_units'] - $left[$tid]) . '/' . $teachers[$tid]['max_units'] . ')', $qualified[$i])) . '.';
+        }
+        $out[$i] = [$key, $r + ['teacher_id' => $pick, 'basis' => $basis, 'score' => $score, 'terms' => $terms,
+            'load_after' => $pick === null ? null : $teachers[$pick]['max_units'] - $left[$pick], 'qualified' => $qualified[$i], 'reason' => $reason]];
+    }
+    ksort($out);
+    return array_column($out, 1, 0);
+}
+
+/** Programs whose sections have a subject the teacher can teach (P12 Program filter). */
+function schedTeacherPrograms(): array
+{
+    $bySubject = [];
+    foreach (schedSections() as $s) {
+        foreach ($s['subjects'] as $sub) {
+            $bySubject[$sub['code']][$s['program']] = true;
+        }
+    }
+    $out = [];
+    foreach (schedTeachers() as $id => $t) {
+        $p = [];
+        foreach ($t['subjects'] as $code) {
+            $p += $bySubject[$code] ?? [];
+        }
+        $out[$id] = array_keys($p);
+        sort($out[$id]);
+    }
+    return $out;
 }
 
 /** Schedule rows with block times, subject and teacher names filled in. */

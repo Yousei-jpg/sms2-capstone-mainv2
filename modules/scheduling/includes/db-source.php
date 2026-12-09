@@ -420,8 +420,8 @@ function schedDbTeacherRows(): array
         $termId = schedDbTermId();
         $out = [];
         foreach (schedDbRows(
-            "SELECT f.id, TRIM(CONCAT_WS(' ', f.title, f.first_name, f.last_name)) AS name, d.name AS department,
-                    f.employment_type, COALESCE(l.assigned_units, 0) AS load_units
+            "SELECT f.id, TRIM(CONCAT_WS(' ', f.title, f.first_name, f.last_name)) AS name, f.employee_no, d.name AS department,
+                    f.employment_type, f.status, COALESCE(l.assigned_units, 0) AS load_units
                FROM scheduling_faculty f
                JOIN scheduling_departments d ON d.id = f.department_id
                LEFT JOIN scheduling_v_faculty_load l ON l.faculty_id = f.id AND l.schedule_id = ?
@@ -432,8 +432,10 @@ function schedDbTeacherRows(): array
         ) as $f) {
             $out[(int) $f['id']] = [
                 'name' => (string) $f['name'],
+                'employee_no' => (string) $f['employee_no'],
                 'department' => (string) $f['department'],
                 'employment_type' => (string) $f['employment_type'],
+                'status' => (string) $f['status'],
                 'load_units' => schedDbNumber($f['load_units']),
                 'subjects' => [],
                 'availability' => [],

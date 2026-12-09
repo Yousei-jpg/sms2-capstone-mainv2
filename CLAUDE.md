@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=19`, `scheduling.js?v=12`, page scripts `?v=11`).
+  (now `scheduling.css?v=20`, `scheduling.js?v=12`, page scripts `?v=12`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -118,8 +118,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   1 class covered; 403 Ramos Sat 29 Aug, covered), 6 hard + 4 soft open conflicts, 1 accepted.
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
-  (CLI only; 21 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
-  the section students).
+  (CLI only; 22 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
+  the section students, the P12 suggested teachers).
 - Live checks exist twice and must stay identical: P11 (`section-assignment.js` `check()` =
   `schedCheckCandidate()` in `includes/conflict-check.php`, same lines word for word; a one-off parity
   run compared 9,568 candidates), P13 (`schedSpecialClassCheck()` in PHP = `special-class.js`),
@@ -139,6 +139,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   return, Auto-Assign; Admin / Super Admin view only). **No "+ New Assignment"** (the user said leave it out).
   Students are **sample only** until the Enrollment integration (database mode: `schedSectionStudentRows()`
   returns null and the tab says so). See the README section "P11 layout".
+- P12 layout (decided 10 Dec 2026, from the user's 3 mockups): faculty list first (tabs Faculty Load /
+  Subjects Without a Teacher), then one teacher (`?teacher=ID`) with Table View / Calendar View. The user
+  left the place of the suggestions to Claude but wanted a **table**: the "Subjects Without a Teacher" tab
+  (`schedUnassignedSuggestions()`: the model's pick first, else the lightest load; suggestions count against
+  each other so nobody passes the unit limit) + "Subjects <name> Can Take" on a teacher. Load stays in
+  **units** (the mockup said hrs); hours a week are shown beside it. See the README section "P12 layout".
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 

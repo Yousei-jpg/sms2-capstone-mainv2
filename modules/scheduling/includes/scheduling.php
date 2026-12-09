@@ -191,7 +191,7 @@ function schedStatusBadge(string $status): string
         'open' => 'info', 'submitted' => 'info',
         'pending' => 'warning', 'returned' => 'warning', 'maintenance' => 'warning', 'under repair' => 'warning',
         'closed' => 'muted', 'draft' => 'muted', 'not started' => 'muted', 'inactive' => 'muted',
-        'conflict' => 'danger',
+        'conflict' => 'danger', 'over the limit' => 'danger', 'limited' => 'warning', 'full' => 'info',
     ][strtolower($status)] ?? 'muted';
     return '<span class="badge-sms badge-sms--' . $tone . '">' . e($status) . '</span>';
 }
@@ -228,14 +228,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=19" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=20" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=12" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=11" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=12" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -313,10 +313,16 @@ function schedResultBadge(?array $check): string
     return $html;
 }
 
+/** A name without its title: 'Engr. Ramon Dela Cruz' => 'Ramon Dela Cruz'. */
+function schedPlainName(string $name): string
+{
+    return (string) preg_replace('/^(?:(?:Prof|Dr|Engr|Mr|Mrs|Ms|Atty)\.?\s+)+/i', '', trim($name));
+}
+
 /** Initials for a teacher's avatar: 'Engr. Ramon Dela Cruz' => 'RC'. */
 function schedInitials(string $name): string
 {
-    $plain = (string) preg_replace('/^(?:(?:Prof|Dr|Engr|Mr|Mrs|Ms|Atty)\.?\s+)+/i', '', trim($name));
+    $plain = schedPlainName($name);
     $words = preg_split('/\s+/', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     if ($words === []) {
         return '?';
@@ -425,7 +431,7 @@ function schedRenderWeekGrid(array $classes, array $availability, string $ariaLa
                     <?php foreach ($dayClasses as $c):
                         $t = $tone($c);
                         $line = $caption($c); ?>
-                        <span class="sched-week-class is-<?= e($t) ?><?= $laneCount > 1 ? ' is-narrow' : '' ?>"
+                        <span class="sched-week-class is-<?= e($t) ?><?= $laneCount > 1 ? ' is-narrow' : '' ?>"<?= isset($c['id']) ? ' data-row-id="' . (int) $c['id'] . '"' : '' ?>
                               style="top: <?= $pct(schedMinutes($c['start'])) ?>%; height: <?= round($pct(schedMinutes($c['end'])) - $pct(schedMinutes($c['start'])), 3) ?>%;
                                      left: calc(<?= round($c['lane'] / $laneCount * 100, 3) ?>% + 2px); width: calc(<?= round(100 / $laneCount, 3) ?>% - 4px)"
                               title="<?= e($c['subject'] . ' · ' . $c['section'] . ' · ' . $c['room'] . ' · ' . schedTimeRange($c['start'], $c['end'])) ?>">

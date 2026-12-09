@@ -325,16 +325,12 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 .sched-tl-key.is-approved { background: #16a34a; }
 .sched-tl-key.is-search { border: 2px dashed #16a34a; }
 
-/* Faculty load list (P12) */
-.sched-load-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-.sched-load-item { display: block; padding: 0.45rem 0.6rem; border-radius: 8px; color: inherit; text-decoration: none; font-size: 0.85rem; }
-.sched-load-item:hover { background: var(--sms-surface-muted); color: inherit; }
-.sched-load-item.is-selected { background: var(--sms-primary-xlight); }
+/* Faculty load bar (P12) */
 .sched-load-bar { display: block; height: 6px; border-radius: 99px; background: var(--sms-surface-muted); margin-top: 0.3rem; overflow: hidden; }
 .sched-load-bar > span { display: block; height: 100%; border-radius: 99px; background: #2563eb; }
 .sched-load-bar.is-full > span { background: #16a34a; }
 .sched-load-bar.is-over > span { background: #dc2626; }
-.sched-load-num.is-over { color: #dc2626; }
+.sched-load-bar.is-limited > span { background: #d97706; }
 
 /* Teacher week grid (P12) */
 .sched-week { display: grid; grid-template-columns: 3.6rem repeat(6, minmax(0, 1fr)); border: 1px solid var(--sms-border); border-radius: 10px; overflow: hidden; }
@@ -367,9 +363,6 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 .sched-avail-key.is-unavailable { background: rgba(239, 68, 68, 0.4); }
 .sched-avail-key.is-class-hard { border: 2px solid #dc2626; }
 
-/* Unassigned rows (P12) */
-.sched-unassigned { list-style: none; margin: 0 0 0.5rem; padding: 0; }
-.sched-unassigned li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.85rem; }
 .sched-table .badge-sms, .sched-table .sched-check-badge, .sched-table .sched-count-pill { white-space: nowrap; }
 #schedSectionList td:nth-child(3), #schedSectionList td:nth-child(4) { white-space: nowrap; }
 .sched-table .btn, .sched-sev { white-space: nowrap; }
@@ -828,3 +821,27 @@ a.sched-tab { text-decoration: none; }
 #schedRoster td { vertical-align: middle; }
 /* components.css caps form modals at 480px: the student's week needs the width. */
 #schedStudentModal .modal-dialog { width: min(1000px, calc(100vw - 2rem)); max-width: 1000px; }
+
+/* ---------------------------------------------------------------------------------------------
+   P12 Teacher Schedule Mapping (layout of 10 Dec 2026)
+   --------------------------------------------------------------------------------------------- */
+.sched-person-link { color: inherit; text-decoration: none; }
+.sched-person-link:hover .fw-semibold { color: var(--sms-primary); text-decoration: underline; }
+.sched-load-cell { min-width: 9rem; }
+.sched-load-cell .sched-load-bar { margin-top: 0; height: 8px; }
+.sched-sec-head dd .sched-load-bar { width: 6rem; }
+.sched-max-load { background: var(--sms-surface-muted); }
+#schedUnassignedList td:nth-child(2) { min-width: 11rem; }
+#schedUnassignedList td:nth-child(1), #schedUnassignedList td:nth-child(5) { white-space: nowrap; }
+.sched-assign-form .form-select { width: auto; max-width: 14rem; }
+#schedFacultyList td, #schedUnassignedList td, #schedClassList td, #schedCanTake td { vertical-align: middle; }
+.sched-seg-btn .sched-count-pill { margin-left: 0.15rem; }
+.sched-week-class.is-pointed { outline: 3px solid var(--sms-primary); outline-offset: 1px; z-index: 3; animation: sched-point 0.9s ease-in-out 2; }
+@keyframes sched-point { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .sched-week-class.is-pointed { animation: none; } }
+@media (max-width: 991.98px) {
+    #schedFacultyList { min-width: 54rem; }
+    #schedUnassignedList { min-width: 62rem; }
+    #schedClassList { min-width: 50rem; }
+    #schedCanTake { min-width: 44rem; }
+}

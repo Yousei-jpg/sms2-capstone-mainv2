@@ -28,7 +28,7 @@ Next: the back end (below), then the API connections.
 | `pages/time-block-customizer.php` | P08 Time Block Customizer |
 | `pages/room-management.php` | P09 Room Management |
 | `pages/section-assignment-tool.php` | P11 Section Assignment Tool: the section list, then one section with the tabs View Assign Table / View Students (edit / submit / return / student / Auto-Assign proposal modals) |
-| `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping (load bars, weekly grid over availability, unassigned rows) |
+| `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping: the faculty list (tabs Faculty Load / Subjects Without a Teacher, with a suggested teacher each), then one teacher with Table View / Calendar View |
 | `pages/conflict-checker.php` | P15 Conflict Checker (counters, filters, Resolve and Accept modals, Export CSV) |
 | `pages/room-availability-checker.php` | P16 Room Availability Checker (search, free rooms, room day view) |
 | `pages/submitted-drafts.php` | P20 Submitted Drafts (Staff: status tabs, officer comments, Returned to me) |
@@ -64,6 +64,7 @@ Next: the back end (below), then the API connections.
 | `includes/partials/term-deadlines.php` | Read-only "Term deadlines" card (Overview) |
 | `assets/css/scheduling.css` | Styles for every scheduling page |
 | `assets/js/scheduling.js` | Shared: preview forms, saving forms (check, confirm, post once), filters, search, CSV export, time-block overlap check, room drawer |
+| `assets/js/teacher-mapping.js` | P12: keeps the open tab in the address (`?view=`), points at a class in the Calendar View |
 | `assets/js/section-assignment.js` | P11: live conflict check (same rules as `schedCheckCandidate()`), edit row, subject ticks, submit for review, lock, Auto-Assign selection; posts with the database |
 | `assets/js/conflict-checker.js` | P15: Resolve and Accept modals; post with the database |
 | `assets/js/approval-queue.js` | P18: item details, sort, Approve selected, Return to Staff (with the database they post) |
@@ -310,7 +311,7 @@ Notes on the seventh slice:
 | `schedPrograms()`, `schedSubjects()`, `schedCurriculum()` | `scheduling_programs`, `scheduling_subjects` (+ `kind`, `room_type_id`, change 15–16), the subjects of the term's sections (`scheduling_section_subjects`; later the Curriculum module) |
 | `schedSectionRows()` | `scheduling_sections` (+ `assigned_staff_id`, change 18) + `scheduling_section_submissions` of the working version; `updated_at` = the latest of the rows' `updated_at`, the submission and the review (null while the section has no row) |
 | `schedSectionStudentRows()` | **No database version yet**: the roster belongs to the Enrollment module (integration phase). In database mode it returns null and P11 View Students says the list comes from Enrollment once connected; the Students column shows "— / max" |
-| `schedTeacherRows()` | `scheduling_faculty` (+ `title`, change 17), `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
+| `schedTeacherRows()` | `scheduling_faculty` (+ `title`, change 17; `employee_no` and `status` since 10 Dec 2026), `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
 | `schedScheduleRowsSource()` | `scheduling_schedule_entries` + `scheduling_schedule_entry_meetings` |
 | `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types`, `scheduling_schedules.last_conflict_check_at` (change 19) |
 | `schedAutoAssignProposal()` | `scheduling_solver_jobs` (job_type `auto_assign`, `result_payload`) + `scheduling_solver_job_sections` |
@@ -909,3 +910,44 @@ rows and not before its submission or review; enrolled ≤ max; unique 9-digit s
 each class taken is in that section's curriculum; regular students take the whole curriculum at home,
 irregular ones at least one class elsewhere; every schedule check recomputed; no class over its room's
 capacity; at least one clash shown.
+
+## P12 layout (10 Dec 2026)
+
+P12 was redone after the user's 3 mockups. Who can open it did not change (Academic Officer full; Admin and
+Super Admin view only).
+
+- **No `?teacher`: the faculty list.** Cards: faculty, available, limited or full, subjects without a
+  teacher. Tab *Faculty Load* (`?view=` empty): filters Academic Year, Department (`?dept=` preselects
+  it), Faculty (full-time / part-time), Program (programs whose sections have a subject the teacher can
+  teach: `schedTeacherPrograms()`), Status, the max load of the term (read only, set in Term Setup) and a
+  search (name, employee number, department); per teacher the avatar, name and employee number,
+  department, load bar (units of the term against the limit), maximum load, classes and hours a week in
+  the draft, status and the eye. Status (`schedTeacherLoadStatus()`): Unavailable (on leave or inactive),
+  Over the limit, Full, Limited (1 to `SCHED_LOAD_LIMITED_LEFT` = 5 units left), Available. The mockup
+  counted hours; the limit is in units (schema, P03), so the load stays in units and the hours are shown
+  beside it.
+- Tab *Subjects Without a Teacher* (`?view=unassigned`): one row per subject of a started section with no
+  teacher, the ones with a suggestion first. **Suggested teacher** (`schedUnassignedSuggestions()`): the
+  teacher-match model's candidate where it ranked the subject (marked AI, with the match % and terms taught),
+  else the active qualified teacher with the most units left (the lightest load, as Auto-Assign prefers).
+  The suggestions count against each other, so no teacher goes over the limit; the subjects the model
+  ranked go first, then those with the fewest qualified teachers. When nobody is left the row says why
+  (nobody qualified, or every qualified teacher full; the full list is the tooltip and the CSV). Academic
+  Officer: a teacher select (the suggestion picked; teachers with too few units left are greyed) and
+  Assign (`assign_teacher`, the step 3 handler: the time and room come from the live check), and
+  Auto-Assign teachers for a department. Export CSV.
+- **`?teacher=ID`: one teacher.** Header (name and employee number, department, classes, max load,
+  current load, weekly hours, status), tabs *Table View* (Assigned Classes: subject, section, day and time,
+  room, units, result, eye = the section in P11, calendar = show it in the Calendar View) and *Calendar View*
+  (`?view=calendar`: the week over the submitted availability and Faculty Management duties), Export (CSV
+  of the classes) and View conflicts. Under the table: the subjects without a teacher that this teacher is
+  qualified for, with Assign for the Academic Officer (off when the teacher is not active or has too few
+  units left). With the sample, a teacher's load counts classes outside the 19 sample sections, so a line
+  says when the listed units are fewer than the load (in database mode they are the same).
+- The teacher source now has `employee_no` and `status` (columns of `scheduling_faculty` since the first
+  schema; no migration needed).
+
+`tools/check-sample-data.php` check 22: employee numbers unique (EMP-0000), status valid; one suggestion per
+subject without a teacher, in the same order; only active qualified teachers; the model's pick used where it
+ranked the subject; nobody over the limit with every suggestion counted; "nobody" only when no qualified
+teacher has units left; the sample shows a model pick, a rule pick and a subject nobody can take.
