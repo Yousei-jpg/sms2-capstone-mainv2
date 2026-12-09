@@ -75,6 +75,7 @@ Next: the back end (below), then the API connections.
 | `tools/check-db-source.php` | Builds a scratch database, loads the sample, checks every `schedDbX()` against it and runs the step 3 handlers in rolled-back transactions (run by CI) |
 | `tools/fm-events.php` | Applies the waiting events from Faculty Management (`includes/fm-events.php`): leave, no-shows, faculty records, duties. CLI only, database mode; safe to run every minute (the worker runs it too) |
 | `includes/worker.php` | The job worker (API phase slices 4 and 5): one pass = Faculty Management events, jobs that stopped, queued jobs (Auto-Assign search, exam timetable, AI training), deadline reminders, e-mails of the notices |
+| `includes/bell.php` | The notices in the site's bell (header): `schedBellItems()` lists the signed-in user's `scheduling_notifications` (newest 20, batch key `schedule:<id>`), `schedBellMarkRead()` marks one read (only the recipient); called from `includes/notifications.php` |
 | `includes/notices.php` | E-mail of the notices (API phase slice 5): the waiting e-mails sent with the system mailer (retries, refusals, 7-day limit), the e-mail text and full links, the deadline reminders and who gets them |
 | `tools/worker.php` | Runs the worker: one pass, or `--every=60` until stopped. CLI only, database mode; one worker at a time |
 | `tools/cli-base.php` | Start of the CLI tools: 404 on the web, the site address for the links in notices, `config/config.php` |
@@ -983,3 +984,18 @@ Admin, Admin and Staff view only); the handlers did not change (`run_check`, `ap
   with a message, so *Apply fix* lands on the list with "Fix applied …".
 - With the database the fixes are worked out for the one conflict shown (`schedConflictFixes()`), not for
   every row of the list.
+
+## Notices in the bell (10 Dec 2026)
+
+Before this, the notices the handlers write (`schedNotifyUsers()`, `schedNotifyRoles()`, the worker, the
+deadline reminders) were only e-mailed and listed on the Faculty pages (P21, P22): the bell in the header
+read only the CRAD research notices, so Staff, the Academic Officer and the Admins saw nothing in the system.
+
+Now `includes/notifications.php` (the bell: `api/notifications.php`, polled every 15 s) adds
+`schedBellItems()` of `includes/bell.php`: the user's 20 newest `scheduling_notifications`, first in the
+list, with an icon per category, the title, the message (left out when it only repeats the title), the time
+and the link (`link_url`, else the Class Schedule overview). A click marks it read through the bell's own
+POST (`batch_key` = `schedule:<id>`): `is_read = 1`, `read_at = NOW()`, only for the recipient's own row.
+No migration: `is_read` and `read_at` are in the first schema. The file loads only `db()`, not the module,
+and a missing table or database leaves the rest of the bell working. With the sample data nothing is
+saved, so the bell has no Class Schedule notices.

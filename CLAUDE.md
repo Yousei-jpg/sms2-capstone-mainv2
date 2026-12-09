@@ -230,6 +230,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    and passes its own sender. **The five planned API slices are done.** Still to decide with the user:
    Enrollment and Curriculum events, the OR-Tools and Python (AI training) services, and the remaining
    previews (P14 Edit Slot, P19 old versions, P03 closed term, changes after publishing).
+   Bell (10 Dec 2026): the notices also show in the header bell for every role (`includes/bell.php`, hooked into
+   `includes/notifications.php`; click = read). Before, only e-mail and the Faculty pages showed them.
    Note: the committed dump `database/sms2_db.sql` holds SMTP settings (host, user, encrypted password);
    the user was told on 9 Dec 2026 to blank them there or change the mail password.
 

@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../modules/crad/config/config.php';
 require_once __DIR__ . '/../modules/crad/includes/chapter-evaluation-workflow.php';
+require_once __DIR__ . '/../modules/scheduling/includes/bell.php';
 
 function smsAssignmentNotificationEnsureSentSchema(PDO $crad): void
 {
@@ -362,6 +363,11 @@ function smsMarkCurrentUserSyntheticNotificationRead(string $batchKey): void
 {
     $batchKey = strtolower(trim($batchKey));
     if ($batchKey === '') {
+        return;
+    }
+
+    // Class Schedule notices (scheduling_notifications): only the recipient can mark one read.
+    if (schedBellMarkRead((int) ($_SESSION['user_id'] ?? 0), $batchKey)) {
         return;
     }
 
@@ -1002,6 +1008,7 @@ function smsNotificationPayloadForCurrentUser(): array
     }, $rows);
 
     return smsNotificationDedupe(array_merge(
+        schedBellItems((int) ($_SESSION['user_id'] ?? 0)),
         smsGrantProposalNotificationsPayload(12),
         smsCurrentUserAssignmentNotifications(8),
         $items,
