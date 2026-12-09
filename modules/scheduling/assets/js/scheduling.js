@@ -24,7 +24,10 @@
         el.appendChild(icon);
         el.appendChild(text);
         wrap.appendChild(el);
-        setTimeout(function () { el.remove(); }, 4500);
+        setTimeout(function () {
+            el.classList.add('is-leaving');
+            setTimeout(function () { el.remove(); }, 260);
+        }, 5000);
     }
     window.schedToast = toast;
 
