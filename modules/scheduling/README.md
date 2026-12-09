@@ -30,7 +30,7 @@ Next: the back end (below), then the API connections.
 | `pages/section-assignment-tool.php` | P11 Section Assignment Tool: the section list, then one section with the tabs View Assign Table / View Students (edit / submit / return / student / Auto-Assign proposal modals) |
 | `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping: the faculty list (tabs Faculty Load / Subjects Without a Teacher, with a suggested teacher each), then one teacher with Table View / Calendar View |
 | `pages/conflict-checker.php` | P15 Conflict Checker (list: four category cards, Run Full Check, filters, Findings table, Export CSV; `?conflict=ID`: clashing classes, Suggested Fixes table, Apply fix / Accept warning) |
-| `pages/room-availability-checker.php` | P16 Room Availability Checker (search, free rooms, room day view) |
+| `pages/room-availability-checker.php` | P16 Room Availability Checker (cards, Day / Time Block / Room Type / Building / Min Seats, every room with its status and details, Export CSV; `?room=CODE`: Weekly Use) |
 | `pages/submitted-drafts.php` | P20 Submitted Drafts (Staff: status tabs, officer comments, Returned to me) |
 | `pages/approval-queue.php` | P18 Approval Queue (tabs, waiting list, item details, Approve / Approve selected, Return to Staff modal) |
 | `pages/publish-schedule.php` | P19 Publish Schedule (5 readiness checks, timetable preview, version history, Confirm Publish modal) |
@@ -342,7 +342,7 @@ Notes on the seventh slice:
 | `schedTeacherNoticeRows()` | `scheduling_notifications` for the teacher |
 | `schedToday()`, `schedNow()`, `schedCurrentStaffName()` | `date('Y-m-d')`, `date('Y-m-d H:i')`, the signed-in user |
 
-The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedFreeRooms()`,
+The "derived" helpers below them (`schedSection()`, `schedRowCheck()`, `schedRoomStatuses()`,
 `schedUnassignedRows()`, `schedConflictCounts()`, `schedSectionCounts()`, `schedReviewItems()`,
 `schedPublishChecks()` …) only work on those arrays and can stay, or be
 replaced by SQL where that is faster.
@@ -999,3 +999,33 @@ POST (`batch_key` = `schedule:<id>`): `is_read = 1`, `read_at = NOW()`, only for
 No migration: `is_read` and `read_at` are in the first schema. The file loads only `db()`, not the module,
 and a missing table or database leaves the rest of the bell working. With the sample data nothing is
 saved, so the bell has no Class Schedule notices.
+
+## P16 layout (10 Dec 2026)
+
+P16 was redone after the user's 2 mockups. Who can open it did not change (Super Admin, Admin, Academic
+Officer full; Staff and Faculty view; the Registrar still cannot open it, although the mockup was drawn with
+the Registrar's sidebar).
+
+- **The table.** Cards: Rooms (that match the filters), Free, Occupied, Reserved ("… now" when the period is
+  now). Filters Day (Monday to Saturday, today marked), Time Block (*Now* = the current time, *Whole day*,
+  then each time range of the term's blocks with the days that use it), Room Type, Building, Min Seats, and
+  *Check Availability* (GET). Links from other pages that pass `from` / `to` still work (a range that is not
+  a block shows as "(asked)"); `type=any` = all types. One row per room: No, Room, Type, Capacity, Building
+  (name and floor), Status, Details, and the calendar button (Weekly Use). Export CSV.
+- **Status** (`schedRoomStatuses()`, a derived helper that replaced `schedFreeRooms()`): *Occupied* = a
+  schedule row of the room overlaps the period (draft, submitted, approved or published, so a room shown free
+  is free everywhere; details: time in red, section, subject, teacher, section status; up to 3, then "+N
+  more"); *Reserved* = a weekly special class (submitted or approved) holds it (details: time, subject,
+  kind, group, approved or waiting); *Maintenance* / *Inactive* = the room cannot be booked (until when, and
+  the note); else *Available* with the free window around the period. A one-date special class (today or
+  later) on that weekday is a note on the row ("Reserved on Sat, 22 Aug only"): the room is free the other
+  weeks. The mockup's "Reserved CRAD" (research defences) has no data source in this system yet.
+- **`?room=CODE`: Weekly Use.** *Back to Table* (keeps the filters), *Edit room* for the Admin roles, the room
+  facts and a Monday–Saturday grid (`schedRenderWeekGrid()`): blue = draft / submitted, green = approved,
+  amber dashed = weekly special class; the chosen day is highlighted. Below: one-date reservations and
+  *Show as a table*. A room under maintenance says its classes must move.
+
+`tools/check-sample-data.php` check 23: for every day and every block time (and the whole day) each room's
+state matches a plain search of the rows and special classes, the rows listed are all of them, and a free
+room's window holds no class and ends where a class starts or ends (or at campus hours); the sample shows a
+free, an occupied, a reserved and a closed room.

@@ -796,6 +796,66 @@ if (!array_filter($suggest, static fn(array $g): bool => $g['basis'] === 'ai') |
     $err('Suggestions: the sample should show a model pick, a rule pick and a subject nobody can take');
 }
 
+// 23. Room Availability Checker (P16): every room's state in every block time of every day agrees
+// with a plain search of the rows and the special classes.
+$seenStates = [];
+$periods = [[SCHED_CAMPUS_OPEN, SCHED_CAMPUS_CLOSE]];
+foreach (schedTimeBlocks() as $b) {
+    $periods[] = [$b['start_time'], $b['end_time']];
+}
+$allRows = schedScheduleRows();
+$specialAll = schedSpecialClasses();
+for ($d = 1; $d <= 6; $d++) {
+    foreach (array_unique($periods, SORT_REGULAR) as [$pf, $pt]) {
+        $hit = static fn(array $x): bool => in_array($d, $x['days'], true) && $x['start'] < $pt && $pf < $x['end'];
+        $states = schedRoomStatuses($d, $pf, $pt);
+        if (count($states) !== count(schedRooms())) {
+            $err("Room states $d $pf: not every room is listed");
+        }
+        foreach ($states as $r) {
+            $rowsHere = array_values(array_filter($allRows, static fn(array $x): bool => $x['room'] === $r['code'] && $hit($x)));
+            $weekly = array_filter($specialAll, static fn(array $x): bool => $x['room'] === $r['code'] && $x['date'] === null
+                && in_array($x['status'], ['submitted', 'approved'], true) && $x['start'] !== '' && $hit($x));
+            $want = match (true) {
+                $r['status'] !== 'available' => 'closed',
+                $rowsHere !== [] => 'occupied',
+                $weekly !== [] => 'reserved',
+                default => 'free',
+            };
+            $seenStates[$want] = true;
+            if ($r['state'] !== $want) {
+                $err("Room states: {$r['code']} on day $d $pf-$pt is {$r['state']}, should be $want");
+            }
+            if (count($r['rows']) !== count($rowsHere)) {
+                $err("Room states: {$r['code']} on day $d $pf-$pt lists " . count($r['rows']) . ' rows, the rows hold ' . count($rowsHere));
+            }
+            if ($r['state'] === 'free' && ($r['free_from'] > $pf || $r['free_to'] < $pt)) {
+                $err("Room states: {$r['code']} on day $d is free $pf-$pt but its window is {$r['free_from']}-{$r['free_to']}");
+            }
+            // The free window is as wide as it can be: no class inside it, a class (or campus hours) at each end.
+            if ($r['state'] === 'free') {
+                $dayRows = array_filter($allRows, static fn(array $x): bool => $x['room'] === $r['code'] && in_array($d, $x['days'], true));
+                foreach ($dayRows as $x) {
+                    if ($x['start'] < $r['free_to'] && $r['free_from'] < $x['end']) {
+                        $err("Room states: {$r['code']} on day $d: the free window {$r['free_from']}-{$r['free_to']} holds a class");
+                    }
+                }
+                if ($r['free_from'] !== SCHED_CAMPUS_OPEN && !in_array($r['free_from'], array_column($dayRows, 'end'), true)) {
+                    $err("Room states: {$r['code']} on day $d: the free window starts at {$r['free_from']}, where no class ends");
+                }
+                if ($r['free_to'] !== SCHED_CAMPUS_CLOSE && !in_array($r['free_to'], array_column($dayRows, 'start'), true)) {
+                    $err("Room states: {$r['code']} on day $d: the free window ends at {$r['free_to']}, where no class starts");
+                }
+            }
+        }
+    }
+}
+foreach (['free', 'occupied', 'reserved', 'closed'] as $st) {
+    if (!isset($seenStates[$st])) {
+        $err("Room states: the sample never shows a $st room");
+    }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

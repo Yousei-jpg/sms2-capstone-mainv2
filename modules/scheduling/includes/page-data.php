@@ -2091,39 +2091,57 @@ function schedRowsOn(int $day, ?int $teacherId = null, ?string $room = null, ?st
 }
 
 /**
- * Rooms free for the whole range on $day: type and seats must match and the
- * room must be available. Each result has the free window around the range.
+ * The state of every room in a period of one weekday (P16 Room Availability Checker):
+ * $day 1–6, $from–$to (HH:MM, $to later than $from). Rooms in schedRooms() order, each with:
+ *   state      free | occupied | reserved | closed (maintenance or inactive)
+ *   rows       its schedule rows overlapping the period (draft, submitted, approved and published
+ *              rows alike, so a room shown free is free everywhere in the term)
+ *   reserved   weekly special classes (submitted or approved) of the room overlapping the period
+ *   dated      one-date special classes (submitted or approved, today or later) on this weekday
+ *              that overlap the period: the room is free on the other weeks, so they are a note
+ *   free_from, free_to  the free window around the period (free rooms)
  */
-function schedFreeRooms(int $day, string $from, string $to, ?string $roomType, int $minSeats): array
+function schedRoomStatuses(int $day, string $from, string $to): array
 {
     $a = schedMinutes($from);
     $b = schedMinutes($to);
+    $overlaps = static fn(string $s, string $e): bool => schedMinutes($s) < $b && $a < schedMinutes($e);
+    $specials = array_filter(schedSpecialClasses(), static fn(array $c): bool =>
+        in_array($c['status'], ['submitted', 'approved'], true) && $c['room'] !== null && $c['start'] !== ''
+        && in_array($day, $c['days'], true) && ($c['date'] === null || $c['date'] >= schedToday()));
     $out = [];
     foreach (schedRooms() as $room) {
-        if ($room['status'] !== 'available' || $room['capacity'] < $minSeats
-            || ($roomType !== null && $roomType !== '' && $room['room_type'] !== $roomType)) {
-            continue;
-        }
         $winStart = schedMinutes(SCHED_CAMPUS_OPEN);
         $winEnd = schedMinutes(SCHED_CAMPUS_CLOSE);
-        $busy = false;
+        $rows = [];
         foreach (schedRowsOn($day, null, $room['code']) as $r) {
-            $s = schedMinutes($r['start']);
-            $e = schedMinutes($r['end']);
-            if ($s < $b && $a < $e) {
-                $busy = true;
-                break;
-            }
-            if ($e <= $a) {
-                $winStart = max($winStart, $e);
-            }
-            if ($s >= $b) {
-                $winEnd = min($winEnd, $s);
+            if ($overlaps($r['start'], $r['end'])) {
+                $rows[] = $r;
+            } elseif (schedMinutes($r['end']) <= $a) {
+                $winStart = max($winStart, schedMinutes($r['end']));
+            } else {
+                $winEnd = min($winEnd, schedMinutes($r['start']));
             }
         }
-        if (!$busy) {
-            $out[] = $room + ['free_from' => schedHm($winStart), 'free_to' => schedHm($winEnd)];
+        $reserved = [];
+        $dated = [];
+        foreach ($specials as $c) {
+            if ($c['room'] === $room['code'] && $overlaps($c['start'], $c['end'])) {
+                if ($c['date'] === null) {
+                    $reserved[] = $c;
+                } else {
+                    $dated[] = $c;
+                }
+            }
         }
+        $state = match (true) {
+            $room['status'] !== 'available' => 'closed',
+            $rows !== [] => 'occupied',
+            $reserved !== [] => 'reserved',
+            default => 'free',
+        };
+        $out[] = $room + ['state' => $state, 'rows' => $rows, 'reserved' => $reserved, 'dated' => $dated,
+                          'free_from' => schedHm($winStart), 'free_to' => schedHm($winEnd)];
     }
     return $out;
 }
