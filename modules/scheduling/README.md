@@ -1082,3 +1082,23 @@ open it did not change (Super Admin and Admin full, Academic Officer view).
   the full width. The mockup's "Owner" column heading is read as Days; its counts (All 38 …) were
   examples: the page counts the term's blocks.
 - The overlap message names the days ("No overlap with other Tue/Thu blocks") instead of "the chosen days".
+
+## P13 layout (10 Dec 2026)
+
+P13 was rearranged after the user's mockup (the Staff view); the data, the live check and the handlers did not
+change, and who can open it did not change (Academic Officer full, Staff draft, Super Admin and Admin view).
+
+- One column: the **New Special Class** form (or, when a request is open and cannot be edited, its detail)
+  across the page on top, then **My Requests** (Staff) / **Requests** (others) as a full-width table
+  (Request, Type, Status).
+- The form has three columns on wide screens: Class type, Subject, For (a section, or irregular students);
+  Students, Teacher (its load note), Room (*Find a free room*); Meets, Time block, Date or the term's dates;
+  then Reason. The mockup has no *For* and no *Meets*; both stay, since a class for a section takes the
+  section's size and a make-up meets once. The mockup's *Edit list* under Students has no data source
+  (students are not stored per request until the Enrollment integration): the names go in the attached file.
+- The **live conflict check** stays under Reason (the mockup leaves it out): it is the process step that keeps
+  a hard conflict from being submitted.
+- Staff's button reads **Submit for Review** (the mockup's words; it was "Submit for Approval"); the
+  Academic Officer's still reads *Approve and add*.
+- The request detail is a label / value table (like P17). Staff no longer see "Open in the Approval Queue"
+  as plain text (they cannot open that page); they keep *View in Submitted Drafts*.

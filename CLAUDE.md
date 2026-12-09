@@ -160,6 +160,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   modal (qualified teachers free or Unavailable + why, load, Pick; other free teachers; Assign and Notify).
 - P08 layout (decided 10 Dec 2026, from the user's mockup): Add Time Block on top across the page (code, start, end, use;
   days + buttons below), then the day-pattern chips, then the full-width table. Start / End stay time lists.
+- P13 layout (decided 10 Dec 2026, from the user's mockup): form across the page on top (3 columns), requests table below;
+  For, Meets and the live conflict check kept (process); Staff button "Submit for Review"; detail as a table.
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 
