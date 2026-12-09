@@ -781,11 +781,12 @@ function schedAvailabilitySubmissionRows(): array
  * Non-teaching duties from Faculty Management (Schedule Assignment). They are
  * locked on the availability grid and no class may be placed on them.
  * teacher id => [[days, start, end, label]]
+ * Database: the open term's duties that duty.updated keeps (scheduling_faculty_duties).
  */
 function schedFacultyDutyRows(): array
 {
     if (schedUsesDatabase()) {
-        return []; // Faculty Management sends the duties in the API phase (integration events).
+        return schedDbFacultyDutyRows();
     }
     return [
         1 => [[[5], '15:00', '17:00', 'Consultation']],
@@ -796,6 +797,7 @@ function schedFacultyDutyRows(): array
  * Absences received from other modules (scheduling_absence_requests): approved
  * leave (leave.approved from Faculty Management) and missed classes
  * (attendance.no_show). date = first day, date_to = last day (same day for one day).
+ * entry_id = the one class a no-show is about (null for leave: every class on those days).
  * substitutes = 'Y-m-d:row id' => substitute teacher id (one class on one date).
  * The status (pending until every class is covered) is worked out in schedAbsences().
  * Database: absences that touch the open term's class dates (cancelled ones left out).
@@ -806,12 +808,12 @@ function schedAbsenceRows(): array
         return schedDbAbsenceRows();
     }
     return [
-        401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'date_to' => '2026-08-26', 'half_day' => null, 'source' => 'leave',
+        401 => ['teacher_id' => 1, 'date' => '2026-08-26', 'date_to' => '2026-08-26', 'half_day' => null, 'source' => 'leave', 'entry_id' => null,
                 'category' => 'Official business', 'received_at' => '2026-07-20 09:02', 'approved_at' => '2026-07-20 09:02', 'substitutes' => []],
-        402 => ['teacher_id' => 7, 'date' => '2026-08-27', 'date_to' => '2026-08-28', 'half_day' => null, 'source' => 'leave',
+        402 => ['teacher_id' => 7, 'date' => '2026-08-27', 'date_to' => '2026-08-28', 'half_day' => null, 'source' => 'leave', 'entry_id' => null,
                 'category' => 'Personal leave', 'received_at' => '2026-07-18 15:40', 'approved_at' => '2026-07-18 15:40',
                 'substitutes' => ['2026-08-28:173' => 2]],
-        403 => ['teacher_id' => 8, 'date' => '2026-08-29', 'date_to' => '2026-08-29', 'half_day' => null, 'source' => 'leave',
+        403 => ['teacher_id' => 8, 'date' => '2026-08-29', 'date_to' => '2026-08-29', 'half_day' => null, 'source' => 'leave', 'entry_id' => null,
                 'category' => 'Official business', 'received_at' => '2026-07-14 11:20', 'approved_at' => '2026-07-14 11:20',
                 'substitutes' => ['2026-08-29:177' => 9]],
     ];
@@ -2050,7 +2052,8 @@ function schedAbsencesFrom(array $absenceRows, array $scheduleRows, array $teach
         foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
             $day = (int) date('N', strtotime($date));
             foreach ($scheduleRows as $r) {
-                if ($r['teacher_id'] !== $a['teacher_id'] || !in_array($day, $r['days'], true)) {
+                if ($r['teacher_id'] !== $a['teacher_id'] || !in_array($day, $r['days'], true)
+                    || (($a['entry_id'] ?? null) !== null && $r['id'] !== $a['entry_id'])) {
                     continue;
                 }
                 $key = $date . ':' . $r['id'];
@@ -2096,7 +2099,7 @@ function schedTeacherWeek(int $teacherId, string $monday): array
             }
             $item = $r + ['date' => $date, 'day' => $d, 'kind' => 'class', 'absence' => null, 'substitute' => null];
             $item['days'] = [$d];
-            if (isset($absenceByDate[$date])) {
+            if (isset($absenceByDate[$date]) && (($absenceByDate[$date]['entry_id'] ?? null) === null || $absenceByDate[$date]['entry_id'] === $r['id'])) {
                 $a = $absenceByDate[$date];
                 $item['kind'] = 'leave';
                 $item['absence'] = $a;

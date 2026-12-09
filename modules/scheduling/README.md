@@ -71,6 +71,7 @@ Next: the back end (below), then the API connections.
 | `assets/js/exam-timetable.js` | P14: Edit Slot live check (section, room, proctor, seats, exams per day) |
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 | `tools/check-db-source.php` | Builds a scratch database, loads the sample, checks every `schedDbX()` against it and runs the step 3 handlers in rolled-back transactions (run by CI) |
+| `tools/fm-events.php` | Applies the waiting events from Faculty Management (`includes/fm-events.php`): leave, no-shows, faculty records, duties. CLI only, database mode; safe to run every minute |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
 (read by `getVisibleModules()` in `includes/authentication.php`).
@@ -162,8 +163,8 @@ Done: `schedCurrentTerm()`, `schedTerms()`, `schedTermDeadlines()` (status from 
 `schedScheduleRowsSource()`, `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()`,
 `schedAvailabilitySubmissionRows()`, `schedPublishedVersions()`, and `schedCurrentStaffName()` (the
 signed-in user's full name); third slice: `schedSpecialClassRows()`, `schedAbsenceRows()`,
-`schedCurrentTeacherId()`, `schedTeacherNoticeRows()`, and `schedFacultyDutyRows()` (empty in database
-mode until Faculty Management sends duties in the API phase); fourth slice: `schedCloneSource()`,
+`schedCurrentTeacherId()`, `schedTeacherNoticeRows()`, and `schedFacultyDutyRows()` (in database mode
+the duties that Faculty Management sends with `duty.updated`, API phase slice 2); fourth slice: `schedCloneSource()`,
 `schedLastClone()`, `schedExamPeriods()`, `schedExamJob()` and `schedCalendarFeed()`.
 `schedExamTimetable()` stays derived (worked out from the rows) until the exam solver saves its result.
 Fifth slice: `schedSetupChecklist()`, `schedAutoAssignProposal()`, and the Super Admin dashboard's
@@ -173,7 +174,8 @@ Fifth slice: `schedSetupChecklist()`, `schedAutoAssignProposal()`, and the Super
 `schedAiModels()`, `schedAiModelDetails()`, `schedAiTrainingJobs()`, `schedSectionForecast()`,
 `schedReturnRiskScores()`, `schedTeacherSuggestions()` and `schedTeacherMatchBest()`. **Every source now
 has a database version** (step 2 is complete). What stays empty in database mode until the API phase:
-Faculty Management duties, suggested conflict fixes, and the Train form's data choices.
+suggested conflict fixes and the Train form's data choices (Faculty Management duties arrive since
+slice 2).
 
 Notes on the second slice:
 
@@ -302,7 +304,7 @@ Notes on the seventh slice:
 | `schedPublishedVersions()` | `scheduling_schedules` where `status` is published or archived |
 | `schedCurrentTeacherId()` | `scheduling_faculty` where `user_id` = the signed-in user |
 | `schedAvailabilitySubmissionRows()` | `scheduling_availability_submissions` + `scheduling_subject_preferences` (rank order) |
-| `schedFacultyDutyRows()` | Faculty Management → Schedule Assignment (non-teaching duties, read only) |
+| `schedFacultyDutyRows()` | `scheduling_faculty_duties` of the open term: the copy of Faculty Management's non-teaching duties that `duty.updated` keeps (change 24) |
 | `schedAbsenceRows()` | `scheduling_absence_requests` (`date_from` … `date_to`) + `scheduling_substitutions` (key = class date + meeting) |
 | `schedCloneSource()`, `schedLastClone()` | COUNT(*) over the source term's `scheduling_schedule_entries`; `scheduling_schedules.cloned_from_schedule_id` |
 | `schedExamPeriods()`, `schedExamJob()` | `scheduling_exam_periods`, `scheduling_solver_jobs` (job_type `exam_timetable`) |
@@ -409,6 +411,16 @@ Three dashboard values need history the tables did not keep. Safe to run again; 
 23. `scheduling_ai_predictions.target_type`: add `'section_subject'`. The teacher-match model ranks
     teachers for an empty row, a section's subject with no schedule entry yet, so the prediction points at
     `scheduling_section_subjects`.
+
+### Events from Faculty Management (migration `database/2026-12-09-scheduling-faculty-events.sql`)
+
+24. New table `scheduling_faculty_duties` (teacher, term, day, start, end, duty type, Faculty Management's
+    duty id, received at): the non-teaching duties `duty.updated` sends, one row per day. Faculty
+    Management owns them; each event replaces the teacher's duties for that term.
+25. `scheduling_absence_requests.meeting_id` (FK `scheduling_schedule_entry_meetings`; required for
+    `no_show`, empty for leave): a no-show is one missed class, not the whole day.
+26. `sys_integration_event_deliveries.last_error`: why the last try of an event failed, so the sender can
+    fix it.
 
 ## Back-end phase, step 3: saving forms
 
@@ -663,3 +675,30 @@ Make link / Reset link it opens Google Calendar with the `webcal://` link; other
 so it works on the live site, not on `localhost`. `tools/check-db-source.php` adds 5 checks (the source
 pair, the lookup with good and bad tokens, reset / revoked / inactive, "last used", proctor duties after
 Publish Exams).
+
+Slice 2 (9 Dec 2026): **events from Faculty Management.** `includes/fm-events.php` reads the five events
+of the integration design from `sys_integration_events` and keeps one row per event in
+`sys_integration_event_deliveries` (consumer `scheduling`). Run it with
+`php modules/scheduling/tools/fm-events.php` (database mode; for example every minute from Windows Task
+Scheduler or cron; the job worker of slice 4 will call it too). Payloads (`faculty_id` = the id of
+`scheduling_faculty`, the one faculty record):
+
+| Event | Payload | What Class Scheduling does |
+|---|---|---|
+| `leave.approved` | `leave_id`, `faculty_id`, `date_from`, `date_to`, `half_day` (none / am / pm, one day only), `category` (sick / official / personal / other) | An absence to cover in P17 (source leave); the Academic Officer is told when it touches the open term |
+| `leave.cancelled` | `leave_id` | The absence is cancelled; substitutes of classes still to come are taken off and told, the Academic Officer too (past ones stay) |
+| `attendance.no_show` | `faculty_id`, `meeting_id`, `class_date`, `attendance_id` (optional) | One missed class of the published schedule to cover in P17 (only that class, not the whole day; nothing when the teacher was on approved leave) |
+| `faculty.updated` | `faculty_id` and any of `status` (active / on_leave / inactive), `unit_limit` (null = the term limit), `department` (code or name), `qualified_subjects` (codes) | The teacher's record is updated and the draft is checked again; an inactive or on-leave teacher's classes are flagged in P15 ("… is on leave") |
+| `duty.updated` | `faculty_id`, `term_id`, `duties`: [{`day` 1–7, `start`, `end`, `type`, `duty_id`}] | Replaces the teacher's duties for that term (an empty list removes them): locked hours in P23, "Teacher not available" in P11 and P15, and the P13 and P17 checks |
+
+Each event runs in its own transaction and is applied once (the same event, or the same leave again,
+changes nothing). An event that cannot be used (unknown teacher, bad dates, unknown subject, …) is marked
+`failed` with the reason in `last_error` and is not tried again; any other error is tried again, at most
+5 times. Each applied or failed event is written to the audit log (user "Faculty Management"). A teacher
+with duties but no submitted hours counts as available except on the duties
+(`schedCheckAvailability()`), so the duties alone never make every class "outside the hours". The P13
+and P17 server checks now read the duties too. `tools/check-db-source.php` loads the sample duties
+(source pair `schedFacultyDutyRows()`; the "no duties" adjustments are gone) and adds 12 checks: each
+event, the repeats, the refusals with their reasons, the retries, and the no-show of one class.
+Not done here: a leave covering the whole term does not set the teacher to on leave by itself (Faculty
+Management sends `faculty.updated` for that).

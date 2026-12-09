@@ -291,6 +291,7 @@ function sms2SchedulingMigrations(): array
         '2026-12-08-scheduling-db-source-columns' => 'Class Schedule columns the pages read',
         '2026-12-08-scheduling-history-tables' => 'Class Schedule history the dashboards read',
         '2026-12-08-scheduling-ai-prediction-target' => 'Class Schedule teacher-match predictions for empty rows',
+        '2026-12-09-scheduling-faculty-events' => 'Class Schedule events from Faculty Management',
     ];
 }
 

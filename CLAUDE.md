@@ -146,7 +146,7 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    Staff name. The second slice needed 5 more columns: `database/2026-12-08-scheduling-db-source-columns.sql`
    (README changes 15–19), applied to the local `sms2_db` on 8 Dec 2026 (backup in `storage/backups/`).
    Third slice: special classes, absences and substitutions, current teacher,
-   notices (Faculty Management duties are empty in database mode until the API phase). Fourth slice:
+   notices (Faculty Management duties arrive with `duty.updated` since API slice 2). Fourth slice:
    cloning, exams (the exam timetable stays derived), calendar link. Fifth slice: setup checklist,
    Auto-Assign proposal, the Super Admin dashboard's sign-in / audit / account sources. Sixth slice:
    room closure history, room use of closed terms, return stats; they need
@@ -182,6 +182,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    (1) calendar feed, (2) Faculty Management events in, (3) live checks as server calls, (4) job worker,
    (5) e-mail notices. Slice 1 done: `ics.php` + `includes/feed.php` (token hash lookup, 404 for any bad
    link, last used), proctor duties in the feed (`schedProctorDuties()`), P25 Add to Google Calendar real.
+   Slice 2 done (9 Dec 2026): `includes/fm-events.php` + `tools/fm-events.php` (CLI, run on a schedule) apply
+   leave.approved / leave.cancelled / attendance.no_show / faculty.updated / duty.updated from
+   `sys_integration_events` (one delivery row each, failed with `last_error` or retried up to 5 times);
+   needs `database/2026-12-09-scheduling-faculty-events.sql` (README changes 24–26: duties table, no-show
+   meeting, last_error), applied to the local `sms2_db` on 9 Dec 2026 (backup in `storage/backups/`).
+   Faculty Management itself does not send these events yet (its module is front end only).
 
 ## Then: back-end phase
 

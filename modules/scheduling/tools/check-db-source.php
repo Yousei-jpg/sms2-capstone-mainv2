@@ -112,6 +112,7 @@ $pairs = [
     'schedCurriculum' => 'schedDbCurriculum',
     'schedSectionRows' => 'schedDbSectionRows',
     'schedTeacherRows' => 'schedDbTeacherRows',
+    'schedFacultyDutyRows' => 'schedDbFacultyDutyRows',
     'schedScheduleRowsSource' => 'schedDbScheduleRowsSource',
     'schedConflictRows' => 'schedDbConflictRows',
     'schedConflictTypes' => 'schedDbConflictTypes',
@@ -373,6 +374,15 @@ foreach (schedTeacherRows() as $id => $t) {
 }
 $insert('scheduling_faculty', ['id' => 99, 'employee_no' => 'T-099', 'title' => 'Mr.', 'first_name' => 'Old', 'last_name' => 'Teacher',
                                'department_id' => $deptId['General Education'], 'status' => 'inactive']);
+// Faculty Management duties (as duty.updated keeps them): one row per day.
+foreach (schedFacultyDutyRows() as $tid => $duties) {
+    foreach ($duties as [$days, $start, $end, $label]) {
+        foreach ($days as $day) {
+            $insert('scheduling_faculty_duties', ['faculty_id' => $tid, 'term_id' => $current['id'], 'day_of_week' => $day,
+                                                  'start_time' => $start, 'end_time' => $end, 'duty_type' => $label]);
+        }
+    }
+}
 
 // Schedule rows with one meeting per day of their block.
 $blockByLabel = array_column(schedTimeBlockRows(), null, 'label');
@@ -1307,16 +1317,14 @@ $act('P09 Add room: an empty floor is the 1st floor',
 // (includes/actions-assign.php and the conflict check of includes/conflict-check.php)
 
 // The check reads the same data from the database as from the sample. Stated adjustments: the
-// database counts the units of its own rows (the sample's loads are term-wide totals), Faculty
-// Management duties reach the database in the API phase, qualified subjects are compared sorted,
-// and the inactive room named only by a cloning review row is left out (as for schedRoomRows).
+// database counts the units of its own rows (the sample's loads are term-wide totals), qualified
+// subjects are compared sorted, and the inactive room named only by a cloning review row is left out (as for schedRoomRows).
 $checkSample = schedCheckDataSample();
 foreach ($checkSample['teachers'] as $tid => &$t) {
     $t['load_units'] = 0.0;
     foreach ($checkSample['rows'] as $r) {
         $t['load_units'] += $r['teacher_id'] === $tid ? $r['units'] : 0.0;
     }
-    $t['availability'] = schedTeacherRows()[$tid]['availability'];
     sort($t['subjects']);
 }
 unset($t);
@@ -1664,12 +1672,11 @@ $_SESSION = [];
 
 // The special class check reads the same from the database as from the sample, for every
 // request and every teacher, time block, room and date tried. Stated adjustments: the loads
-// and availability of the slice 2 comparison, no Faculty Management duties, and the section
+// and availability of the slice 2 comparison, and the section
 // named only by a special class (outside the sample's slice) exists in the database.
 $dbCtx = schedSpecialCheckContextDb();
 $adjCtx = schedSpecialCheckContext();
 $adjCtx['teachers'] = $checkSample['teachers'];
-$adjCtx['duties'] = [];
 $adjCtx['sections'] = $dbCtx['sections'];
 $specialDiff = '';
 $specialCases = 0;
@@ -2121,10 +2128,9 @@ $say($uploads === ['none', 'ok: petition _signed_.png', 'refused: Attach a PDF, 
     json_encode($uploads));
 
 // P17: the free check and the suggestions read the same from the database as from the sample, for
-// every class of every absence and every teacher (stated adjustments: no Faculty Management duties,
-// and the loads of the slice 2 comparison: the database counts the units of its own rows).
+// every class of every absence and every teacher (stated adjustment: the loads of the slice 2
+// comparison: the database counts the units of its own rows).
 $subSample = schedSubstituteContext();
-$subSample['duties'] = [];
 foreach ($subSample['teachers'] as $tid => &$t) {
     $t['load_units'] = $checkSample['teachers'][$tid]['load_units'] ?? $t['load_units'];
 }
@@ -2154,7 +2160,7 @@ $classFields = array_flip(['id', 'key', 'date', 'start', 'end', 'subject', 'sect
 $absView = static fn(array $list): array => array_map(static fn(array $a): array => ['classes' => array_map(
     static fn(array $c): array => array_intersect_key($c, $classFields), $a['classes'])] + $a, $list);
 $say($subDiff === '' && $absView($subSample['absences']) == $absView($subDb['absences']),
-    "schedSubstituteContextDb() gives the substitute check the same data as the sample ($subCases cases)", $subDiff ?: 'the absences differ');
+    "schedSubstituteContextDb() gives the substitute check the same data as the sample ($subCases cases)", $subDiff !== '' ? $subDiff : ($absView($subSample['absences']) == $absView($subDb['absences']) ? '' : 'the absences differ'));
 
 $abs401 = $subDb['absences'][401];
 $coverIn = static fn(int $absence, string $key, int $teacher): array => ['absence' => (string) $absence, 'class' => $key, 'teacher' => (string) $teacher];
@@ -2529,6 +2535,213 @@ $act('Feed: after the exams are published, each proctor\'s duties are in their f
     },
     static fn($r): bool => $r === [$examTt['sittings'], true]);
 $_SESSION = [];
+
+// ---------------------------------------------------------------- API phase, slice 2: events from Faculty Management
+// (includes/fm-events.php). Each test writes events to sys_integration_events and runs the
+// consumer inside the rolled-back transaction (it then uses savepoints).
+require_once __DIR__ . '/../includes/fm-events.php';
+$fmEvent = static function (string $type, array|string $payload, string $at = '2026-07-20 09:05:00'): int {
+    return schedDbInsert('sys_integration_events', [
+        'event_type' => $type, 'source_module' => 'faculty', 'aggregate_type' => explode('.', $type)[0],
+        'aggregate_id' => is_array($payload) ? (int) ($payload['faculty_id'] ?? 0) : 0,
+        'payload' => is_array($payload) ? json_encode($payload) : $payload, 'created_at' => $at,
+    ]);
+};
+$delivery = static function (int $id): ?array {
+    $d = schedDbRow('SELECT status, attempts, last_error FROM sys_integration_event_deliveries WHERE event_id = ? AND consumer_module = ?',
+        [$id, SCHED_EVENT_CONSUMER]);
+    return $d === null ? null : ['status' => (string) $d['status'], 'attempts' => (int) $d['attempts'], 'last_error' => $d['last_error']];
+};
+$aoNotices = static fn(string $like): int => (int) schedDbRow(
+    "SELECT COUNT(*) AS n FROM scheduling_notifications n JOIN users u ON u.id = n.recipient_user_id
+      WHERE u.role_key = 'academic_officer' AND n.title LIKE ?", [$like])['n'];
+$openOf = static fn(string $type, string $where, array $params = []): array => schedDbRows(
+    "SELECT c.entry_id, c.detail FROM scheduling_conflicts c JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+      WHERE c.conflict_type_code = ? AND c.status = 'open' AND e.schedule_id = ? AND $where ORDER BY c.entry_id",
+    array_merge([$type, schedDbScheduleId()], $params));
+$absencesDb = static fn(): array => schedAbsencesFrom(schedDbAbsenceRows(), schedScheduleRows(), schedTeacherRows());
+$weekAll = [1, 2, 3, 4, 5, 6, 7];
+$say(schedCheckAvailability([], []) === [] && schedCheckAvailability([], [[[7], '08:00', '09:00', 'Office hours']])
+        === [[$weekAll, '00:00', '24:00', 'available'], [[7], '08:00', '09:00', 'unavailable']],
+    'schedCheckAvailability(): a teacher with duties but no submitted hours is available except on the duties');
+
+$act('Faculty Management events: none waiting = nothing done; events of other types (Class Scheduling\'s own) are left alone',
+    static function () use ($fmEvent) {
+        $fmEvent('schedule.published', ['schedule_id' => 1]);
+        return [schedFmConsume(), (int) schedDbRow('SELECT COUNT(*) AS n FROM sys_integration_event_deliveries')['n']];
+    },
+    static fn($r): bool => $r === [[], 0]);
+$act('leave.approved: an absence to cover in P17 (teacher 1, Thu 3 Sep: 2 classes), the Academic Officer is told; the event again and a repeat of the leave change nothing',
+    static function () use ($fmEvent, $delivery, $aoNotices, $absencesDb) {
+        $e1 = $fmEvent('leave.approved', ['leave_id' => 'LV-9001', 'faculty_id' => 1, 'date_from' => '2026-09-03', 'date_to' => '2026-09-03',
+                                          'half_day' => 'none', 'category' => 'sick']);
+        $first = schedFmConsume();
+        $again = schedFmConsume();
+        $e2 = $fmEvent('leave.approved', ['leave_id' => 'LV-9001', 'faculty_id' => 1, 'date_from' => '2026-09-03', 'date_to' => '2026-09-03', 'category' => 'sick']);
+        $repeat = schedFmConsume();
+        $abs = array_values(array_filter($absencesDb(), static fn(array $a): bool => $a['date'] === '2026-09-03'));
+        return [array_column($first, 'status'), $again, array_column($repeat, 'status'), (string) ($repeat[0]['note'] ?? ''), count($abs),
+                $abs[0]['category'] ?? '', array_column($abs[0]['classes'] ?? [], 'id'), $abs[0]['status'] ?? '', $abs[0]['received_at'] ?? '',
+                $delivery($e1), $delivery($e2)['status'] ?? '', $aoNotices('% is on leave Thu 3 Sep'),
+                (int) schedDbRow("SELECT COUNT(*) AS n FROM scheduling_absence_requests WHERE fms_ref = 'LV-9001'")['n']];
+    },
+    static fn($r): bool => $r[0] === ['done'] && $r[1] === [] && $r[2] === ['done'] && str_contains($r[3], 'received before')
+        && $r[4] === 1 && $r[5] === 'Sick leave' && $r[6] === [103, 113] && $r[7] === 'pending' && $r[8] === '2026-07-20 09:05'
+        && $r[9] === ['status' => 'done', 'attempts' => 1, 'last_error' => null] && $r[10] === 'done' && $r[11] === $aoCount && $r[12] === 1);
+$act('leave.approved that cannot be used (unknown teacher, dates, half day, category, no leave_id, not an object) is failed with the reason, not tried again, nothing added',
+    static function () use ($fmEvent, $delivery) {
+        $base = ['leave_id' => 'LV-9100', 'faculty_id' => 1, 'date_from' => '2026-09-03', 'date_to' => '2026-09-03', 'category' => 'sick'];
+        $ids = [
+            $fmEvent('leave.approved', ['faculty_id' => 4242] + $base),
+            $fmEvent('leave.approved', ['date_from' => '2026-09-04'] + $base),
+            $fmEvent('leave.approved', ['date_to' => '2026-09-04', 'half_day' => 'am'] + $base),
+            $fmEvent('leave.approved', ['category' => 'vacation'] + $base),
+            $fmEvent('leave.approved', ['date_from' => '2026-02-30'] + $base),
+            $fmEvent('leave.approved', array_diff_key($base, ['leave_id' => 1])),
+            $fmEvent('leave.approved', '"approved"'),
+        ];
+        $run = schedFmConsume();
+        return [array_column($run, 'status'), array_map(static fn(int $id): string => (string) $delivery($id)['last_error'], $ids), schedFmConsume(),
+                (int) schedDbRow("SELECT COUNT(*) AS n FROM scheduling_absence_requests WHERE fms_ref = 'LV-9100'")['n']];
+    },
+    static fn($r): bool => $r[0] === array_fill(0, 7, 'failed') && $r[2] === [] && $r[3] === 0
+        && $r[1][0] === 'Faculty 4242 is not in Class Scheduling.' && $r[1][1] === 'date_to is before date_from.'
+        && str_starts_with($r[1][2], 'A half-day leave is one day') && str_starts_with($r[1][3], 'category must be one of sick, official, personal, other')
+        && $r[1][4] === 'date_from is missing or not a date (YYYY-MM-DD).' && $r[1][5] === 'leave_id is missing or longer than 40 characters.'
+        && $r[1][6] === 'The payload is not a JSON object.');
+$act('An event that fails for another reason (e.g. a lost connection) is tried again, at most 5 times; one still pending is then done normally',
+    static function () use ($fmEvent, $delivery) {
+        $id = $fmEvent('leave.cancelled', ['leave_id' => 'LV-NONE']);
+        $statuses = [];
+        for ($i = 0; $i < SCHED_EVENT_MAX_ATTEMPTS; $i++) {
+            $statuses[] = schedFmRecordFailure($id, false, 'Error: lost connection');
+        }
+        $id2 = $fmEvent('leave.cancelled', ['leave_id' => 'LV-NONE-2']);
+        schedFmRecordFailure($id2, false, 'Error: lost connection');
+        return [$statuses, $delivery($id), schedFmConsume(), $delivery($id2)];
+    },
+    static fn($r): bool => $r[0] === ['pending', 'pending', 'pending', 'pending', 'failed']
+        && $r[1] === ['status' => 'failed', 'attempts' => 5, 'last_error' => 'Error: lost connection']
+        && array_column($r[2], 'status') === ['done'] && str_contains($r[2][0]['note'], 'never received')
+        && $r[3] === ['status' => 'done', 'attempts' => 2, 'last_error' => null]);
+$act('leave.cancelled: absence 402 is cancelled; its substitute still to come (teacher 2, Fri 28 Aug) is taken off and told, the Academic Officer too',
+    static function () use ($fmEvent, $teacherUser, $aoNotices) {
+        $fmEvent('leave.cancelled', ['leave_id' => 'LV-402']);
+        $run = schedFmConsume();
+        $fmEvent('leave.cancelled', ['leave_id' => 'LV-402']);
+        $again = schedFmConsume();
+        return [array_column($run, 'status'), (string) ($run[0]['note'] ?? ''), (string) ($again[0]['note'] ?? ''),
+                schedDbRow('SELECT status FROM scheduling_absence_requests WHERE id = 402')['status'],
+                (int) schedDbRow('SELECT COUNT(*) AS n FROM scheduling_substitutions WHERE absence_request_id = 402')['n'],
+                isset(schedDbAbsenceRows()[402]),
+                (int) schedDbRow("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE recipient_user_id = ? AND title LIKE 'Substitute class cancelled:%'",
+                    [$teacherUser[2]])['n'],
+                $aoNotices('Leave cancelled: %')];
+    },
+    static fn($r): bool => $r[0] === ['done'] && str_ends_with($r[1], 'cancelled; 1 substitute taken off.') && str_contains($r[2], 'cancelled before')
+        && $r[3] === 'cancelled' && $r[4] === 0 && $r[5] === false && $r[6] === 1 && $r[7] === $aoCount);
+$act('attendance.no_show: one missed class of the published schedule (teacher 1, IT301 BSIT-41005, Tue 1 Sep) is one class to cover, not the whole day',
+    static function () use ($fmEvent, $publishedWithJob, $meetingId, $aoNotices, $absencesDb, $delivery) {
+        $draft = $fmEvent('attendance.no_show', ['faculty_id' => 1, 'meeting_id' => $meetingId[103][2], 'class_date' => '2026-09-01']);
+        $beforePublish = schedFmConsume();
+        $publishedWithJob(false);
+        $fmEvent('attendance.no_show', ['faculty_id' => 1, 'meeting_id' => $meetingId[103][2], 'class_date' => '2026-09-01', 'attendance_id' => 'AT-77']);
+        $run = schedFmConsume();
+        $abs = array_values(array_filter($absencesDb(), static fn(array $a): bool => $a['source'] === 'no_show'));
+        return [array_column($beforePublish, 'status'), (string) $delivery($draft)['last_error'], array_column($run, 'status'), count($abs),
+                array_column($abs[0]['classes'] ?? [], 'id'), $abs[0]['entry_id'] ?? null, $abs[0]['dates_label'] ?? '',
+                $aoNotices('Missed class: IT301 BSIT-41005, Tue 1 Sep'),
+                schedDbRow("SELECT fms_ref, reason FROM scheduling_absence_requests WHERE source = 'no_show'")];
+    },
+    static fn($r): bool => $r[0] === ['failed'] && $r[1] === 'Meeting ' . $meetingId[103][2] . ' is not in a published schedule.'
+        && $r[2] === ['done'] && $r[3] === 1 && $r[4] === [103] && $r[5] === 103 && $r[7] === $aoCount
+        && $r[8] === ['fms_ref' => 'AT-77', 'reason' => 'other']);
+$act('attendance.no_show that cannot be used (wrong day, after the last class day, another teacher\'s class) fails; on a day of approved leave it adds nothing',
+    static function () use ($fmEvent, $publishedWithJob, $meetingId, $delivery) {
+        $publishedWithJob(false);
+        $ids = [
+            $fmEvent('attendance.no_show', ['faculty_id' => 1, 'meeting_id' => $meetingId[103][2], 'class_date' => '2026-09-02']),
+            $fmEvent('attendance.no_show', ['faculty_id' => 1, 'meeting_id' => $meetingId[103][2], 'class_date' => '2026-12-15']),
+            $fmEvent('attendance.no_show', ['faculty_id' => 2, 'meeting_id' => $meetingId[103][2], 'class_date' => '2026-09-01']),
+            $fmEvent('attendance.no_show', ['faculty_id' => 1, 'meeting_id' => $meetingId[123][3], 'class_date' => '2026-08-26']),
+        ];
+        $run = schedFmConsume();
+        return [array_column($run, 'status'), array_map(static fn(int $id): ?string => $delivery($id)['last_error'], $ids), (string) ($run[3]['note'] ?? ''),
+                (int) schedDbRow("SELECT COUNT(*) AS n FROM scheduling_absence_requests WHERE source = 'no_show'")['n']];
+    },
+    static fn($r): bool => $r[0] === ['failed', 'failed', 'failed', 'done'] && str_ends_with((string) $r[1][0], 'does not meet on 2026-09-02.')
+        && str_ends_with((string) $r[1][1], 'does not meet on 2026-12-15.') && str_ends_with((string) $r[1][2], 'is not taught by faculty 2.')
+        && $r[1][3] === null && str_contains($r[2], 'on approved leave that day') && $r[3] === 0);
+$act('faculty.updated: teacher 3 on leave, unit limit 18, one subject; the draft is checked again: each of their 4 classes is flagged "on leave" in P15',
+    static function () use ($fmEvent, $aoNotices, $openOf) {
+        $fmEvent('faculty.updated', ['faculty_id' => 3, 'status' => 'on_leave', 'unit_limit' => 18, 'department' => 'College of Computer Studies',
+                                     'qualified_subjects' => ['IT302']]);
+        $run = schedFmConsume();
+        $f = schedDbRow('SELECT status, max_units_override FROM scheduling_faculty WHERE id = 3');
+        $q = array_column(schedDbRows('SELECT s.code FROM scheduling_faculty_qualifications q JOIN scheduling_subjects s ON s.id = q.subject_id WHERE q.faculty_id = 3'), 'code');
+        $flag = $openOf('faculty_unavailable', 'e.faculty_id = 3');
+        return [array_column($run, 'status'), (string) ($run[0]['note'] ?? ''), (string) $f['status'], (float) $f['max_units_override'], $q,
+                count($flag), array_unique(array_map(static fn(array $c): string => substr((string) $c['detail'], -12), $flag)),
+                $aoNotices('% is now on leave')];
+    },
+    static fn($r): bool => $r[0] === ['done'] && str_contains($r[1], 'status on leave, unit limit 18, department College of Computer Studies, 1 qualified subject.')
+        && str_contains($r[1], 'Conflict check:') && $r[2] === 'on_leave' && $r[3] === 18.0 && $r[4] === ['IT302']
+        && $r[5] === 4 && $r[6] === [' is on leave'] && $r[7] === $aoCount);
+$act('faculty.updated that cannot be used (unknown subject, unknown status, nothing to update, unit limit 0) fails and changes nothing',
+    static function () use ($fmEvent, $delivery) {
+        $ids = [
+            $fmEvent('faculty.updated', ['faculty_id' => 3, 'status' => 'on_leave', 'qualified_subjects' => ['IT302', 'ZZ999']]),
+            $fmEvent('faculty.updated', ['faculty_id' => 3, 'status' => 'retired']),
+            $fmEvent('faculty.updated', ['faculty_id' => 3]),
+            $fmEvent('faculty.updated', ['faculty_id' => 3, 'unit_limit' => 0]),
+        ];
+        $run = schedFmConsume();
+        return [array_column($run, 'status'), array_map(static fn(int $id): string => (string) $delivery($id)['last_error'], $ids),
+                schedDbRow('SELECT status FROM scheduling_faculty WHERE id = 3')['status'],
+                (int) schedDbRow('SELECT COUNT(*) AS n FROM scheduling_faculty_qualifications WHERE faculty_id = 3')['n']];
+    },
+    static fn($r): bool => $r[0] === array_fill(0, 4, 'failed') && $r[1][0] === 'Unknown subject code: ZZ999.'
+        && $r[1][1] === 'status must be active, on_leave or inactive.' && str_starts_with($r[1][2], 'Nothing to update')
+        && str_starts_with($r[1][3], 'unit_limit must be null or') && $r[2] === 'active' && $r[3] === 3);
+$act('duty.updated: teacher 1\'s duties are replaced (Tue 13:00-14:30 committee): IT301 BSIT-41005 then is "Teacher not available"; another term\'s duties do not show; an empty list removes them',
+    static function () use ($fmEvent, $current, $openOf) {
+        $other = (int) schedDbRow('SELECT id FROM scheduling_academic_terms WHERE id <> ? ORDER BY id LIMIT 1', [$current['id']])['id'];
+        $fmEvent('duty.updated', ['faculty_id' => 1, 'term_id' => (int) $current['id'],
+                                  'duties' => [['day' => 2, 'start' => '13:00', 'end' => '14:30', 'type' => 'Committee', 'duty_id' => 'D-1']]]);
+        $fmEvent('duty.updated', ['faculty_id' => 1, 'term_id' => $other, 'duties' => [['day' => 1, 'start' => '07:00', 'end' => '09:00', 'type' => 'Old duty']]]);
+        $run = schedFmConsume();
+        schedDbForget();
+        $duties = schedDbFacultyDutyRows()[1] ?? null;
+        $avail = schedCheckDataDb()['teachers'][1]['availability'];
+        $flag = $openOf('faculty_unavailable', 'c.entry_id = 103');
+        $fmEvent('duty.updated', ['faculty_id' => 1, 'term_id' => (int) $current['id'], 'duties' => []]);
+        $cleared = schedFmConsume();
+        schedDbForget();
+        return [array_column($run, 'status'), $duties, end($avail), count($flag), array_column($cleared, 'status'),
+                isset(schedDbFacultyDutyRows()[1]), count($openOf('faculty_unavailable', 'c.entry_id = 103'))];
+    },
+    static fn($r): bool => $r[0] === ['done', 'done'] && $r[1] === [[[2], '13:00', '14:30', 'Committee']] && $r[2] === [[2], '13:00', '14:30', 'unavailable']
+        && $r[3] === 1 && $r[4] === ['done'] && $r[5] === false && $r[6] === 0);
+$act('duty.updated for a teacher with no submitted hours (teacher 10, Sunday office hours) flags none of their classes; bad duties fail',
+    static function () use ($fmEvent, $current, $openOf, $delivery, $weekAll) {
+        $before = count($openOf('faculty_unavailable', 'e.faculty_id = 10'));
+        $fmEvent('duty.updated', ['faculty_id' => 10, 'term_id' => (int) $current['id'], 'duties' => [['day' => 7, 'start' => '08:00', 'end' => '09:00', 'type' => 'Office hours']]]);
+        $bad = [];
+        foreach ([['day' => 8, 'start' => '08:00', 'end' => '09:00', 'type' => 'X'], ['day' => 1, 'start' => '09:00', 'end' => '08:00', 'type' => 'X'],
+                  ['day' => 1, 'start' => '25:00', 'end' => '26:00', 'type' => 'X'], ['day' => 1, 'start' => '08:00', 'end' => '09:00']] as $d) {
+            $bad[] = $fmEvent('duty.updated', ['faculty_id' => 10, 'term_id' => (int) $current['id'], 'duties' => [$d]]);
+        }
+        $bad[] = $fmEvent('duty.updated', ['faculty_id' => 10, 'term_id' => 4242, 'duties' => []]);
+        $run = schedFmConsume();
+        schedDbForget();
+        return [array_column($run, 'status'), schedCheckDataDb()['teachers'][10]['availability'], $before, count($openOf('faculty_unavailable', 'e.faculty_id = 10')),
+                array_map(static fn(int $id): string => (string) $delivery($id)['last_error'], $bad), schedDbFacultyDutyRows()[10] ?? null];
+    },
+    static fn($r): bool => $r[0] === ['done', 'failed', 'failed', 'failed', 'failed', 'failed']
+        && $r[1] === [[$weekAll, '00:00', '24:00', 'available'], [[7], '08:00', '09:00', 'unavailable']] && $r[3] === $r[2]
+        && $r[4] === ['duty 1: day must be 1 (Monday) to 7 (Sunday).', 'duty 1: end must be after start.', 'duty 1: start is missing or not a time (HH:MM).',
+                      'duty 1: type is missing or longer than 60 characters.', 'Term 4242 is not in Class Scheduling.']
+        && $r[5] === [[[7], '08:00', '09:00', 'Office hours']]);
 
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';

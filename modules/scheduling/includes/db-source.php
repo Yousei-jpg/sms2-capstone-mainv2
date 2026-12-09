@@ -689,10 +689,11 @@ function schedDbAbsenceRows(): array
         }
         $out = [];
         foreach (schedDbRows(
-            "SELECT id, faculty_id, source, date_from, date_to, half_day, reason, submitted_at
-               FROM scheduling_absence_requests
-              WHERE status <> 'cancelled' AND date_to >= ? AND date_from <= ?
-              ORDER BY id",
+            "SELECT a.id, a.faculty_id, a.source, a.date_from, a.date_to, a.half_day, a.reason, a.submitted_at, m.entry_id
+               FROM scheduling_absence_requests a
+               LEFT JOIN scheduling_schedule_entry_meetings m ON m.id = a.meeting_id
+              WHERE a.status <> 'cancelled' AND a.date_to >= ? AND a.date_from <= ?
+              ORDER BY a.id",
             [$term['classes_start'], $term['classes_end']]
         ) as $a) {
             $received = (string) schedDbMinute($a['submitted_at']);
@@ -702,6 +703,7 @@ function schedDbAbsenceRows(): array
                 'date_to' => (string) $a['date_to'],
                 'half_day' => $a['half_day'] === 'none' ? null : strtoupper((string) $a['half_day']),
                 'source' => (string) $a['source'],
+                'entry_id' => $a['entry_id'] === null ? null : (int) $a['entry_id'],
                 'category' => SCHED_LEAVE_CATEGORIES[$a['reason']] ?? (string) $a['reason'],
                 'received_at' => $received,
                 'approved_at' => $a['source'] === 'leave' ? $received : null,
@@ -718,6 +720,29 @@ function schedDbAbsenceRows(): array
             ) as $s) {
                 $out[(int) $s['absence_request_id']]['substitutes'][$s['class_date'] . ':' . $s['entry_id']] = (int) $s['substitute_faculty_id'];
             }
+        }
+        return $out;
+    });
+}
+
+/**
+ * teacher id => [[days, start, end, label]]: the open term's Faculty Management duties
+ * (scheduling_faculty_duties, kept by duty.updated), one entry per duty type and hours.
+ */
+function schedDbFacultyDutyRows(): array
+{
+    return schedDbMemo('faculty_duties', static function (): array {
+        $out = [];
+        foreach (schedDbRows(
+            'SELECT faculty_id, start_time, end_time, duty_type, GROUP_CONCAT(DISTINCT day_of_week ORDER BY day_of_week) AS days
+               FROM scheduling_faculty_duties
+              WHERE term_id = ?
+              GROUP BY faculty_id, start_time, end_time, duty_type
+              ORDER BY faculty_id, MIN(day_of_week), start_time, MIN(id)',
+            [schedDbTermId()]
+        ) as $d) {
+            $out[(int) $d['faculty_id']][] = [array_map('intval', explode(',', (string) $d['days'])),
+                schedDbTime($d['start_time']), schedDbTime($d['end_time']), (string) $d['duty_type']];
         }
         return $out;
     });

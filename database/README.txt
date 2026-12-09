@@ -37,6 +37,7 @@ This runner calls:
   - database/2026-12-08-scheduling-db-source-columns.sql (5 columns the pages read: subject kind and room type, teacher title, section Staff, last conflict check)
   - database/2026-12-08-scheduling-history-tables.sql (history the dashboards read: room of a conflict, room use of closed terms, section reviews)
   - database/2026-12-08-scheduling-ai-prediction-target.sql (teacher-match predictions can point at an empty row: target type section_subject)
+  - database/2026-12-09-scheduling-faculty-events.sql (events from Faculty Management: duties table, the meeting of a no-show, why a delivery failed)
   - modules/crad/database/crad_db.sql
   - database/scheduling-demo-seed.sql            (only with SMS2_SEED_DEMO=1, once it exists)
 

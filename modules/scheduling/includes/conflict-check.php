@@ -59,7 +59,8 @@ function schedCheckDataSample(): array
     $teachers = [];
     foreach (schedTeachers() as $id => $t) {
         $teachers[$id] = ['id' => $id, 'name' => $t['name'], 'max_units' => (float) $t['max_units'], 'load_units' => (float) $t['load_units'],
-                          'subjects' => $t['subjects'], 'availability' => schedCheckAvailability($t['availability'], schedFacultyDutyRows()[$id] ?? []), 'active' => true];
+                          'subjects' => $t['subjects'], 'availability' => schedCheckAvailability($t['availability'], schedFacultyDutyRows()[$id] ?? []),
+                          'active' => true, 'status' => 'active'];
     }
     $rooms = [];
     foreach (schedRoomRows() as $r) {
@@ -74,9 +75,17 @@ function schedCheckDataSample(): array
     return ['rows' => $rows, 'teachers' => $teachers, 'rooms' => $rooms, 'blocks' => $blocks];
 }
 
-/** A teacher's hours with the Faculty Management duties added last as not available (as the live check does). */
+/**
+ * A teacher's hours with the Faculty Management duties added last as not available
+ * (the live check of P11 reads the same, schedLiveCheckData()). A teacher with duties
+ * but no submitted hours gets the whole week as available first, so only the duties
+ * count as not available (otherwise every class would be "outside" the hours).
+ */
 function schedCheckAvailability(array $availability, array $duties): array
 {
+    if ($availability === [] && $duties !== []) {
+        $availability = [[[1, 2, 3, 4, 5, 6, 7], '00:00', '24:00', 'available']];
+    }
     return array_merge($availability, array_map(static fn(array $d): array => [$d[0], $d[1], $d[2], 'unavailable'], $duties));
 }
 
@@ -173,7 +182,7 @@ function schedCheckDataDb(bool $lock = false): array
     ) as $f) {
         $teachers[(int) $f['id']] = ['id' => (int) $f['id'], 'name' => (string) $f['name'], 'max_units' => (float) $f['max_units'],
                                      'load_units' => $load[(int) $f['id']] ?? 0.0, 'subjects' => [], 'availability' => [],
-                                     'active' => (string) $f['status'] !== 'inactive'];
+                                     'active' => (string) $f['status'] === 'active', 'status' => (string) $f['status']];
     }
     foreach (schedDbRows(
         'SELECT q.faculty_id, s.code FROM scheduling_faculty_qualifications q
@@ -198,8 +207,12 @@ function schedCheckDataDb(bool $lock = false): array
                 schedDbTime($sl['start_time']), schedDbTime($sl['end_time']), (string) $sl['kind']];
         }
     }
-    // Faculty Management duties reach the database in the API phase (integration events);
-    // until then there are none to add, as schedFacultyDutyRows() says.
+    // Faculty Management duties (duty.updated) are added last, as for the sample.
+    $duties = schedDbFacultyDutyRows();
+    foreach ($teachers as $id => &$t) {
+        $t['availability'] = schedCheckAvailability($t['availability'], $duties[$id] ?? []);
+    }
+    unset($t);
     return ['rows' => $rows, 'teachers' => $teachers, 'rooms' => $rooms, 'blocks' => $blocks];
 }
 
@@ -307,7 +320,7 @@ function schedFindConflicts(array $data): array
                 $add("missing_qualification|$id", 'missing_qualification', $id, null, $t['name'] . ' is not qualified for ' . $r['subject'], null);
             }
             if (!$t['active']) {
-                $add("faculty_unavailable|$id", 'faculty_unavailable', $id, null, $t['name'] . ' is inactive', null);
+                $add("faculty_unavailable|$id", 'faculty_unavailable', $id, null, $t['name'] . ' is ' . (($t['status'] ?? '') === 'on_leave' ? 'on leave' : 'inactive'), null);
             } elseif ($t['availability']) {
                 $out = schedCheckDaysWith($t, $r['days'], $r['start'], $r['end'], ['none', 'unavailable']);
                 if ($out) {
@@ -612,8 +625,8 @@ function schedRoomFits(array $room, array $row): bool
 
 /**
  * schedSpecialCheckContext() read fresh from the database, for a save: the rows, teachers,
- * rooms and blocks of schedCheckDataDb(), the requests and leave read again, and no Faculty
- * Management duties (they arrive in the API phase).
+ * rooms and blocks of schedCheckDataDb(), the requests, leave and Faculty Management duties
+ * (duty.updated) read again.
  */
 function schedSpecialCheckContextDb(): array
 {
@@ -643,14 +656,14 @@ function schedSpecialCheckContextDb(): array
         'specials' => $specials,
         'sections' => schedDbSectionRows(),
         'leave' => $leave,
-        'duties' => [],
+        'duties' => schedDbFacultyDutyRows(),
     ];
 }
 
 /**
  * schedSubstituteContext() read fresh from the database, for P17 Assign: active teachers,
  * the working version's rows, absences with the classes they affect, special classes.
- * Faculty Management duties arrive in the API phase (none yet).
+ * Faculty Management duties are the ones duty.updated keeps.
  */
 function schedSubstituteContextDb(): array
 {
@@ -658,7 +671,7 @@ function schedSubstituteContextDb(): array
     return [
         'teachers' => $ctx['teachers'],
         'rows' => $ctx['rows'],
-        'duties' => [],
+        'duties' => schedDbFacultyDutyRows(),
         'absences' => schedAbsencesFrom(schedDbAbsenceRows(), $ctx['rows'], $ctx['teachers']),
         'specials' => $ctx['specials'],
     ];

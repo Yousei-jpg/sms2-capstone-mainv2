@@ -257,9 +257,9 @@ function schedLiveCheckData(): array
     $teachers = [];
     foreach (schedTeachers() as $t) {
         // Faculty Management duties are added last so they win over the teacher's own hours.
-        $duties = array_map(static fn(array $d): array => [$d[0], $d[1], $d[2], 'unavailable'], schedFacultyDutyRows()[$t['id']] ?? []);
         $teachers[] = ['id' => $t['id'], 'name' => $t['name'], 'load' => $t['load_units'], 'max' => $t['max_units'],
-                       'subjects' => $t['subjects'], 'availability' => array_merge($t['availability'], $duties), 'note' => $t['availability_note']];
+                       'subjects' => $t['subjects'], 'availability' => schedCheckAvailability($t['availability'], schedFacultyDutyRows()[$t['id']] ?? []),
+                       'note' => $t['availability_note']];
     }
     $blocks = [];
     foreach (schedTimeBlocks() as $b) {
