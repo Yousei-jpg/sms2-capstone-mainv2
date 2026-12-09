@@ -23,6 +23,7 @@ $pageBannerIcon = 'ti-brain';
 $pageBannerDescription = 'Train, test, activate and roll back the four prediction models.';
 
 schedPreflight('ai-model-training');
+schedHandlePost('ai-model-training', ['ai_decide' => 'schedActAiDecide', 'ai_roll_back' => 'schedActAiRollBack', 'ai_train' => 'schedActAiTrain']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -132,8 +133,9 @@ $minRows = SCHED_AI_MIN_ROWS;
                 <p class="small text-muted mb-3"><?= smsIcon('ti-lock', ['aria-hidden' => 'true']) ?> Activating changes only the order of suggestions. Hard rules (no clashes, unit limits, qualifications) are still checked by the conflict checker and the solver.</p>
                 <?php if ($canEdit): ?>
                     <form method="post" novalidate data-no-loader class="d-flex flex-wrap align-items-center gap-2"
-                          data-sched-preview="Preview only: the choice is saved in the back-end phase and written to the audit log.">
+                          <?= schedFormMode('Preview only: the choice is saved in the back-end phase and written to the audit log.') ?>>
                         <?= csrfField() ?>
+                        <?= schedActionField('ai_decide') ?>
                         <input type="hidden" name="job_id" value="<?= (int) $job['job_id'] ?>">
                         <button type="submit" name="decision" value="keep" class="btn btn-outline-secondary">Keep v<?= (int) $prev ?></button>
                         <button type="submit" name="decision" value="activate" class="btn btn-primary" <?= $fairOk ? '' : 'disabled' ?>><?= smsIcon('ti-player-play', ['aria-hidden' => 'true']) ?> Activate v<?= (int) $job['version'] ?></button>
@@ -179,7 +181,9 @@ $minRows = SCHED_AI_MIN_ROWS;
                                 <span class="sched-sub"><?= e($d['test_term']) ?> · left out of training</span>
                             </div>
                         </div>
-                        <?php if ($demandSum): ?>
+                        <?php if (!$d['test']): ?>
+                            <p class="small text-muted mb-0">No test results are stored for v<?= (int) $m['version'] ?>. They come with the version from the prediction service.</p>
+                        <?php elseif ($demandSum): ?>
                             <p class="mb-2">Off by <strong><?= e(number_format($demandSum['model'], 1)) ?></strong> sections per program on average; the simple rule (<?= e(strtolower($m['rule'])) ?>) is off by <strong><?= e(number_format($demandSum['rule'], 1)) ?></strong>.</p>
                             <div class="table-responsive">
                                 <table class="table table-sm sched-table mb-0">
@@ -229,8 +233,12 @@ $minRows = SCHED_AI_MIN_ROWS;
                                 <span class="sched-sub">Share of the model's decisions</span>
                             </div>
                         </div>
+                        <?php if (!$d['drivers']): ?>
+                            <p class="small text-muted mb-0">No inputs are stored for v<?= (int) $m['version'] ?>.</p>
+                        <?php else: ?>
                         <?= schedBarList(array_map(static fn(string $label, int $pct): array => ['label' => $label, 'value' => $pct, 'display' => $pct . '%'],
                             array_keys($d['drivers']), array_values($d['drivers'])), 'of the decisions') ?>
+                        <?php endif; ?>
                     </div>
                 </section>
             </div>
@@ -268,8 +276,9 @@ $minRows = SCHED_AI_MIN_ROWS;
                                                     <a class="sched-link text-nowrap" href="#sched-ai-result">Waiting for a decision</a>
                                                 <?php elseif ($v['status'] === 'previous' && $canEdit): ?>
                                                     <form method="post" novalidate data-no-loader class="d-inline"
-                                                          data-sched-preview="Preview only: rolling back is saved in the back-end phase and written to the audit log.">
+                                                          <?= schedFormMode('Preview only: rolling back is saved in the back-end phase and written to the audit log.') ?>>
                                                         <?= csrfField() ?>
+                                                        <?= schedActionField('ai_roll_back') ?>
                                                         <input type="hidden" name="model" value="<?= e($key) ?>">
                                                         <button type="submit" name="roll_back" value="<?= (int) $v['version'] ?>" class="btn btn-sm btn-outline-secondary py-0">
                                                             <?= smsIcon('ti-arrow-back-up', ['aria-hidden' => 'true']) ?> Roll back to v<?= (int) $v['version'] ?></button>
@@ -299,8 +308,9 @@ $minRows = SCHED_AI_MIN_ROWS;
                             <p class="small text-muted mb-0">v<?= (int) $job['version'] ?> is waiting for your decision. Activate it or keep v<?= (int) ($active['version'] ?? 0) ?> (above) before you train another version.</p>
                         <?php else: ?>
                         <form method="post" novalidate data-no-loader
-                              data-sched-preview="Preview only: training runs as a background job in the Python service in the back-end phase (about 1 minute). You get a notice when it finishes, and the result shows at the top of this page.">
+                              <?= schedFormMode('Preview only: training runs as a background job in the Python service in the back-end phase (about 1 minute). You get a notice when it finishes, and the result shows at the top of this page.') ?>>
                             <?= csrfField() ?>
+                            <?= schedActionField('ai_train') ?>
                             <input type="hidden" name="model" value="<?= e($key) ?>">
                             <div class="mb-2">
                                 <?php if ($d['train']['data']): ?>

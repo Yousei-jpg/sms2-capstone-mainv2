@@ -174,7 +174,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    substitute (`schedTeacherFreeOn()` now takes a context: `schedSubstituteContextDb()`);
    `includes/actions-clone-exams.php`: P10 clone as draft, P14 generate (queues an exam job) and publish
    exams (stores `scheduling_exams` / `scheduling_exam_rooms`). P14 Edit Slot stays a preview (the
-   timetable is derived until the solver stores it). Next slice: Group 6 (P26).
+   timetable is derived until the solver stores it). Slice 6 (9 Dec 2026): `includes/actions-ai.php`: P26
+   activate / keep a new version (must beat its rule and pass the fairness check), roll back, start
+   training (queues an `ai_training` job; no training data in database mode until the API phase).
+   **Step 3 is complete.** Still previews on purpose: P14 Edit Slot, P19 View old version, P03 open a closed
+   term read-only, changes after publishing, P25 Add to Google Calendar. Next: step 4, the API phase.
 
 ## Then: back-end phase
 

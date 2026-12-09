@@ -50,6 +50,7 @@ Next: the back end (below), then the API connections.
 | `includes/conflict-check.php` | The server's conflict check: the full check of every row (`schedFindConflicts()`), the live check of one row (`schedCheckCandidate()`, same lines as the Edit modal), suggested fixes (`schedConflictFixes()`) |
 | `includes/actions-faculty.php` | Step 3 handlers of P23 (submit availability) and P25 (make link, reset link, feed settings): own data only |
 | `includes/actions-special.php` | Step 3 handlers of P13 (save draft, submit, approve and add; the attachment) and P17 (assign a substitute) |
+| `includes/actions-ai.php` | Step 3 handlers of P26 (activate or keep a new version, roll back, start training) |
 | `includes/actions-clone-exams.php` | Step 3 handlers of P10 (clone as draft) and P14 (generate: queues an exam job; publish exams) |
 | `includes/actions-review.php` | Step 3 handlers of P18 (approve, approve selected, return: sections with the P11 handlers, special class requests with the P13 check) and P19 (publish) |
 | `includes/actions-assign.php` | Step 3 handlers of P11 (save row, lock, submit, return, approve, Auto-Assign, accept proposal), P12 (assign, Auto-Assign teachers) and P15 (Run Check Now, apply fix, accept warning); `schedSyncConflicts()` |
@@ -613,4 +614,31 @@ database as from the sample (112 cases), Assign until covered and 5 refusals; Cl
 from the tables, skipped sections, no teachers kept, special classes, 4 refusals); Generate, Publish
 Exams (stored exams and sittings, event) and their refusals.
 
-Next slice: Group 6 (P26 Activate / Roll back / Train).
+Slice 6 (Group 6, `includes/actions-ai.php`). Only the Super Admin changes a model (P26 full; the
+Academic Officer views). P01 Admin Dashboard, the P07 dashboards and P21 Faculty Home have no saving
+form (the term filter and Export CSV are GET).
+
+- **Activate v… / Keep v…** decide a finished training job whose version is still a candidate. Activate
+  is refused when the version does not beat its simple rule on the held-out term, or when the fairness
+  check failed (one teacher over `SCHED_AI_FAIR_SHARE_MAX` % of the suggestions). The active version
+  becomes *previous* (roll back possible); one active version per model is kept by the database
+  (`uq_ai_model_active`). Keep retires the new version. The Academic Officer is told.
+- **Roll back to v…** switches the version used before the active one on again (only a *previous*
+  version; a retired one is not). The predictions of a version are made by the prediction service, so
+  after a switch they are remade there (API phase).
+- **Start training** queues an `ai_training` job with the data, held-out term and method; refused while a
+  new version waits for a decision or another training of the model runs. In database mode there is no
+  training data until the API phase loads it, so the button stays disabled and the server refuses too.
+- **Changed on the page:** a version with no stored test results or inputs (possible for an older or
+  imported version) now says so, instead of an empty table with "off by 0.0".
+
+`tools/check-db-source.php` adds 14 checks for slice 6: Activate (statuses, decision, notice), Keep, Roll
+back, Start training (with the sample's training data: the job and its settings, then a second job
+refused) and 10 refusals (a second decision, the fairness check, a version that does not beat its rule,
+an unknown job or decision, a retired or unknown version to roll back to, training while a version waits,
+too little data, an unknown method).
+
+**Step 3 is complete:** every page form that saves now saves. Still previews on purpose: P14 *Edit Slot*
+(the timetable is derived until the solver stores it), P19 *View* of an older version, P03 opening a
+closed term read-only, changes after publishing (a new draft version), and P25 *Add to Google Calendar*
+(needs the feed endpoint). Next: the API phase (step 4).

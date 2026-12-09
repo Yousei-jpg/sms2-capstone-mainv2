@@ -30,6 +30,7 @@ require_once __DIR__ . '/actions-review.php';
 require_once __DIR__ . '/actions-faculty.php';
 require_once __DIR__ . '/actions-special.php';
 require_once __DIR__ . '/actions-clone-exams.php';
+require_once __DIR__ . '/actions-ai.php';
 
 /** A message for the user: the save is refused and nothing is changed. */
 final class SchedInputError extends RuntimeException

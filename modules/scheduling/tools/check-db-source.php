@@ -2377,6 +2377,92 @@ $act('P14 after publishing the exams, Publish and Generate of the same exam are 
     static fn($r): bool => $r === ['The Prelim exams are published already.', 'The Prelim exams are published already, so they are not generated again.']);
 $_SESSION = [];
 
+// ---------------------------------------------------------------- step 3, slice 6: P26 (Group 6)
+// (includes/actions-ai.php; P01, P07 and P21 have no saving form: the term filter and CSV are GET)
+$superadmin = (int) schedDbRow("SELECT id FROM users WHERE role_key = 'superadmin' AND status = 'active' ORDER BY id LIMIT 1")['id'];
+$asSuper = static function () use ($superadmin): void {
+    $_SESSION = ['user_id' => $superadmin, 'user_role_key' => 'superadmin', 'user_name' => 'Super Admin'];
+};
+$pendingAi = schedAiPendingJob('teacher_match');
+$aiStatus = static fn(string $model): array => array_column(schedDbRows('SELECT version, status FROM scheduling_ai_models WHERE model_key = ? ORDER BY version', [$model]), 'status', 'version');
+$tmName = SCHED_AI_MODEL_INFO['teacher_match']['name'];
+$demandName = SCHED_AI_MODEL_INFO['demand']['name'];
+$act('P26 Activate: the new teacher match version is switched on, the old one can be rolled back to, the Academic Officer is told',
+    static function () use ($asSuper, $pendingAi, $aiStatus, $count) {
+        $asSuper();
+        $r = schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'activate']);
+        schedDbForget();
+        return [$r['message'], $aiStatus('teacher_match'),
+                count(array_filter(schedDbAiTrainingJobs(), static fn(array $j): bool => $j['model'] === 'teacher_match' && $j['status'] === 'finished' && $j['decision'] === null)),
+                array_column(schedDbAiTrainingJobs(), 'decision', 'job_id')[$pendingAi['job_id']], $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE title LIKE ?", ['% is switched on'])];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === $tmName . ' v3 is active. v2 stays available for roll back.'
+        && $r[1] === [1 => 'retired', 2 => 'previous', 3 => 'active'] && $r[2] === 0 && $r[3] === 'activated' && $r[4] >= 1);
+$act('P26 Keep: the new version is not used and the active one stays',
+    static function () use ($asSuper, $pendingAi, $aiStatus) {
+        $asSuper();
+        $r = schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'keep']);
+        schedDbForget();
+        return [$r['message'], $aiStatus('teacher_match'), array_column(schedDbAiTrainingJobs(), 'decision', 'job_id')[$pendingAi['job_id']]];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === $tmName . ': v3 is not used; v2 stays active.'
+        && $r[1] === [1 => 'retired', 2 => 'active', 3 => 'retired'] && $r[2] === 'kept');
+foreach ([
+    'a second decision on the same version' => [static function () use ($pendingAi) {
+        schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'keep']);
+        return schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'activate']);
+    }, 'This version was decided already.'],
+    'Activate when the fairness check failed' => [static function () use ($pendingAi) {
+        schedDbExec("UPDATE scheduling_solver_jobs SET result_payload = JSON_SET(result_payload, '$.fair_share', 14) WHERE id = ?", [$pendingAi['job_id']]);
+        return schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'activate']);
+    }, 'The fairness check failed: one teacher gets 14% of all suggestions (limit 10%)'],
+    'Activate a version that does not beat its rule' => [static function () use ($pendingAi) {
+        schedDbExec('UPDATE scheduling_ai_models SET score = rule_score - 1 WHERE training_job_id = ?', [$pendingAi['job_id']]);
+        return schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'activate']);
+    }, $tmName . ' v3 does not beat its simple rule'],
+    'a decision on an unknown job' => [static fn() => schedActAiDecide(['job_id' => '999999', 'decision' => 'keep']), 'That training job has not finished.'],
+    'a decision that is neither Activate nor Keep' => [static fn() => schedActAiDecide(['job_id' => (string) $pendingAi['job_id'], 'decision' => 'delete']), 'Choose Activate or Keep.'],
+    'Roll back to a retired version' => [static fn() => schedActAiRollBack(['model' => 'demand', 'roll_back' => '1']), $demandName . ' v1 cannot be rolled back to'],
+    'Roll back of an unknown model' => [static fn() => schedActAiRollBack(['model' => 'weather', 'roll_back' => '1']), 'Choose a model.'],
+    'Start training while a new version waits for a decision' => [static fn() => schedActAiTrain(['model' => 'teacher_match']), $tmName . ' v3 is waiting for your decision.'],
+    'Start training with too little data' => [static fn() => schedActAiTrain(['model' => 'demand', 'data' => 'every term ever', 'method' => SCHED_AI_MODEL_INFO['demand']['methods'][0]]), 'Choose training data with at least 100 rows.'],
+    'Start training with an unknown method' => [static fn() => schedActAiTrain(['model' => 'demand', 'data' => array_key_first(schedAiModelDetails()['demand']['train']['data']), 'method' => 'Magic']), 'Choose a method.'],
+] as $what => [$run, $start]) {
+    $act("P26 $what is refused",
+        static function () use ($asSuper, $run) {
+            $asSuper();
+            return $run();
+        },
+        $refused($start));
+}
+$act('P26 Roll back: the demand forecast goes back to v2 and v3 can be rolled back to',
+    static function () use ($asSuper, $aiStatus) {
+        $asSuper();
+        $r = schedActAiRollBack(['model' => 'demand', 'roll_back' => '2']);
+        schedDbForget();
+        return [$r['message'], $aiStatus('demand'), schedDbAiModels()['demand']['version']];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === $demandName . ' is back on v2. v3 stays available for roll back.'
+        && $r[1] === [1 => 'retired', 2 => 'active', 3 => 'previous'] && $r[2] === 2);
+$act('P26 Start training (with the sample\'s training data): a job is queued; a second one waits until it finishes',
+    static function () use ($asSuper) {
+        $asSuper();
+        $in = ['model' => 'demand', 'data' => array_key_first(schedAiModelDetails()['demand']['train']['data']),
+               'method' => SCHED_AI_MODEL_INFO['demand']['methods'][0], 'test_term' => 'AY 2025-2026 · 2nd Semester'];
+        $r = schedActAiTrain($in);
+        $job = schedDbRow("SELECT status, model_key, settings_json FROM scheduling_solver_jobs WHERE id = (SELECT MAX(id) FROM scheduling_solver_jobs)");
+        try {
+            schedActAiTrain($in);
+            $again = 'saved';
+        } catch (SchedInputError $e) {
+            $again = $e->getMessage();
+        }
+        return [$r['message'], $job, json_decode($job['settings_json'], true) === ['method' => $in['method'], 'data' => $in['data'], 'test_term' => $in['test_term']], $again];
+    },
+    static fn($r): bool => is_array($r) && str_contains($r[0], ' is queued (' . SCHED_AI_MODEL_INFO['demand']['methods'][0] . ').')
+        && $r[1]['status'] === 'queued' && $r[1]['model_key'] === 'demand' && $r[2] && str_starts_with($r[3], 'Training job #'));
+$_SESSION = [];
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {
