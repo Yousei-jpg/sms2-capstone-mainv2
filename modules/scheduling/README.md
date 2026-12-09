@@ -39,7 +39,7 @@ Next: the back end (below), then the API connections.
 | `pages/availability-preferences.php` | P23 Availability & Preferences (paint the week, ranked subjects, load and note) |
 | `pages/my-absences-coverage.php` | P24 My Absences & Coverage (absences from FM and Attendance, affected classes, substitutes) |
 | `pages/special-class-scheduling.php` | P13 Special Class Scheduling (request form with live check, requests list, request detail) |
-| `pages/substitute-assignment-tracker.php` | P17 Substitute Assignment Tracker (absence requests, affected classes, ranked substitutes, make-up link) |
+| `pages/substitute-assignment-tracker.php` | P17 Substitute Assignment Tracker (one row per class to cover with its reason, the absence's reason as a table, Assign Substitute modal, make-up link) |
 | `pages/schedule-cloning-tool.php` | P10 Schedule Cloning Tool (clone settings, preview by program, rows needing review, Clone as Draft) |
 | `pages/exam-timetable-generator.php` | P14 Exam Timetable Generator (settings, solver job, result table, Edit Slot, Publish Exams) |
 | `pages/calendar-integration.php` | P25 Calendar Integration (.ics download, Google Calendar, private link, feed contents) |
@@ -1029,3 +1029,41 @@ the Registrar's sidebar).
 state matches a plain search of the rows and special classes, the rows listed are all of them, and a free
 room's window holds no class and ends where a class starts or ends (or at campus hours); the sample shows a
 free, an occupied, a reserved and a closed room.
+
+## P17 layout (10 Dec 2026)
+
+P17 was redone after the user's 2 mockups (the table and the Assign Substitute modal). Who can open it did not
+change (Academic Officer full, Super Admin view). It still follows the process: absences arrive on their own
+(approved leave from Faculty Management, `leave.approved`; missed classes from Attendance,
+`attendance.no_show`), only the leave category reaches Class Scheduling (documents stay in Faculty
+Management), and each class gets a substitute or a make-up class (P13).
+
+- **The table.** Cards: Substitutions in the month (the classes to cover), Needed, Assigned, Hours covered
+  (length of the covered classes). The mockup said "this month"; the sample's absences are in August while
+  "today" is 20 July, so the page shows a month: `?month=YYYY-MM`, by default this month if it has absences,
+  else the next month that has, else the last. Filters Status and Reason. One row per class
+  (`schedSubstituteClassRows()`): Date (and time), Absent Teacher (avatar, name, EMP no.), Subject / Section
+  (and room), Substitute (or —), Reason (the leave category, or *Missed class*; below it *Approved leave* or
+  *Recorded by Attendance*, and AM / PM for a half day), Status (*Pending* / *Assigned*), Action: the eye
+  (details) and, for the Academic Officer, *Assign* on a pending class.
+- **The eye: `?absence=ID`** (`&class=DATE:ROW` marks the class). *Back to Substitutes* (to the absence's
+  month), *Reason for the absence* as a table (absent teacher, reason, type, dates, from, approved /
+  recorded, received here, classes affected) with the note that documents stay in Faculty Management, then
+  *Classes to cover* (Assign / Change, Make-up class). An absence no longer listed (Faculty Management
+  cancelled the leave) goes back to the list with a message. A "Process" card was tried and removed at the
+  user's request.
+- **Assign Substitute modal** (one per Assign / Change button): date and time, room, absent teacher and reason
+  (and who covers it now); *Available teachers (qualified for the subject)*: every qualified teacher, free or
+  *Unavailable* with the reason (teaches another class then, duty, on leave, already covering, special class,
+  not available in the availability form), the load in units and *Pick*; then up to 5 *Other free teachers
+  (not qualified)*. The best free teacher is picked already and marked *Suggested*. *Assign and Notify* posts
+  `assign_substitute` (the step 3 handler, unchanged); links: *Schedule a make-up class instead*, *Check room
+  availability*. When nobody is free the button is off and the page says to schedule a make-up class.
+- `schedSubstituteCandidates()` (derived) lists every other active teacher for one class, free first, then
+  qualified, under the unit limit, not "prefer not", lightest load; `schedSubstituteSuggestions()` is now its
+  first free teachers (same result as before).
+
+`tools/check-sample-data.php` check 24: the table lists every class of every absence once, by date and time,
+with the right hours; each modal list holds every other active teacher once, free or not exactly as
+`schedTeacherFreeOn()` says, free ones first, with the right "qualified"; the suggestions are its first free
+teachers and a covering substitute is free.

@@ -2683,10 +2683,12 @@ function schedTeacherFreeOn(int $teacherId, string $date, string $start, string 
 }
 
 /**
- * Ranked substitutes for one affected class: free at that time first, then
- * qualified for the subject, then under the unit limit, then lightest load.
+ * Every active teacher who could cover one affected class (P17 Assign Substitute),
+ * free at that time or not (why = the reason from schedTeacherFreeOn()), with the
+ * load. Order: free first, then qualified for the subject, then under the unit
+ * limit, then not marked 'prefer not', then the lightest load.
  */
-function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3, ?array $ctx = null): array
+function schedSubstituteCandidates(array $absence, array $class, ?array $ctx = null): array
 {
     $ctx ??= schedSubstituteContext();
     $out = [];
@@ -2694,18 +2696,44 @@ function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3
         if ($t['id'] === $absence['teacher_id'] || !($t['active'] ?? true)) {
             continue;
         }
-        [$free, , $preferNot] = schedTeacherFreeOn($t['id'], $class['date'], $class['start'], $class['end'], $class['key'], $ctx);
-        if (!$free) {
-            continue;
-        }
+        [$free, $why, $preferNot] = schedTeacherFreeOn($t['id'], $class['date'], $class['start'], $class['end'], $class['key'], $ctx);
         $qualified = in_array($class['subject'], $t['subjects'], true);
         $under = $t['load_units'] < $t['max_units'];
-        $out[] = ['teacher_id' => $t['id'], 'name' => $t['name'], 'qualified' => $qualified, 'under_limit' => $under,
+        $out[] = ['teacher_id' => $t['id'], 'name' => $t['name'], 'free' => $free, 'why' => $why, 'qualified' => $qualified, 'under_limit' => $under,
                   'prefer_not' => $preferNot, 'load' => $t['load_units'], 'max' => $t['max_units'], 'no_availability' => !$t['availability'],
-                  'rank' => [$qualified ? 0 : 1, $under ? 0 : 1, $preferNot ? 1 : 0, $t['load_units'], $t['id']]];
+                  'rank' => [$free ? 0 : 1, $qualified ? 0 : 1, $under ? 0 : 1, $preferNot ? 1 : 0, $t['load_units'], $t['id']]];
     }
     usort($out, static fn(array $x, array $y): int => $x['rank'] <=> $y['rank']);
-    return array_slice($out, 0, $limit);
+    return $out;
+}
+
+/**
+ * Ranked substitutes for one affected class: the free candidates
+ * (schedSubstituteCandidates()), best first.
+ */
+function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3, ?array $ctx = null): array
+{
+    $free = array_filter(schedSubstituteCandidates($absence, $class, $ctx), static fn(array $c): bool => $c['free']);
+    return array_slice(array_values($free), 0, $limit);
+}
+
+/**
+ * The classes to cover, one row per affected class (P17 Substitutes table), by date
+ * and time: the class with its absence (absence_id, teacher_id, teacher, source,
+ * category) and hours (length of the class).
+ */
+function schedSubstituteClassRows(?array $absences = null): array
+{
+    $out = [];
+    foreach ($absences ?? schedAbsences() as $a) {
+        foreach ($a['classes'] as $c) {
+            $out[] = $c + ['absence_id' => $a['id'], 'absent_teacher_id' => $a['teacher_id'], 'absent_teacher' => $a['teacher'],
+                           'source' => $a['source'], 'category' => $a['category'],
+                           'hours' => (schedMinutes($c['end']) - schedMinutes($c['start'])) / 60];
+        }
+    }
+    usort($out, static fn(array $x, array $y): int => [$x['date'], $x['start'], $x['absence_id']] <=> [$y['date'], $y['start'], $y['absence_id']]);
+    return $out;
 }
 
 // ---------------------------------------------------------------- exam timetable (P14)

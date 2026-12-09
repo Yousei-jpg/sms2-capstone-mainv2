@@ -856,6 +856,45 @@ foreach (['free', 'occupied', 'reserved', 'closed'] as $st) {
     }
 }
 
+// 24. Substitute Assignment Tracker (P17): one row per class to cover; the Assign Substitute list holds
+//     every other active teacher, free first, each free or not exactly as schedTeacherFreeOn() says,
+//     and the suggestions are its first free teachers.
+$subAbsences = schedAbsences();
+$subRows = schedSubstituteClassRows($subAbsences);
+if (count($subRows) !== array_sum(array_map(static fn(array $a): int => count($a['classes']), $subAbsences))) {
+    $err('Substitutes: the table does not list every class of every absence once');
+}
+foreach ($subRows as $i => $r) {
+    if ($i > 0 && [$subRows[$i - 1]['date'], $subRows[$i - 1]['start']] > [$r['date'], $r['start']]) { $err('Substitutes: the table is not by date and time'); }
+    if ($r['hours'] <= 0 || abs($r['hours'] * 60 - (schedMinutes($r['end']) - schedMinutes($r['start']))) > 0.001) { $err("Substitutes: hours of {$r['key']} are wrong"); }
+}
+$activeTeachers = array_filter($teachers, static fn(array $t): bool => $t['active'] ?? true);
+foreach ($subAbsences as $aid => $a) {
+    foreach ($a['classes'] as $c) {
+        $cands = schedSubstituteCandidates($a, $c);
+        $ids = array_column($cands, 'teacher_id');
+        if (count($cands) !== count($activeTeachers) - (isset($activeTeachers[$a['teacher_id']]) ? 1 : 0) || in_array($a['teacher_id'], $ids, true)
+            || count(array_unique($ids)) !== count($ids)) {
+            $err("Substitutes: the list for {$c['key']} must hold every other active teacher once");
+        }
+        $seenBusy = false;
+        foreach ($cands as $x) {
+            [$free, $why] = schedTeacherFreeOn($x['teacher_id'], $c['date'], $c['start'], $c['end'], $c['key']);
+            if ($free !== $x['free'] || $why !== $x['why']) { $err("Substitutes: {$x['name']} for {$c['key']} shows the wrong free / unavailable state"); }
+            if ($x['qualified'] !== in_array($c['subject'], $teachers[$x['teacher_id']]['subjects'], true)) { $err("Substitutes: {$x['name']} for {$c['key']}: wrong 'qualified'"); }
+            if ($x['free'] && $seenBusy) { $err("Substitutes: the list for {$c['key']} puts a busy teacher before a free one"); }
+            $seenBusy = $seenBusy || !$x['free'];
+        }
+        $firstFree = array_slice(array_column(array_filter($cands, static fn(array $x): bool => $x['free']), 'teacher_id'), 0, 20);
+        if (array_column(schedSubstituteSuggestions($a, $c, 20), 'teacher_id') !== $firstFree) {
+            $err("Substitutes: the suggestions for {$c['key']} are not the first free teachers of the list");
+        }
+        if ($c['substitute_id'] !== null && !in_array($c['substitute_id'], $firstFree, true)) {
+            $err("Substitutes: the substitute of {$c['key']} is not free in the list");
+        }
+    }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

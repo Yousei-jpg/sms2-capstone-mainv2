@@ -506,12 +506,6 @@ button.sched-paint-cell:focus-visible { outline: 2px solid var(--sms-primary); o
 .sched-avail-key.is-duty { background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.8) 0 3px, rgba(148, 163, 184, 0.3) 3px 6px); }
 
 /* Substitute Assignment Tracker (P17) */
-.sched-cover { border: 1px solid var(--sms-border); border-radius: 10px; padding: 0.65rem 0.85rem; font-size: 0.9rem; }
-.sched-cover.is-picked { border-color: var(--sms-primary); box-shadow: 0 0 0 1px var(--sms-primary); }
-.sched-subs { list-style: none; margin: 0 0 0.5rem; padding: 0; }
-.sched-subs li { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.9rem; }
-.sched-subs li:last-child { border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); }
-.sched-subs-rank { font-weight: 700; color: var(--sms-primary); min-width: 1rem; text-align: center; }
 
 /* Exam Timetable Generator (P14) */
 #schedExamEditModal .modal-dialog { max-width: 720px; }
@@ -882,4 +876,45 @@ a.sched-tab { text-decoration: none; }
 @media (max-width: 991.98px) {
     #schedRoomList { min-width: 60rem; }
     #schedRoomWeek { min-width: 40rem; }
+}
+
+/* Substitute Assignment Tracker (P17): reason details, process steps, Assign Substitute modal */
+#schedSubs td, #schedAbsClasses td { vertical-align: middle; }
+.sched-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem 1rem; margin: 0 0 1rem; }
+.sched-facts > div { min-width: 0; }
+.sched-facts dt { font-size: 0.76rem; font-weight: 500; color: var(--sms-text-muted); }
+.sched-facts dd { margin: 0.1rem 0 0; font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
+.sched-facts-line { padding: 0.75rem 0.9rem; border-radius: 10px; background: var(--sms-surface-muted); }
+.sched-note { display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.55rem 0.75rem; border-radius: 8px; background: var(--sms-surface-muted); color: var(--sms-text-muted); }
+.sched-note > .ti { margin-top: 0.15rem; color: var(--sms-primary); }
+.sched-kv-table th[scope="row"] { width: 14rem; font-size: 0.8rem; font-weight: 500; color: var(--sms-text-muted); text-transform: none; letter-spacing: 0; background: var(--sms-surface-muted); }
+.sched-kv-table td { vertical-align: middle; }
+@media (max-width: 575.98px) {
+    .sched-kv-table th[scope="row"] { width: 38%; }
+}
+/* components.css caps form modals at 480px (modal-xl is left alone): this one needs the room for the table. */
+.modal-dialog.sched-assign-dialog { --bs-modal-width: 780px; max-width: min(780px, calc(100vw - 1rem)); }
+.sched-pick-table { table-layout: fixed; }
+.sched-pick-table th:nth-child(1) { width: 40%; }
+.sched-pick-table th:nth-child(2) { width: 32%; }
+.sched-pick-table th:nth-child(3) { width: 14%; }
+.sched-pick-table th:nth-child(4) { width: 14%; }
+.sched-pick-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.sched-pick-table tr.is-pickable label { cursor: pointer; }
+.sched-pick-table tr.is-pickable:has(input:checked) > td { background: var(--sms-primary-xlight); }
+.sched-pick-table tr.is-muted .sched-person { opacity: 0.7; }
+.sched-pick-table .form-check-input { width: 1.15rem; height: 1.15rem; cursor: pointer; }
+@media (max-width: 991.98px) {
+    #schedSubs { min-width: 62rem; }
+    #schedAbsClasses { min-width: 44rem; }
+}
+/* Phones: the four columns fit without scrolling sideways (Pick stays in view). */
+@media (max-width: 575.98px) {
+    .sched-pick-table { font-size: 0.82rem; }
+    .sched-pick-table .sched-avatar { display: none; }
+    .sched-pick-table th { font-size: 0.66rem; white-space: normal; }
+    .sched-pick-table th:nth-child(1) { width: 36%; }
+    .sched-pick-table th:nth-child(3) { width: 18%; }
+    .sched-pick-table td:nth-child(3) { white-space: normal !important; }
+    .sched-pick-table .badge-sms { white-space: normal; }
 }

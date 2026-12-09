@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=24`, `scheduling.js?v=13`, page scripts `?v=13`).
+  (now `scheduling.css?v=25`, `scheduling.js?v=13`, page scripts `?v=13`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -118,8 +118,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   1 class covered; 403 Ramos Sat 29 Aug, covered), 6 hard + 4 soft open conflicts, 1 accepted.
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
-  (CLI only; 23 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
-  the section students, the P12 suggested teachers, the P16 room states).
+  (CLI only; 24 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
+  the section students, the P12 suggested teachers, the P16 room states, the P17 substitute lists).
 - Live checks exist twice and must stay identical: P11 (`section-assignment.js` `check()` =
   `schedCheckCandidate()` in `includes/conflict-check.php`, same lines word for word; a one-off parity
   run compared 9,568 candidates), P13 (`schedSpecialClassCheck()` in PHP = `special-class.js`),
@@ -154,6 +154,10 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   Day / Time Block (Now, Whole day, the block times) / Room Type / Building / Min Seats, every room with its
   status (`schedRoomStatuses()`: occupied by a row, reserved by a weekly special class, maintenance, available)
   and details; `?room=CODE` = Weekly Use grid. "Reserved CRAD" has no data source yet. Registrar access unchanged.
+- P17 layout (decided 10 Dec 2026, from the user's 2 mockups): cards Substitutions in the month / Needed / Assigned /
+  Hours covered (`?month=`), one row per class to cover with its **Reason** (leave category or missed class), eye =
+  `?absence=ID` with the reason as a **table** (the user asked for tables and to drop a Process card), Assign Substitute
+  modal (qualified teachers free or Unavailable + why, load, Pick; other free teachers; Assign and Notify).
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 
