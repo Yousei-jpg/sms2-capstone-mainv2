@@ -284,9 +284,53 @@ function schedActGenerateExams(array $in): array
     if ($period['status'] === 'published') {
         throw new SchedInputError('The ' . $name . ' exams are published already, so they are not generated again.');
     }
-    $slots = schedInInt($in, 'slots_per_day');
-    if ($slots === null || $slots < 3 || $slots > count(SCHED_EXAM_SLOTS)) {
-        throw new SchedInputError('Choose between 3 and ' . count(SCHED_EXAM_SLOTS) . ' slots per day.');
+    // Scope: the program ('' = all) and the year levels (all levels = []).
+    $program = schedIn($in, 'program');
+    if ($program !== '' && !isset(schedPrograms()[$program])) {
+        throw new SchedInputError('Program ' . $program . ' is not an active program.');
+    }
+    $sections = schedSectionRows();
+    $levels = schedExamYearLevels();
+    $years = array_values(array_unique(array_map('intval', array_filter(schedInList($in, 'year_levels'), 'ctype_digit'))));
+    sort($years);
+    if (!$years) {
+        throw new SchedInputError('Choose at least one year level.');
+    }
+    if (array_diff($years, $levels)) {
+        throw new SchedInputError('Choose year levels from the list.');
+    }
+    $inScope = array_filter($sections, static fn(array $s): bool => ($program === '' || $s['program'] === $program) && in_array((int) $s['year_level'], $years, true));
+    if (!$inScope) {
+        throw new SchedInputError('No section of ' . ($program === '' ? 'any program' : $program) . ' is in the chosen year levels.');
+    }
+    // Days and the daily time window: the slots of a day are made from it.
+    $days = array_values(array_unique(array_map('intval', array_filter(schedInList($in, 'days'), 'ctype_digit'))));
+    sort($days);
+    if (!$days || array_diff($days, SCHED_EXAM_DAYS)) {
+        throw new SchedInputError('Choose the days the exams may fall on (Monday to Saturday).');
+    }
+    $examPeriod = schedExamPeriods()[$periodKey] ?? null;
+    $dates = $examPeriod ? array_filter(schedDateRange($examPeriod['from'], $examPeriod['to']),
+        static fn(string $d): bool => in_array((int) date('N', strtotime($d)), $days, true)) : [];
+    if (!$dates) {
+        throw new SchedInputError('None of the ' . $name . ' exam dates falls on the chosen days.');
+    }
+    $start = schedIn($in, 'start_time');
+    $end = schedIn($in, 'end_time');
+    $hm = static fn(string $v): bool => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v) === 1;
+    if (!$hm($start) || !$hm($end) || $start >= $end) {
+        throw new SchedInputError('Choose an early start before the last end.');
+    }
+    $hours = schedInInt($in, 'length_hours');
+    $minutes = schedInInt($in, 'length_minutes');
+    $length = ($hours ?? -1) * 60 + ($minutes ?? -1);
+    if ($hours === null || $minutes === null || $hours < 0 || $minutes < 0 || $minutes > 59 || $length < 30 || $length > 240) {
+        throw new SchedInputError('An exam lasts between 30 minutes and 4 hours.');
+    }
+    $window = ['start' => $start, 'end' => $end, 'length' => $length];
+    $slots = count(schedExamSlots(['window' => $window]));
+    if ($slots === 0) {
+        throw new SchedInputError('A ' . schedExamLengthText($length) . ' exam does not fit between ' . schedTime($start) . ' and ' . schedTime($end) . '.');
     }
     $rooms = schedIn($in, 'rooms');
     if (!isset(SCHED_EXAM_ROOM_SETS[$rooms])) {
@@ -300,7 +344,8 @@ function schedActGenerateExams(array $in): array
         throw new SchedInputError('Exam job #' . $running['id'] . ' has not finished yet. Start another one when it is done.');
     }
     $settings = ['slots_per_day' => $slots, 'rooms' => $rooms, 'own_teacher_proctors' => schedIn($in, 'own_teacher_proctors') === '1',
-                 'max_per_day' => schedIn($in, 'max_two') === '1' ? 2 : $slots];
+                 'max_per_day' => schedIn($in, 'max_two') === '1' ? min(2, $slots) : $slots,
+                 'program' => $program, 'year_levels' => $years === $levels ? [] : $years, 'days' => $days, 'window' => $window];
     $revision = (int) (schedDbRow('SELECT data_revision FROM scheduling_schedules WHERE id = ?', [$version['id']])['data_revision'] ?? 0);
     $job = schedDbInsert('scheduling_solver_jobs', [
         'job_type' => 'exam_timetable', 'exam_period_id' => (int) $period['id'], 'status' => 'queued', 'input_revision' => $revision,
@@ -343,20 +388,13 @@ function schedActPublishExams(array $in): array
         throw new SchedInputError('This timetable was made on the draft. Generate it again from the published schedule, then publish.');
     }
     $s = json_decode((string) ($job['settings_json'] ?? ''), true);
-    $s = is_array($s) ? $s : [];
-    $tt = schedExamTimetable([
-        'period' => (string) $job['period'],
-        'slots_per_day' => (int) ($s['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)),
-        'rooms' => (string) ($s['rooms'] ?? 'lecture_lab'),
-        'own_teacher_proctors' => (bool) ($s['own_teacher_proctors'] ?? true),
-        'max_per_day' => (int) ($s['max_per_day'] ?? $job['max_exams_per_day']),
-    ]);
+    $tt = schedExamTimetable(schedExamSettings((string) $job['period'], is_array($s) ? $s : [], (int) $job['max_exams_per_day']));
     if (!$tt['exams']) {
         throw new SchedInputError('The timetable has no exams to publish.');
     }
     if ($tt['unplaced']) {
         throw new SchedInputError(count($tt['unplaced']) . ' subject' . (count($tt['unplaced']) === 1 ? ' has' : 's have')
-            . ' no exam slot yet (' . implode(', ', $tt['unplaced']) . '). Generate again with more slots or rooms.');
+            . ' no exam slot yet (' . implode(', ', $tt['unplaced']) . '). Generate again with a wider time window, more days or more rooms.');
     }
 
     $idOf = static function (string $sql, array $params, string $what): int {

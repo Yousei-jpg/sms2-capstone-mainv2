@@ -938,13 +938,35 @@ function schedDbExamJob(): ?array
             'seconds' => (int) ($j['seconds'] ?? 0),
             'on' => (int) $j['on_published'] ? 'published' : 'draft',
             'published_at' => schedDbMinute($j['published_at']),
-            'settings' => [
-                'period' => (string) $j['period'],
-                'slots_per_day' => (int) ($s['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)),
-                'rooms' => (string) ($s['rooms'] ?? 'lecture_lab'),
-                'own_teacher_proctors' => (bool) ($s['own_teacher_proctors'] ?? true),
-                'max_per_day' => (int) ($s['max_per_day'] ?? $j['max_exams_per_day']),
-            ],
+            'settings' => schedExamSettings((string) $j['period'], $s, $j['max_exams_per_day'] !== null ? (int) $j['max_exams_per_day'] : null),
+        ];
+    });
+}
+
+/** The newest exam timetable job of the open term that is still queued or running (P14 shows it as running). */
+function schedDbExamJobPending(): ?array
+{
+    return schedDbMemo('exam_job_pending', static function (): ?array {
+        $rows = schedDbRows(
+            "SELECT j.id, j.status, j.created_at, j.started_at, j.settings_json, p.period, p.max_exams_per_day
+               FROM scheduling_solver_jobs j
+               JOIN scheduling_exam_periods p ON p.id = j.exam_period_id
+              WHERE j.job_type = 'exam_timetable' AND j.status IN ('queued', 'running') AND p.term_id = ?
+              ORDER BY j.created_at DESC, j.id DESC
+              LIMIT 1",
+            [schedDbTermId()]
+        );
+        if (!$rows) {
+            return null;
+        }
+        $j = $rows[0];
+        return [
+            'job_id' => (int) $j['id'],
+            'status' => (string) $j['status'],
+            'period' => (string) $j['period'],
+            'created_at' => (string) schedDbMinute($j['created_at']),
+            'started_at' => schedDbMinute($j['started_at']),
+            'settings' => schedExamSettings((string) $j['period'], is_array($s = json_decode((string) ($j['settings_json'] ?? ''), true)) ? $s : [], (int) $j['max_exams_per_day']),
         ];
     });
 }

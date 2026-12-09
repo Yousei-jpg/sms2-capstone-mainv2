@@ -895,6 +895,75 @@ foreach ($subAbsences as $aid => $a) {
     }
 }
 
+// 25. Exam Timetable Generator (P14): the settings survive a round trip; a scoped job (one program,
+//     some year levels, some days, a time window) places only its sections, on those days, in slots
+//     made from the window, with no clash; Run Validation finds nothing in a solver timetable and
+//     finds a clash made by hand.
+$examJob = schedExamJob();
+if ($examJob) {
+    $s = $examJob['settings'];
+    $rest = $s;
+    unset($rest['period']);
+    if (schedExamSettings($s['period'], $rest) !== $s) { $err('Exam settings: schedExamSettings() does not give the same settings back'); }
+    if (schedExamSlots(schedExamSettings('prelim', ['slots_per_day' => 3])) !== array_slice(SCHED_EXAM_SLOTS, 0, 3)) { $err('Exam settings: a job with no window does not use SCHED_EXAM_SLOTS'); }
+    if (count(schedExamSlots($s)) !== $s['slots_per_day']) { $err('Exam settings: the sample job\'s slots per day do not match its window'); }
+    if (schedExamIssues(schedExamTimetable($s), $s['max_per_day'])) { $err('Exam validation: the solver timetable has issues'); }
+    if (schedExamSlots(['window' => ['start' => '07:00', 'end' => '08:00', 'length' => 90]])) { $err('Exam settings: a 90-minute exam fits in one hour'); }
+
+    $prog = 'BSIT';
+    $years = [1, 2];
+    $scoped = schedExamSettings($s['period'], ['rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2, 'program' => $prog,
+        'year_levels' => $years, 'days' => [1, 3, 5], 'window' => ['start' => '07:00', 'end' => '18:00', 'length' => 150]]);
+    $slots = schedExamSlots($scoped);
+    if ($slots !== [['07:00', '09:30'], ['10:00', '12:30'], ['13:00', '15:30']]) { $err('Exam settings: the slots of a 07:00–18:00 window with 2 h 30 min exams are wrong'); }
+    $st2 = schedExamTimetable($scoped);
+    $want = [];
+    foreach ($rows as $r) {
+        $sec = $sections[$r['section']];
+        if ($sec['program'] === $prog && in_array((int) $sec['year_level'], $years, true) && !in_array($subjects[$r['subject']]['kind'], ['PE', 'NSTP'], true)) {
+            $want[$r['section'] . '|' . $r['subject']] = true;
+        }
+    }
+    if (!$want) { $err('Exam scope test: the sample has no BSIT 1st or 2nd year classes'); }
+    $seen = [];
+    $perDay = [];
+    foreach ($st2['exams'] as $ex) {
+        if (!in_array((int) date('N', strtotime($ex['date'])), [1, 3, 5], true)) { $err("Scoped exam {$ex['subject']} is on a day that was not allowed"); }
+        if (($slots[$ex['slot']] ?? null) !== [$ex['start'], $ex['end']]) { $err("Scoped exam {$ex['subject']} is not in a slot of the window"); }
+        foreach ($ex['sittings'] as $sit) {
+            if (!isset($want[$sit['section'] . '|' . $ex['subject']])) { $err("Scoped exam {$ex['subject']} {$sit['section']} is outside the scope"); }
+            unset($want[$sit['section'] . '|' . $ex['subject']]);
+            foreach (['section' => $sit['section'], 'room' => $sit['room'], 'proctor' => $sit['proctor_id']] as $what => $v) {
+                if (isset($seen["$what|$v|{$ex['date']}|{$ex['slot']}"])) { $err("Scoped exam clash: $what $v twice"); }
+                $seen["$what|$v|{$ex['date']}|{$ex['slot']}"] = true;
+            }
+            $perDay[$sit['section'] . '|' . $ex['date']] = ($perDay[$sit['section'] . '|' . $ex['date']] ?? 0) + 1;
+        }
+    }
+    if ($st2['unplaced'] || $want) { $err('Scoped exam timetable misses: ' . implode(', ', array_merge($st2['unplaced'], array_keys($want)))); }
+    if (max($perDay ?: [0]) > 2) { $err('Scoped exam timetable: a section has more than 2 exams a day'); }
+    if (schedExamIssues($st2, 2)) { $err('Exam validation: the scoped timetable has issues'); }
+
+    // A clash made by hand: move an exam onto another exam of one of its sections.
+    $tt = schedExamTimetable($s);
+    $made = false;
+    foreach ($tt['exams'] as $a => $x) {
+        foreach ($tt['exams'] as $b => $y) {
+            $shared = array_intersect(array_column($x['sittings'], 'section'), array_column($y['sittings'], 'section'));
+            if ($a < $b && $shared) {
+                $tt['exams'][$b]['date'] = $x['date'];
+                $tt['exams'][$b]['start'] = $x['start'];
+                $found = schedExamIssues($tt, 9);
+                $sec = reset($shared);
+                if (!in_array('section', array_column($found[$y['id'] . '|' . $sec] ?? [], 0), true)) { $err("Exam validation: moving {$y['subject']} onto {$x['subject']} is not a section conflict for $sec"); }
+                $made = true;
+                break 2;
+            }
+        }
+    }
+    if (!$made) { $err('Exam validation test: no two exams share a section'); }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

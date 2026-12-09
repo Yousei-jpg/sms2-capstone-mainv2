@@ -1044,8 +1044,14 @@ function schedExamPeriods(): array
     ];
 }
 
-/** Exam slots of a day, in order; "slots per day" uses the first N. */
+/** Exam slots of a day, in order; "slots per day" uses the first N (a job with no time window). */
 const SCHED_EXAM_SLOTS = [['07:30', '09:00'], ['09:30', '11:00'], ['13:00', '14:30'], ['15:00', '16:30'], ['17:00', '18:30']];
+
+/** Days the exams may fall on (1 = Monday … 6 = Saturday; never Sunday). */
+const SCHED_EXAM_DAYS = [1, 2, 3, 4, 5, 6];
+
+/** Minutes between two exam slots made from a time window. */
+const SCHED_EXAM_GAP = 30;
 
 /** Rooms the exam solver may use. */
 const SCHED_EXAM_ROOM_SETS = [
@@ -1075,8 +1081,22 @@ function schedExamJob(): ?array
     }
     return [
         'job_id' => 58, 'finished_at' => '2026-07-20 08:12', 'seconds' => 6, 'on' => 'draft', 'published_at' => null,
-        'settings' => ['period' => 'prelim', 'slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2],
+        'settings' => schedExamSettings('prelim', ['slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2,
+                                                   'window' => ['start' => '07:30', 'end' => '18:30', 'length' => 90]]),
     ];
+}
+
+/**
+ * An exam job still waiting for the worker or running (P14 "Optimization engine running"), or null:
+ * job_id, status (queued / running), period, created_at, started_at, settings (schedExamSettings()).
+ * Database: the newest queued or running exam_timetable job of the open term.
+ */
+function schedExamJobPending(): ?array
+{
+    if (schedUsesDatabase()) {
+        return schedDbExamJobPending();
+    }
+    return null;
 }
 
 // ================================================================ SOURCE: calendar
@@ -2754,6 +2774,70 @@ function schedRoomOpenOn(array $room, string $date): bool
  * subject) with one sitting per section [section, room, proctor], plus the
  * subjects that could not be placed.
  */
+/**
+ * The settings of an exam job, complete: a job's settings_json (or a form's) with the default of
+ * each key it lacks. slots_per_day = the first N of SCHED_EXAM_SLOTS when there is no window;
+ * max_per_day defaults to $maxPerDay (the period's limit), else no limit; program '' = every
+ * program; year_levels [] = every year; days = the weekdays allowed (SCHED_EXAM_DAYS);
+ * window = null, or the Daily Time Window: ['start' => 'HH:MM', 'end' => 'HH:MM', 'length' =>
+ * minutes]: slots of that length, SCHED_EXAM_GAP minutes apart, from the start to the last end.
+ */
+function schedExamSettings(string $period, array $s, ?int $maxPerDay = null): array
+{
+    $hm = static fn($v): bool => is_string($v) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v) === 1;
+    $w = $s['window'] ?? null;
+    $window = is_array($w) && $hm($w['start'] ?? null) && $hm($w['end'] ?? null) && (int) ($w['length'] ?? 0) > 0
+        ? ['start' => (string) $w['start'], 'end' => (string) $w['end'], 'length' => (int) $w['length']] : null;
+    $ints = static function ($v, array $allowed): array {
+        $out = array_values(array_unique(array_filter(array_map('intval', is_array($v) ? $v : []), static fn(int $n): bool => in_array($n, $allowed, true))));
+        sort($out);
+        return $out;
+    };
+    $days = $ints($s['days'] ?? null, SCHED_EXAM_DAYS);
+    return [
+        'period' => $period,
+        'slots_per_day' => (int) ($s['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)),
+        'rooms' => (string) ($s['rooms'] ?? 'lecture_lab'),
+        'own_teacher_proctors' => (bool) ($s['own_teacher_proctors'] ?? true),
+        'max_per_day' => (int) ($s['max_per_day'] ?? $maxPerDay ?? count(SCHED_EXAM_SLOTS)),
+        'program' => (string) ($s['program'] ?? ''),
+        'year_levels' => $ints($s['year_levels'] ?? null, range(1, 6)),
+        'days' => $days ?: SCHED_EXAM_DAYS,
+        'window' => $window,
+    ];
+}
+
+/** The year levels P14 can scope to: 1st to 4th Year, and any higher level a section has. */
+function schedExamYearLevels(): array
+{
+    $top = max([4, ...array_map(static fn(array $s): int => (int) $s['year_level'], schedSectionRows())]);
+    return range(1, $top);
+}
+
+/** '2 h 30 min', '1 h', '45 min'. */
+function schedExamLengthText(int $minutes): string
+{
+    $h = intdiv($minutes, 60);
+    $m = $minutes % 60;
+    return trim(($h ? $h . ' h ' : '') . ($m ? $m . ' min' : ''));
+}
+
+/** The exam slots of a day for these settings: from the time window, else the first N of SCHED_EXAM_SLOTS. */
+function schedExamSlots(array $settings): array
+{
+    $w = $settings['window'] ?? null;
+    if (!$w) {
+        return array_slice(SCHED_EXAM_SLOTS, 0, max(1, min(count(SCHED_EXAM_SLOTS), (int) ($settings['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)))));
+    }
+    $hm = static fn(int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+    $len = max(30, (int) $w['length']);
+    $out = [];
+    for ($m = schedMinutes($w['start']); $m + $len <= schedMinutes($w['end']); $m += $len + SCHED_EXAM_GAP) {
+        $out[] = [$hm($m), $hm($m + $len)];
+    }
+    return $out;
+}
+
 function schedExamTimetable(array $settings): array
 {
     static $cache = [];
@@ -2768,16 +2852,23 @@ function schedExamTimetable(array $settings): array
     $subjects = schedSubjects();
     $sections = schedSectionRows();
     $teachers = schedTeachers();
-    $slots = array_slice(SCHED_EXAM_SLOTS, 0, max(1, min(count(SCHED_EXAM_SLOTS), (int) $settings['slots_per_day'])));
+    $slots = schedExamSlots($settings);
     $roomTypes = SCHED_EXAM_ROOM_SETS[$settings['rooms']][1] ?? SCHED_EXAM_ROOM_SETS['lecture_lab'][1];
     $rooms = array_values(array_filter(schedRooms(), static fn(array $r): bool => in_array($r['room_type'], $roomTypes, true)));
     usort($rooms, static fn(array $x, array $y): int => [$x['capacity'], $x['code']] <=> [$y['capacity'], $y['code']]);
-    $dates = array_values(array_filter(schedDateRange($period['from'], $period['to']), static fn(string $d): bool => date('N', strtotime($d)) !== '7'));
+    $allowedDays = ($settings['days'] ?? []) ?: SCHED_EXAM_DAYS;
+    $dates = array_values(array_filter(schedDateRange($period['from'], $period['to']),
+        static fn(string $d): bool => in_array((int) date('N', strtotime($d)), $allowedDays, true)));
+    // Sections in scope: the program and the year levels chosen ('' / [] = all).
+    $program = (string) ($settings['program'] ?? '');
+    $years = $settings['year_levels'] ?? [];
+    $inScope = static fn(string $sec): bool => isset($sections[$sec]) && ($program === '' || $sections[$sec]['program'] === $program)
+        && (!$years || in_array((int) $sections[$sec]['year_level'], $years, true));
 
     // Subject => [section => row] for written subjects (no PE / NSTP).
     $bySubject = [];
     foreach (schedScheduleRows() as $r) {
-        if (in_array($subjects[$r['subject']]['kind'] ?? '', ['PE', 'NSTP'], true)) {
+        if (in_array($subjects[$r['subject']]['kind'] ?? '', ['PE', 'NSTP'], true) || !$inScope($r['section'])) {
             continue;
         }
         $bySubject[$r['subject']][$r['section']] = $r;
@@ -2860,6 +2951,72 @@ function schedExamTimetable(array $settings): array
     }
     usort($exams, static fn(array $x, array $y): int => [$x['date'], $x['slot'], $x['subject']] <=> [$y['date'], $y['slot'], $y['subject']]);
     return $cache[$cacheKey] = ['exams' => $exams, 'unplaced' => $unplaced, 'sittings' => $sittingCount, 'period' => $period, 'dates' => $dates, 'slots' => $slots];
+}
+
+/** What each kind of exam issue is called on P14 (Severity column, Run Validation). */
+const SCHED_EXAM_ISSUE_NAMES = [
+    'section' => 'Section conflict', 'room' => 'Room conflict', 'proctor' => 'Teacher conflict',
+    'per_day' => 'Too many exams a day', 'capacity' => 'Room too small', 'closed' => 'Room closed', 'absent' => 'Proctor on leave',
+];
+
+/**
+ * P14 validation of a timetable: every sitting checked again against the others and the
+ * current data. Returns "examId|section" => [[kind, text], …] for the sittings with an
+ * issue (kinds: SCHED_EXAM_ISSUE_NAMES). A timetable from schedExamTimetable() has none;
+ * a slot moved by hand (Edit Slot) or a room / leave changed later can make one.
+ */
+function schedExamIssues(array $tt, int $maxPerDay): array
+{
+    $teachers = schedTeachers();
+    $use = ['section' => [], 'room' => [], 'proctor' => []];
+    $perDay = [];
+    foreach ($tt['exams'] as $x) {
+        foreach ($x['sittings'] as $st) {
+            $use['section'][$st['section'] . '|' . $x['date'] . '|' . $x['start']][] = $x['subject'];
+            $use['room'][$st['room'] . '|' . $x['date'] . '|' . $x['start']][] = $x['subject'] . ' ' . $st['section'];
+            $use['proctor'][$st['proctor_id'] . '|' . $x['date'] . '|' . $x['start']][] = $x['subject'] . ' ' . $st['section'];
+            $perDay[$st['section'] . '|' . $x['date']] = ($perDay[$st['section'] . '|' . $x['date']] ?? 0) + 1;
+        }
+    }
+    $onLeave = static function (int $tid, string $date): bool {
+        foreach (schedAbsences($tid) as $a) {
+            if ($date >= $a['date'] && $date <= $a['date_to']) { return true; }
+        }
+        return false;
+    };
+    $out = [];
+    foreach ($tt['exams'] as $x) {
+        $when = date('D j M', strtotime($x['date'])) . ' ' . schedTime($x['start']);
+        foreach ($x['sittings'] as $st) {
+            $issues = [];
+            if (count($use['section'][$st['section'] . '|' . $x['date'] . '|' . $x['start']]) > 1) {
+                $issues[] = ['section', $st['section'] . ' has ' . implode(' and ', $use['section'][$st['section'] . '|' . $x['date'] . '|' . $x['start']]) . ' at ' . $when . '.'];
+            }
+            if (count($use['room'][$st['room'] . '|' . $x['date'] . '|' . $x['start']]) > 1) {
+                $issues[] = ['room', $st['room'] . ' is used twice at ' . $when . ': ' . implode(', ', $use['room'][$st['room'] . '|' . $x['date'] . '|' . $x['start']]) . '.'];
+            }
+            if (count($use['proctor'][$st['proctor_id'] . '|' . $x['date'] . '|' . $x['start']]) > 1) {
+                $issues[] = ['proctor', $st['proctor'] . ' proctors two sittings at ' . $when . ': ' . implode(', ', $use['proctor'][$st['proctor_id'] . '|' . $x['date'] . '|' . $x['start']]) . '.'];
+            }
+            if ($perDay[$st['section'] . '|' . $x['date']] > $maxPerDay) {
+                $issues[] = ['per_day', $st['section'] . ' has ' . $perDay[$st['section'] . '|' . $x['date']] . ' exams on ' . date('D j M', strtotime($x['date'])) . ' (max ' . $maxPerDay . ').'];
+            }
+            $room = schedRoomByCode($st['room']);
+            if ($room !== null && (int) $room['capacity'] < (int) $st['students']) {
+                $issues[] = ['capacity', $st['room'] . ' has ' . $room['capacity'] . ' seats for ' . $st['students'] . ' students.'];
+            }
+            if ($room === null || !schedRoomOpenOn($room, $x['date'])) {
+                $issues[] = ['closed', $st['room'] . ' is closed on ' . date('D j M', strtotime($x['date'])) . '.'];
+            }
+            if (isset($teachers[$st['proctor_id']]) && $onLeave((int) $st['proctor_id'], $x['date'])) {
+                $issues[] = ['absent', $st['proctor'] . ' is on leave on ' . date('D j M', strtotime($x['date'])) . '.'];
+            }
+            if ($issues) {
+                $out[$x['id'] . '|' . $st['section']] = $issues;
+            }
+        }
+    }
+    return $out;
 }
 
 /** 'BSIT-41001, 41003, 41005' — the program prefix is written once per program. */

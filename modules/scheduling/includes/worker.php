@@ -203,11 +203,7 @@ function schedJobExamTimetable(array $job): array
         throw new SchedJobFailed('The ' . $name . ' exams are published already.');
     }
     $s = json_decode((string) ($job['settings_json'] ?? ''), true);
-    $s = is_array($s) ? $s : [];
-    $settings = ['period' => (string) $p['period'], 'slots_per_day' => (int) ($s['slots_per_day'] ?? count(SCHED_EXAM_SLOTS)),
-                 'rooms' => (string) ($s['rooms'] ?? 'lecture_lab'), 'own_teacher_proctors' => (bool) ($s['own_teacher_proctors'] ?? true),
-                 'max_per_day' => (int) ($s['max_per_day'] ?? count(SCHED_EXAM_SLOTS))];
-    $t = schedExamTimetable($settings);
+    $t = schedExamTimetable(schedExamSettings((string) $p['period'], is_array($s) ? $s : []));
     if ($t['period'] === null) {
         throw new SchedJobFailed('The ' . $name . ' exam has no dates yet.');
     }
@@ -219,7 +215,7 @@ function schedJobExamTimetable(array $job): array
     if ($t['unplaced']) {
         $u = count($t['unplaced']);
         $failure = $u . ' subject' . ($u === 1 ? ' has' : 's have') . ' no exam slot: ' . implode(', ', $t['unplaced'])
-            . '. Allow more slots per day or more rooms, then generate again.';
+            . '. Widen the time window, allow more days or more rooms, then generate again.';
         $notice .= ' ' . $failure;
     }
     return [

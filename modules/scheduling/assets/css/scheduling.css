@@ -927,3 +927,39 @@ a.sched-tab { text-decoration: none; }
 @media (max-width: 991.98px) {
     #schedBlocks { min-width: 40rem; }
 }
+
+/* Exam Timetable Generator (P14, layout of 10 Dec 2026) */
+.sched-exam-years { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.sched-exam-year { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.4rem 0.75rem; min-height: 2.4rem;
+    border: 1px solid var(--sms-border); border-radius: 8px; background: var(--sms-surface-solid); }
+.sched-exam-year .form-check-input { float: none; margin: 0; order: 2; }
+.sched-exam-year .form-check-label { font-size: 0.85rem; font-weight: 600; }
+.sched-exam-day { min-width: 4.25rem; }
+.sched-exam-go { min-width: 14rem; }
+.sched-exam-search { min-width: 14rem; max-width: 34rem; }
+#schedExams td { vertical-align: middle; }
+.sched-exam-cal th, .sched-exam-cal td { vertical-align: top; }
+.sched-exam-cal td { min-width: 8.5rem; }
+.sched-exam-cal-item { padding: 0.35rem 0.5rem; margin-bottom: 0.35rem; border-left: 3px solid var(--sms-primary); border-radius: 6px;
+    background: var(--sms-primary-xlight); font-size: 0.82rem; line-height: 1.3; }
+.sched-exam-cal-item small { color: var(--sms-text-muted); }
+.sched-exam-cal-item.is-hard { border-left-color: var(--sms-danger); background: rgba(220, 38, 38, 0.1); }
+.sched-run-dialog { --bs-modal-width: 760px; }
+.sched-run-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 2.75rem; height: 2.75rem;
+    border-radius: 50%; background: var(--sms-primary-xlight); color: var(--sms-primary); font-size: 1.35rem; }
+.sched-run-icon .ti { animation: sched-spin 2.4s linear infinite; }
+@keyframes sched-spin { to { transform: rotate(360deg); } }
+.sched-run-bar { height: 0.6rem; background: var(--sms-surface-muted); }
+.sched-run-bar .progress-bar { background: linear-gradient(90deg, var(--sms-primary), var(--sms-success)); transition: width 0.1s linear; }
+.sched-run-steps { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0.7rem; }
+.sched-run-steps li { display: flex; align-items: center; gap: 0.7rem; color: var(--sms-text-muted); opacity: 0.7; }
+.sched-run-dot { width: 0.6rem; height: 0.6rem; flex: 0 0 auto; border-radius: 50%; background: var(--sms-border); }
+.sched-run-steps li.is-active { color: var(--sms-primary); font-weight: 600; opacity: 1; }
+.sched-run-steps li.is-active .sched-run-dot { background: var(--sms-primary); box-shadow: 0 0 0 3px var(--sms-primary-xlight); }
+.sched-run-steps li.is-done { color: inherit; opacity: 1; }
+.sched-run-steps li.is-done .sched-run-dot { width: 0.9rem; height: 0.55rem; border-radius: 0; background: none;
+    border-left: 2px solid var(--sms-success); border-bottom: 2px solid var(--sms-success); transform: rotate(-45deg) translate(1px, -2px); }
+@media (prefers-reduced-motion: reduce) {
+    .sched-run-icon .ti { animation: none; }
+    .sched-run-bar .progress-bar { transition: none; }
+}

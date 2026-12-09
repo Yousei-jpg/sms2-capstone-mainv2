@@ -323,7 +323,7 @@ Notes on the seventh slice:
 | `schedFacultyDutyRows()` | `scheduling_faculty_duties` of the open term: the copy of Faculty Management's non-teaching duties that `duty.updated` keeps (change 24) |
 | `schedAbsenceRows()` | `scheduling_absence_requests` (`date_from` … `date_to`) + `scheduling_substitutions` (key = class date + meeting) |
 | `schedCloneSource()`, `schedLastClone()` | COUNT(*) over the source term's `scheduling_schedule_entries`; `scheduling_schedules.cloned_from_schedule_id` |
-| `schedExamPeriods()`, `schedExamJob()` | `scheduling_exam_periods`, `scheduling_solver_jobs` (job_type `exam_timetable`) |
+| `schedExamPeriods()`, `schedExamJob()`, `schedExamJobPending()` | `scheduling_exam_periods`, `scheduling_solver_jobs` (job_type `exam_timetable`; pending = queued or running) |
 | `schedExamTimetable()` | `scheduling_exams` + `scheduling_exam_rooms` (the solver's result). The sample places exams first-fit from the rows |
 | `schedCalendarFeed()` | `scheduling_calendar_tokens` (see change 10) |
 | `schedAccountCounts()`, `schedFailedSignIns()`, `schedAccountRequests()` | `users`, `activity_logs` (`login_failed`, `lockout`), `password_reset_requests` of the system (User Management) |
@@ -1102,3 +1102,53 @@ change, and who can open it did not change (Academic Officer full, Staff draft, 
   Academic Officer's still reads *Approve and add*.
 - The request detail is a label / value table (like P17). Staff no longer see "Open in the Approval Queue"
   as plain text (they cannot open that page); they keep *View in Submitted Drafts*.
+
+## P14 layout (10 Dec 2026)
+
+P14 was rebuilt after the user's 3 mockups (Configure Exam Schedule, the "Optimization Engine Running" window,
+the result table). Who can open it did not change (Academic Officer full, Super Admin view); the mockups show
+the Registrar's sidebar, as on P16.
+
+- **Configure Exam Schedule** (officer) across the page: Exam Type, Academic Year and Semester (the open
+  term, read only), Program (`''` = all), Dates (from the exam period, read only), Rules; on the right Year
+  Level Scope (1st to 4th Year switches + Select All, `schedExamYearLevels()`), Daily Time Window (Early
+  start, Last end, exam length in hrs + mins), Allow Exam Days (Mon to Sat) and Rooms, then **Generate
+  Timetable**. The three rules of the mockup are always on (shown checked, not editable); the two old
+  options stay (at most 2 exams per section a day, the class teacher proctors their own section).
+- **Slots come from the time window** (`schedExamSlots()`): exams of the chosen length, 30 minutes apart
+  (`SCHED_EXAM_GAP`), from the early start until the last end. The form shows the slots as you type (same rule
+  in `exam-timetable.js`). "Slots per day" is gone from the form; a job with no window (made before this
+  change) still uses the first N of `SCHED_EXAM_SLOTS`. The sample job now has a window (7:30 AM to 6:30 PM,
+  1 h 30 min exams), so its afternoon slots moved to 1:30 / 3:30.
+- **Settings** (`schedExamSettings()`, used by the page, `schedDbExamJob()`, the worker and Publish Exams):
+  period, slots_per_day, rooms, own_teacher_proctors, max_per_day, program, year_levels (`[]` = all),
+  days (1 = Monday … 6 = Saturday), window (`{start, end, length}` or null). They are stored in
+  `scheduling_solver_jobs.settings_json`; no new column. `schedExamTimetable()` places only the sections of the
+  program and year levels, only on the allowed days, in the window's slots.
+- `schedActGenerateExams()` refuses: an unknown program, no year level, a level outside the list, no section
+  in the scope, no day or Sunday, no exam date on the chosen days, a last end before the start, an exam shorter
+  than 30 minutes or longer than 4 hours, an exam that does not fit the window.
+- **Optimization Engine Running**: with the database it opens while the newest exam job of the term is queued
+  or running (new SOURCE `schedExamJobPending()` → `schedDbExamJobPending()`), shows the job's real state
+  (queued = waiting for the job worker; running = placing the exams) with a moving bar but no made-up
+  percentage, and the page checks again every 5 seconds until the job is done (*Hide and keep working* stops
+  that; the officer still gets the notice). The form then shows the running job's settings. Super Admin sees
+  a one-line note instead. With the sample data, Generate plays the four steps (marked *Preview*), then shows
+  the preview message.
+- **Result**: filters Academic Term (the open term only: exams are made per term), Program (the mockup's
+  "Department": sections belong to programs), Faculty (proctors), Year Level, Section, and a search (section,
+  subject, room or proctor; the mockup's "section name / advisor" have no data). **Table View** has one row
+  per section sitting: Date, Time, Subject, Section, Room, Proctor (avatar, employee number), Status, and the
+  Edit Slot pencil (moves the subject for all its sections). **Calendar View** (`?view=calendar`) is a grid of
+  exam days × slots, one box per subject, following the same filters.
+- **Status** comes from the new derived `schedExamIssues()`: each sitting checked again against the others and
+  today's data (section / room / proctor twice at a time, more exams a day than allowed, room too small, room
+  closed, proctor on leave; names in `SCHED_EXAM_ISSUE_NAMES`). A solver timetable has none, so every row reads
+  *No conflict* (trial on the draft), *Ready to publish* or *Published*; an issue would show once a room closes
+  or a leave is approved after the job ran, or once Edit Slot saves (still a preview).
+- **Run Validation** (`?validate=1`) runs that check and says what it found. **Proceed to Publish** opens the
+  Publish Exams window; it is locked (with the reason) on a trial on the draft, when published already, when
+  a subject has no slot or when a sitting has an issue.
+- Checker: sample check 25 (settings round trip, a scoped job on Mon / Wed / Fri 7:00 AM to 6:00 PM with
+  2 h 30 min exams, validation of a clash made by hand); `check-db-source.php` checks the new refusals, the
+  stored settings and the pending job.

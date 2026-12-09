@@ -130,6 +130,7 @@ $pairs = [
     'schedLastClone' => 'schedDbLastClone',
     'schedExamPeriods' => 'schedDbExamPeriods',
     'schedExamJob' => 'schedDbExamJob',
+    'schedExamJobPending' => 'schedDbExamJobPending',
     'schedSetupChecklist' => 'schedDbSetupChecklist',
     'schedAutoAssignProposal' => 'schedDbAutoAssignProposal',
     'schedAccountCounts' => 'schedDbAccountCounts',
@@ -156,7 +157,7 @@ foreach ($pairs as $sampleFn => $dbFn) {
     try {
         $value = $dbFn();
         $ok = match ($dbFn) {
-            'schedDbCurrentTerm', 'schedDbLastClone', 'schedDbExamJob', 'schedDbAutoAssignProposal' => $value === null,
+            'schedDbCurrentTerm', 'schedDbLastClone', 'schedDbExamJob', 'schedDbExamJobPending', 'schedDbAutoAssignProposal' => $value === null,
             'schedDbSetupChecklist' => array_column($value, 'done') === [false, false, false],
             'schedDbAccountCounts' => $value === array_fill_keys(SCHED_DASHBOARD_ROLES, 0),
             'schedDbSignInsPerDay' => count($value) === 14 && array_key_last($value) === schedToday() && array_sum($value) === 0,
@@ -2308,16 +2309,31 @@ foreach ([
 }
 
 // P14 Generate (queues a job) and Publish Exams (stores the timetable of a job made after publishing).
-$examIn = static fn(array $over = []): array => array_replace(['period' => 'prelim', 'slots_per_day' => '5', 'rooms' => 'lecture_lab',
+$examIn = static fn(array $over = []): array => array_replace(['period' => 'prelim', 'program' => '', 'year_levels' => ['1', '2', '3', '4'],
+                                                                 'days' => ['1', '2', '3', '4', '5', '6'], 'start_time' => '07:30', 'end_time' => '18:30',
+                                                                 'length_hours' => '1', 'length_minutes' => '30', 'rooms' => 'lecture_lab',
                                                                  'own_teacher_proctors' => '1', 'max_two' => '1'], $over);
-$act('P14 Generate: before publishing, a trial job is queued with the chosen settings',
+$act('P14 Generate: before publishing, a trial job is queued with the chosen settings and shows as running',
     static function () use ($as, $officer, $examIn) {
         $as('academic_officer', $officer);
-        $r = schedActGenerateExams($examIn(['slots_per_day' => '4', 'max_two' => '0']));
-        return [$r['message'], schedDbRow("SELECT status, settings_json FROM scheduling_solver_jobs WHERE id = (SELECT MAX(id) FROM scheduling_solver_jobs)")];
+        $r = schedActGenerateExams($examIn(['program' => 'BSIT', 'year_levels' => ['2', '1'], 'days' => ['1', '3', '5'], 'start_time' => '07:00',
+                                              'end_time' => '18:00', 'length_hours' => '2', 'length_minutes' => '30', 'max_two' => '0']));
+        $row = schedDbRow("SELECT id, status, settings_json FROM scheduling_solver_jobs WHERE id = (SELECT MAX(id) FROM scheduling_solver_jobs)");
+        schedDbForget();
+        return [$r['message'], $row, schedDbExamJobPending()];
     },
     static fn($r): bool => is_array($r) && str_contains($r[0], 'is queued for the Prelim exams (a trial on the draft).') && $r[1]['status'] === 'queued'
-        && json_decode($r[1]['settings_json'], true) === ['slots_per_day' => 4, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 4]);
+        && json_decode($r[1]['settings_json'], true) === ['slots_per_day' => 3, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 3,
+                                                            'program' => 'BSIT', 'year_levels' => [1, 2], 'days' => [1, 3, 5],
+                                                            'window' => ['start' => '07:00', 'end' => '18:00', 'length' => 150]]
+        && ($r[2]['job_id'] ?? null) === (int) $r[1]['id'] && $r[2]['status'] === 'queued' && $r[2]['period'] === 'prelim');
+$act('P14 Generate with every year level stores no year filter',
+    static function () use ($as, $officer, $examIn) {
+        $as('academic_officer', $officer);
+        schedActGenerateExams($examIn());
+        return json_decode((string) schedDbRow("SELECT settings_json FROM scheduling_solver_jobs WHERE id = (SELECT MAX(id) FROM scheduling_solver_jobs)")['settings_json'], true);
+    },
+    static fn($r): bool => is_array($r) && $r['year_levels'] === [] && $r['program'] === '' && $r['slots_per_day'] === 5 && $r['max_per_day'] === 2);
 $act('P14 Generate while a job of the same exam is queued is refused',
     static function () use ($as, $officer, $examIn) {
         $as('academic_officer', $officer);
@@ -2327,7 +2343,15 @@ $act('P14 Generate while a job of the same exam is queued is refused',
     static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: Exam job #') && str_ends_with($r, 'has not finished yet. Start another one when it is done.'));
 foreach ([
     'for an exam with no dates' => [['period' => 'prefinal'], 'The Pre-final exam has no dates yet.'],
-    'with 2 slots a day' => [['slots_per_day' => '2'], 'Choose between 3 and 5 slots per day.'],
+    'with no year level' => [['year_levels' => []], 'Choose at least one year level.'],
+    'with a year level not in the list' => [['year_levels' => ['1', '6']], 'Choose year levels from the list.'],
+    'with no section in the scope' => [['program' => 'BSIT', 'year_levels' => ['4']], 'No section of BSIT is in the chosen year levels.'],
+    'with an unknown program' => [['program' => 'XYZ'], 'Program XYZ is not an active program.'],
+    'with no exam day' => [['days' => []], 'Choose the days the exams may fall on'],
+    'with Sunday' => [['days' => ['7']], 'Choose the days the exams may fall on'],
+    'with the last end before the start' => [['start_time' => '12:00', 'end_time' => '09:00'], 'Choose an early start before the last end.'],
+    'with a 20-minute exam' => [['length_hours' => '0', 'length_minutes' => '20'], 'An exam lasts between 30 minutes and 4 hours.'],
+    'with an exam longer than the window' => [['start_time' => '07:00', 'end_time' => '09:00', 'length_hours' => '3', 'length_minutes' => '0'], 'A 3 h exam does not fit between 7:00 AM and 9:00 AM.'],
     'with an unknown room set' => [['rooms' => 'gym'], 'Choose the rooms the exams may use.'],
 ] as $what => [$over, $start]) {
     $act("P14 Generate $what is refused",
@@ -3068,7 +3092,7 @@ $act('Worker, exam job (P14): the job finishes with the timetable of its setting
         $job = $newestJob('exam_timetable');
         $run = $runJob($job);
         $j = $jobOf($job);
-        $t = schedExamTimetable(['period' => 'prelim', 'slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2]);
+        $t = schedExamTimetable(schedExamSettings('prelim', json_decode((string) schedDbRow('SELECT settings_json FROM scheduling_solver_jobs WHERE id = ?', [$job])['settings_json'], true)));
         return [$run['status'], $j['result_status'], json_decode((string) $j['result_payload'], true), count($t['exams']), $t['sittings'], $t['unplaced'],
                 schedDbExamJob()['job_id'] ?? null, $job, $noticeOf($userId[$officer], 'Exam job #' . $job . ' finished')];
     },
