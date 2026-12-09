@@ -25,6 +25,7 @@ $pageBannerIcon = 'ti-file-certificate';
 $pageBannerDescription = 'A clash-free exam timetable built from the published class schedule.';
 
 schedPreflight('exam-timetable-generator');
+schedHandlePost('exam-timetable-generator', ['generate_exams' => 'schedActGenerateExams', 'publish_exams' => 'schedActPublishExams']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -69,8 +70,9 @@ $teachers = schedTeachers();
         <section class="card sched-card" aria-labelledby="sched-exam-set-h">
             <div class="card-body">
                 <div class="sched-card-head"><h2 id="sched-exam-set-h"><?= smsIcon('ti-adjustments', ['aria-hidden' => 'true']) ?> Exam settings</h2></div>
-                <form method="post" novalidate data-no-loader data-sched-preview="Preview only: the exam solver runs as a background job in the back-end phase. You get a notice when it finishes; the table shows job #<?= (int) ($job['job_id'] ?? 0) ?>.">
+                <form method="post" novalidate data-no-loader <?= schedFormMode('Preview only: the exam solver runs as a background job in the back-end phase. You get a notice when it finishes; the table shows job #' . (int) ($job['job_id'] ?? 0) . '.') ?>>
                     <?= csrfField() ?>
+                    <?= schedActionField('generate_exams') ?>
                     <fieldset <?= $canRun ? '' : 'disabled' ?>>
                     <div class="mb-3">
                         <label class="form-label" for="xPeriod">Exam</label>
@@ -259,13 +261,14 @@ $teachers = schedTeachers();
 <div class="modal fade" id="schedExamPublishModal" tabindex="-1" aria-labelledby="schedExamPubTitle" aria-hidden="true">
     <div class="modal-dialog">
         <form class="modal-content" method="post" novalidate data-no-loader data-sched-close
-              data-sched-preview="Preview only: the exams are not published yet. Faculty will get their proctor duties and the exams will appear in their schedules and calendar feeds.">
+              <?= schedFormMode('Preview only: the exams are not published yet. Faculty will get their proctor duties and the exams will appear in their schedules and calendar feeds.') ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedExamPubTitle"><?= smsIcon('ti-speakerphone', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> Publish Exams</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <?= csrfField() ?>
+                <?= schedActionField('publish_exams') ?>
                 <p>Publish the <strong><?= e($tt['period']['name'] ?? '') ?></strong> timetable: <?= count($tt['exams']) ?> exams, <?= (int) $tt['sittings'] ?> section sittings?</p>
                 <ul class="sched-effects">
                     <li><?= smsIcon('ti-bell', ['aria-hidden' => 'true']) ?><span><?= count(array_unique(array_merge(...array_map(static fn(array $x): array => array_column($x['sittings'], 'proctor_id'), $tt['exams'])))) ?> teachers get their proctor duties.</span></li>

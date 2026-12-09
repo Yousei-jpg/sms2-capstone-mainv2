@@ -49,6 +49,8 @@ Next: the back end (below), then the API connections.
 | `includes/actions-setup.php` | Step 3 handlers of P03 (open / save / close term), P08 (add / edit / deactivate / reactivate / delete block) and P09 (add / edit room) |
 | `includes/conflict-check.php` | The server's conflict check: the full check of every row (`schedFindConflicts()`), the live check of one row (`schedCheckCandidate()`, same lines as the Edit modal), suggested fixes (`schedConflictFixes()`) |
 | `includes/actions-faculty.php` | Step 3 handlers of P23 (submit availability) and P25 (make link, reset link, feed settings): own data only |
+| `includes/actions-special.php` | Step 3 handlers of P13 (save draft, submit, approve and add; the attachment) and P17 (assign a substitute) |
+| `includes/actions-clone-exams.php` | Step 3 handlers of P10 (clone as draft) and P14 (generate: queues an exam job; publish exams) |
 | `includes/actions-review.php` | Step 3 handlers of P18 (approve, approve selected, return: sections with the P11 handlers, special class requests with the P13 check) and P19 (publish) |
 | `includes/actions-assign.php` | Step 3 handlers of P11 (save row, lock, submit, return, approve, Auto-Assign, accept proposal), P12 (assign, Auto-Assign teachers) and P15 (Run Check Now, apply fix, accept warning); `schedSyncConflicts()` |
 | `pages/ai-model-training.php` | P26 AI Model Training (model list, held-out test against the simple rule, what drives the model, versions + roll back, Train a new version, training result with Activate / Keep and the fairness check; `?model=`) |
@@ -570,4 +572,45 @@ conflicts and the message, 12 refusals (off the grid, Sunday, unknown kind or su
 load, note length, deadline, no faculty record, a duty cell, …), the slot joining, and every P25 action
 and refusal (the hash and hint of the token, the old link revoked, the settings kept).
 
-Next slices: Group 5 (P13, P17, P10, P14) and Group 6 (P26 Activate / Roll back / Train).
+Slice 5 (Group 5, `includes/actions-special.php` and `includes/actions-clone-exams.php`).
+
+- **P13 Special Class Scheduling.** *Save Draft* needs only the class type and subject (a petition may
+  leave the students not counted yet). *Submit for Approval* (Staff) and *Approve and add* (Academic
+  Officer) need every field and run the same special class check as the page (`schedSpecialClassCheck()`
+  with `schedSpecialCheckContextDb()`): a hard line refuses the save. Staff change only their own
+  requests, and only while Draft or Returned; the officer decides submitted ones in the Approval Queue.
+  The meetings are stored per day of the block (or the one date). The petition or memo (PDF, JPG or
+  PNG, 5 MB at most, checked by its content, not only its name) is stored under
+  `storage/uploads/special-classes/` (not served by the web server). Submit tells the Academic Officer;
+  Approve tells the teacher and Staff. The sample's IT311 draft (304) still has its hard conflict, so it
+  cannot be submitted until Ana moves it, as the page shows.
+- **P17 Substitute Assignment Tracker.** *Assign* covers one class of an absence with a teacher who is
+  free then: the same free check as the suggestions (`schedTeacherFreeOn()`, now given its data as a
+  context: `schedSubstituteContext()` / `schedSubstituteContextDb()`). Choosing another substitute
+  replaces the first (both are told). The absence becomes partly covered or covered; the absent teacher
+  is told when every class is covered; Faculty Management gets `substitution.assigned`.
+- **P10 Clone as Draft.** Copies the sections, subjects and rows of a closed term into the open term's
+  draft version, by section code (a missing section is created). Sections that already have rows are
+  skipped, so cloning again never changes a draft. A teacher, room or time block that is not kept, or no
+  longer exists (inactive teacher or room, block label not in the open term), arrives empty: the row
+  needs review. *Copy special classes* adds the closed term's weekly approved ones as draft requests
+  (not twice). The conflicts are synced and Staff are told.
+- **P14 Generate** queues an exam solver job with the settings (a trial on the draft before publishing;
+  one job per exam at a time); the table keeps showing the last finished job until the solver (API
+  phase) finishes it, as for Auto-Assign. **Publish Exams** needs the published class schedule and a
+  job made after publishing: it stores the timetable in `scheduling_exams` and `scheduling_exam_rooms`
+  (refused while a subject has no slot), publishes the exam period, tells each proctor and raises
+  `exams.published`. **Edit Slot stays a preview**: the timetable is worked out from the job's settings
+  (`schedExamTimetable()`) until the solver stores its own result.
+- Fixed on the way: the exam timetable stopped with an error when a row had no teacher yet (a cloned row
+  needing review, or any row Staff have not finished); such a row now gets a proctor from the pool.
+
+`tools/check-db-source.php` adds 38 checks for slice 5: every P13 save (draft without a count, submit,
+approve) and 9 refusals (the sample draft's own hard conflict, a teacher clash, make-up without a
+section, a date off the block, a short reason, an unknown teacher, another Staff's request, a submitted
+request, the officer editing), the attachment check; the substitute check reads the same from the
+database as from the sample (112 cases), Assign until covered and 5 refusals; Clone (count worked out
+from the tables, skipped sections, no teachers kept, special classes, 4 refusals); Generate, Publish
+Exams (stored exams and sittings, event) and their refusals.
+
+Next slice: Group 6 (P26 Activate / Roll back / Train).

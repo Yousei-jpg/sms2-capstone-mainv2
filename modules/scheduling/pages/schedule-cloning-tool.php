@@ -25,6 +25,7 @@ $pageBannerIcon = 'ti-copy';
 $pageBannerDescription = 'Copy a previous term\'s schedule into the new term as a draft.';
 
 schedPreflight('schedule-cloning-tool');
+schedHandlePost('schedule-cloning-tool', ['clone' => 'schedActClone']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -220,13 +221,17 @@ $selfUrl = (string) schedPageUrl('schedule-cloning-tool');
 <div class="modal fade" id="schedCloneModal" tabindex="-1" aria-labelledby="schedCloneTitle" aria-hidden="true">
     <div class="modal-dialog">
         <form class="modal-content" method="post" novalidate data-no-loader data-sched-close
-              data-sched-preview="Preview only: nothing was copied yet. After cloning, 'View cloned drafts' opens the Section Assignment Tool and Staff are notified.">
+              <?= schedFormMode("Preview only: nothing was copied yet. After cloning, 'View cloned drafts' opens the Section Assignment Tool and Staff are notified.") ?>>
             <div class="modal-header">
                 <h2 class="modal-title h5 d-flex align-items-center gap-2" id="schedCloneTitle"><?= smsIcon('ti-copy', ['aria-hidden' => 'true', 'class' => 'text-primary']) ?> Clone as Draft</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <?= csrfField() ?>
+                <?= schedActionField('clone') ?>
+                <input type="hidden" name="from" value="<?= (int) $from ?>">
+                <input type="hidden" name="program" value="<?= e($program) ?>">
+                <?php foreach ($settings as $k => $on): ?><input type="hidden" name="<?= e($k) ?>" value="<?= $on ? '1' : '0' ?>"><?php endforeach; ?>
                 <p>Copy <strong><?= (int) $tot['rows'] ?> rows</strong> of <?= (int) $tot['sections'] ?> sections from <strong><?= e($fromTerm ? schedTermLabel($fromTerm) : '') ?></strong>
                     into <strong><?= e(schedTermLabel($term)) ?></strong>?</p>
                 <ul class="sched-effects">

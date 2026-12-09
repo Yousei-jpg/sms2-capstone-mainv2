@@ -24,6 +24,7 @@ $pageBannerIcon = 'ti-arrows-exchange';
 $pageBannerDescription = 'Cover the classes of absent teachers.';
 
 schedPreflight('substitute-assignment-tracker');
+schedHandlePost('substitute-assignment-tracker', ['assign_substitute' => 'schedActAssignSubstitute']);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -155,8 +156,9 @@ $pageUrl = static fn(array $q): string => (string) schedPageUrl('substitute-assi
                                     <?php if ($isCurrent): ?>
                                         <span class="badge-sms badge-sms--success">Assigned</span>
                                     <?php else: ?>
-                                        <button type="button" class="btn btn-sm text-nowrap flex-shrink-0 <?= $i === 0 ? 'btn-primary' : 'btn-light' ?>"
-                                                data-sched-action="Preview only: <?= e($s['name']) ?> is not assigned yet. When assigned, they get a dated duty in My Schedule and a notice, and Faculty Management receives substitution.assigned.">Assign</button>
+                                        <?= schedActionButton('assign_substitute', ['absence' => $open['id'], 'class' => $pick['key'], 'teacher' => $s['teacher_id']],
+                                            'Preview only: ' . $s['name'] . ' is not assigned yet. When assigned, they get a dated duty in My Schedule and a notice, and Faculty Management receives substitution.assigned.',
+                                            'btn btn-sm text-nowrap flex-shrink-0 ' . ($i === 0 ? 'btn-primary' : 'btn-light'), 'Assign ' . $s['name'], 'Assign') ?>
                                     <?php endif; ?>
                                 </li>
                             <?php endforeach; ?>

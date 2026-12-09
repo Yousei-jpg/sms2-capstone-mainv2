@@ -647,6 +647,23 @@ function schedSpecialCheckContextDb(): array
     ];
 }
 
+/**
+ * schedSubstituteContext() read fresh from the database, for P17 Assign: active teachers,
+ * the working version's rows, absences with the classes they affect, special classes.
+ * Faculty Management duties arrive in the API phase (none yet).
+ */
+function schedSubstituteContextDb(): array
+{
+    $ctx = schedSpecialCheckContextDb();
+    return [
+        'teachers' => $ctx['teachers'],
+        'rows' => $ctx['rows'],
+        'duties' => [],
+        'absences' => schedAbsencesFrom(schedDbAbsenceRows(), $ctx['rows'], $ctx['teachers']),
+        'specials' => $ctx['specials'],
+    ];
+}
+
 /** schedPublishInputs() read fresh from the database (after the full check has run). */
 function schedPublishInputsDb(): array
 {

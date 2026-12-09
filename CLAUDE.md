@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=16`, `scheduling.js?v=10`, page scripts `?v=8`).
+  (now `scheduling.css?v=16`, `scheduling.js?v=10`, page scripts `?v=9`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -169,7 +169,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    version) and viewing an old version. Slice 4 (9 Dec 2026): `includes/actions-faculty.php`: P23 submit
    availability (own data; the grid now widens to every time block, `schedAvailGrid()`), P25 make / reset
    link (hash + hint stored, full link shown once from the session) and feed settings. P21, P22, P24 have
-   no form. Next slice: Group 5 (P13, P17, P10, P14), then Group 6 (P26).
+   no form. Slice 5 (9 Dec 2026): `includes/actions-special.php`: P13 save draft / submit / approve and add
+   (same check as the page, attachment stored under `storage/uploads/special-classes/`), P17 assign a
+   substitute (`schedTeacherFreeOn()` now takes a context: `schedSubstituteContextDb()`);
+   `includes/actions-clone-exams.php`: P10 clone as draft, P14 generate (queues an exam job) and publish
+   exams (stores `scheduling_exams` / `scheduling_exam_rooms`). P14 Edit Slot stays a preview (the
+   timetable is derived until the solver stores it). Next slice: Group 6 (P26).
 
 ## Then: back-end phase
 

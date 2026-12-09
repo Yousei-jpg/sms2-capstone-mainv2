@@ -2022,16 +2022,21 @@ function schedDateSpan(string $from, string $to): string
  */
 function schedAbsences(?int $teacherId = null): array
 {
-    $teachers = schedTeacherRows();
+    return schedAbsencesFrom(schedAbsenceRows(), schedScheduleRows(), schedTeacherRows(), $teacherId);
+}
+
+/** schedAbsences() from given absence rows, schedule rows and teachers (a save passes the database's). */
+function schedAbsencesFrom(array $absenceRows, array $scheduleRows, array $teachers, ?int $teacherId = null): array
+{
     $out = [];
-    foreach (schedAbsenceRows() as $id => $a) {
+    foreach ($absenceRows as $id => $a) {
         if ($teacherId !== null && $a['teacher_id'] !== $teacherId) {
             continue;
         }
         $classes = [];
         foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
             $day = (int) date('N', strtotime($date));
-            foreach (schedScheduleRows() as $r) {
+            foreach ($scheduleRows as $r) {
                 if ($r['teacher_id'] !== $a['teacher_id'] || !in_array($day, $r['days'], true)) {
                     continue;
                 }
@@ -2271,14 +2276,27 @@ function schedSpecialClassCheck(array $req, ?int $ownId = null, ?array $ctx = nu
 // ---------------------------------------------------------------- substitutes (P17)
 
 /**
+ * What the substitute rules read: teachers, weekly rows, Faculty Management duties,
+ * absences (with the classes they affect) and special classes. A save passes the
+ * database's (schedSubstituteContextDb() in conflict-check.php).
+ */
+function schedSubstituteContext(): array
+{
+    return ['teachers' => schedTeachers(), 'rows' => schedScheduleRows(), 'duties' => schedFacultyDutyRows(),
+            'absences' => schedAbsences(), 'specials' => schedSpecialClasses()];
+}
+
+/**
  * Is the teacher free on $date from $start to $end? Looks at weekly rows,
  * Faculty Management duties, leave, other substitute duties and special
  * classes, then the submitted availability. $skipKey = a substitute duty to
  * ignore (the class being covered). Returns [free, why-not or '', prefer_not].
+ * $ctx = what it reads (schedSubstituteContext() when not given).
  */
-function schedTeacherFreeOn(int $teacherId, string $date, string $start, string $end, string $skipKey = ''): array
+function schedTeacherFreeOn(int $teacherId, string $date, string $start, string $end, string $skipKey = '', ?array $ctx = null): array
 {
-    $teacher = schedTeachers()[$teacherId] ?? null;
+    $ctx ??= schedSubstituteContext();
+    $teacher = $ctx['teachers'][$teacherId] ?? null;
     if (!$teacher) {
         return [false, 'unknown teacher', false];
     }
@@ -2286,17 +2304,17 @@ function schedTeacherFreeOn(int $teacherId, string $date, string $start, string 
     $a = schedMinutes($start);
     $b = schedMinutes($end);
     $over = static fn(string $s, string $e): bool => schedMinutes($s) < $b && $a < schedMinutes($e);
-    foreach (schedScheduleRows() as $r) {
+    foreach ($ctx['rows'] as $r) {
         if ($r['teacher_id'] === $teacherId && in_array($day, $r['days'], true) && $over($r['start'], $r['end'])) {
             return [false, 'teaches ' . $r['subject'] . ' · ' . $r['section'] . ' then', false];
         }
     }
-    foreach (schedFacultyDutyRows()[$teacherId] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
+    foreach ($ctx['duties'][$teacherId] ?? [] as [$dDays, $dFrom, $dTo, $dLabel]) {
         if (in_array($day, $dDays, true) && $over($dFrom, $dTo)) {
             return [false, $dLabel . ' duty then', false];
         }
     }
-    foreach (schedAbsences() as $abs) {
+    foreach ($ctx['absences'] as $abs) {
         if ($abs['teacher_id'] === $teacherId && $date >= $abs['date'] && $date <= $abs['date_to']) {
             return [false, 'on leave that day', false];
         }
@@ -2306,7 +2324,7 @@ function schedTeacherFreeOn(int $teacherId, string $date, string $start, string 
             }
         }
     }
-    foreach (schedSpecialClasses() as $sc) {
+    foreach ($ctx['specials'] as $sc) {
         if ($sc['teacher_id'] === $teacherId && $sc['status'] !== 'draft' && in_array($day, $sc['days'], true)
             && ($sc['date'] === null || $sc['date'] === $date) && $over($sc['start'], $sc['end'])) {
             return [false, 'has the special class ' . $sc['title'] . ' then', false];
@@ -2326,14 +2344,15 @@ function schedTeacherFreeOn(int $teacherId, string $date, string $start, string 
  * Ranked substitutes for one affected class: free at that time first, then
  * qualified for the subject, then under the unit limit, then lightest load.
  */
-function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3): array
+function schedSubstituteSuggestions(array $absence, array $class, int $limit = 3, ?array $ctx = null): array
 {
+    $ctx ??= schedSubstituteContext();
     $out = [];
-    foreach (schedTeachers() as $t) {
-        if ($t['id'] === $absence['teacher_id']) {
+    foreach ($ctx['teachers'] as $t) {
+        if ($t['id'] === $absence['teacher_id'] || !($t['active'] ?? true)) {
             continue;
         }
-        [$free, , $preferNot] = schedTeacherFreeOn($t['id'], $class['date'], $class['start'], $class['end'], $class['key']);
+        [$free, , $preferNot] = schedTeacherFreeOn($t['id'], $class['date'], $class['start'], $class['end'], $class['key'], $ctx);
         if (!$free) {
             continue;
         }
@@ -2438,7 +2457,7 @@ function schedExamTimetable(array $settings): array
                     $usedRooms[$pick] = true;
                     $canProctor = static fn(int $tid): bool => !isset($proctorBusy["$tid|$date|$si"]) && !isset($usedProctors[$tid]) && !$absentOn($tid, $date);
                     $proctor = null;
-                    if (!empty($settings['own_teacher_proctors']) && $canProctor($row['teacher_id'])) {
+                    if (!empty($settings['own_teacher_proctors']) && $row['teacher_id'] !== null && $canProctor($row['teacher_id'])) {
                         $proctor = $row['teacher_id'];
                     } else {
                         $pool = array_keys($teachers);

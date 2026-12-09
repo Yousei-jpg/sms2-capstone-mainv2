@@ -26,6 +26,10 @@ $pageBannerIcon = 'ti-star';
 $pageBannerDescription = 'Petition, make-up, laboratory and irregular classes outside the regular section schedule.';
 
 schedPreflight('special-class-scheduling');
+schedHandlePost('special-class-scheduling', [
+    'special_draft' => ['schedActSpecialDraft', ['full', 'draft']],
+    'special_submit' => ['schedActSpecialSubmit', ['full', 'draft']],
+]);
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
 schedAssets();
@@ -138,7 +142,7 @@ if ($showForm) {
                     <div class="sched-comment mb-3"><?= smsIcon('ti-message-circle', ['aria-hidden' => 'true']) ?>
                         <span><strong><?= e((string) $editing['reviewed_by']) ?></strong> returned it <?= e(schedWhen($editing['reviewed_at'])) ?>: “<?= e((string) $editing['review_comment']) ?>”</span></div>
                 <?php endif; ?>
-                <form method="post" novalidate data-no-loader data-special-form data-mode="<?= $isOfficer ? 'officer' : 'staff' ?>" enctype="multipart/form-data">
+                <form method="post" novalidate data-no-loader data-special-form data-mode="<?= $isOfficer ? 'officer' : 'staff' ?>" enctype="multipart/form-data"<?= schedUsesDatabase() ? ' data-saves' : '' ?>>
                     <?= csrfField() ?>
                     <input type="hidden" name="request" value="<?= e((string) ($form['id'] ?? '')) ?>">
                     <div class="row g-3">
@@ -171,7 +175,7 @@ if ($showForm) {
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="scStudents">Students <span class="text-danger">*</span></label>
                             <input class="form-control" type="number" id="scStudents" name="students" min="1" max="200" required
-                                   value="<?= e((string) $form['students']) ?>" <?= isset($sections[$form['group']]) ? 'readonly' : '' ?>>
+                                   value="<?= (int) $form['students'] > 0 ? (int) $form['students'] : '' ?>" <?= isset($sections[$form['group']]) ? 'readonly' : '' ?>>
                             <div class="form-text" data-students-note><?= isset($sections[$form['group']]) ? 'The section\'s size' : 'Names go in the attached list' ?></div>
                         </div>
                         <div class="col-12 col-md-6">
@@ -239,8 +243,8 @@ if ($showForm) {
                         <label class="btn btn-light btn-sm mb-0" for="scFile"><?= smsIcon('ti-paperclip', ['aria-hidden' => 'true']) ?> <span data-file-name><?= e($form['attachment'] ?? 'Attach petition or memo') ?></span></label>
                         <input class="visually-hidden" type="file" id="scFile" name="attachment" accept=".pdf,.jpg,.jpeg,.png">
                         <span class="ms-auto"></span>
-                        <button type="submit" class="btn btn-light" name="action" value="draft"><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save Draft</button>
-                        <button type="submit" class="btn btn-primary" name="action" value="submit" data-submit-btn <?= $formCheck && $formCheck['hard'] > 0 ? 'disabled' : '' ?>>
+                        <button type="submit" class="btn btn-light" name="sched_action" value="special_draft"><?= smsIcon('ti-device-floppy', ['aria-hidden' => 'true']) ?> Save Draft</button>
+                        <button type="submit" class="btn btn-primary" name="sched_action" value="special_submit" data-submit-btn <?= $formCheck && $formCheck['hard'] > 0 ? 'disabled' : '' ?>>
                             <?= smsIcon($isOfficer ? 'ti-check' : 'ti-send', ['aria-hidden' => 'true']) ?> <?= $isOfficer ? 'Approve and add' : 'Submit for Approval' ?></button>
                     </div>
                     <p class="small text-muted mt-2 mb-0" data-block-note><?= $isOfficer

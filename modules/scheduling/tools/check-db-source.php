@@ -2018,6 +2018,365 @@ foreach ([
 }
 $_SESSION = [];
 
+// ---------------------------------------------------------------- step 3, slice 5: P13, P17, P10, P14 (Group 5)
+// (includes/actions-special.php and includes/actions-clone-exams.php)
+
+// P13: Save Draft, Submit (Staff), Approve and add (Academic Officer), and the refusals.
+$specialIn = static fn(array $over = []): array => array_replace(['kind' => 'petition', 'subject' => 'IT311', 'group' => '', 'students' => '9',
+    'teacher' => '3', 'room' => 'CL-201', 'block' => 'SAT-L2', 'meets' => 'weekly', 'date' => '',
+    'reason' => '9 graduating students need IT311 this term (petition signed by the students and the Dean).'], $over);
+/** A teacher, block and room where a new IT311 petition has no hard conflict (read from the database). */
+$cleanSpecial = static function () use ($specialIn): array {
+    $ctx = schedSpecialCheckContextDb();
+    foreach ($ctx['teachers'] as $tid => $t) {
+        foreach ($ctx['blocks'] as $label => $b) {
+            foreach ($ctx['rooms'] as $code => $r) {
+                if (!$t['active'] || !$b['is_active'] || $r['status'] !== 'available') {
+                    continue;
+                }
+                $in = $specialIn(['teacher' => (string) $tid, 'block' => $label, 'room' => $code]);
+                $v = schedSpecialInput($in, true, $ctx);
+                if (!array_filter(schedSpecialClassCheck($v, null, $ctx)['lines'], static fn(array $l): bool => $l['status'] === 'hard')) {
+                    return $in;
+                }
+            }
+        }
+    }
+    throw new RuntimeException('No clean place for a test petition');
+};
+$act('P13 Save Draft (Staff): a new request needs only the subject and is saved as the Staff\'s draft',
+    static function () use ($as, $ana) {
+        $as('staff', $ana);
+        return schedActSpecialDraft(['kind' => 'petition', 'subject' => 'GE301']);
+    },
+    static fn($r): bool => is_array($r) && $r['message'] === 'GE301 petition · students not counted yet is saved as a draft.'
+        && schedDbRow("SELECT status, requested_by FROM scheduling_special_classes WHERE id = (SELECT MAX(id) FROM scheduling_special_classes)")
+            == ['status' => 'draft', 'requested_by' => schedUserId()]);
+$act('P13 Submit for Approval (Staff): Ana\'s IT311 draft, moved off its hard conflict, is submitted and the Academic Officer is notified',
+    static function () use ($as, $ana, $cleanSpecial, $count) {
+        $as('staff', $ana);
+        $before = $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'submission' AND link_url LIKE '%item=sc-304'");
+        $in = $cleanSpecial();
+        $r = schedActSpecialSubmit(['request' => '304'] + $in);
+        return [$r['message'], $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'submission' AND link_url LIKE '%item=sc-304'") - $before,
+                schedDbRow('SELECT status, faculty_id FROM scheduling_special_classes WHERE id = 304'), (int) $in['teacher']];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'IT311 petition · 9 students is submitted to the Approval Queue.' && $r[1] >= 1
+        && $r[2]['status'] === 'pending' && (int) $r[2]['faculty_id'] === $r[3]);
+$act('P13 Approve and add (Academic Officer): a request with no hard conflict is approved at once and the teacher is told',
+    static function () use ($as, $officer, $cleanSpecial) {
+        $as('academic_officer', $officer);
+        $in = $cleanSpecial();
+        $r = schedActSpecialSubmit($in);
+        $row = schedDbRow('SELECT status, decided_by, faculty_id FROM scheduling_special_classes WHERE id = (SELECT MAX(id) FROM scheduling_special_classes)');
+        return [$r['message'], $row, $in['teacher'], (int) schedDbRow('SELECT COUNT(*) AS n FROM scheduling_special_class_meetings WHERE special_class_id = (SELECT MAX(id) FROM scheduling_special_classes)')['n']];
+    },
+    static fn($r): bool => is_array($r) && str_ends_with($r[0], 'is approved and added. The teacher and Staff are notified.')
+        && $r[1]['status'] === 'approved' && (int) $r[1]['decided_by'] === schedUserId() && (int) $r[1]['faculty_id'] === (int) $r[2] && $r[3] >= 1);
+$firstRow = array_values(schedScheduleRows())[0];
+foreach ([
+    'Ana\'s IT311 draft as it is (the hard conflict P13 shows)' => ['staff', $ana, $specialIn(['request' => '304']), true, 'Fix the hard conflict first: Engr. Ramon Dela Cruz already teaches IT303'],
+    'a hard conflict (the teacher already teaches then)' => ['staff', $ana, $specialIn(['teacher' => (string) $firstRow['teacher_id'], 'block' => $firstRow['block'], 'room' => $firstRow['room']]), true, 'Fix the hard conflict first'],
+    'a make-up class without a section' => ['staff', $ana, $specialIn(['kind' => 'makeup']), true, 'A make-up class is for a section'],
+    'a date that is not a day of the block' => ['staff', $ana, $specialIn(['meets' => 'once', 'date' => '2026-08-24']), true, 'Mon 24 Aug is not a day of block SAT-L2'],
+    'a short reason' => ['staff', $ana, $specialIn(['reason' => 'needed']), true, 'The reason needs 10 to 500 characters.'],
+    'an inactive or unknown teacher' => ['staff', $ana, $specialIn(['teacher' => '9999']), false, 'Choose a teacher.'],
+    'a change to another Staff\'s request' => ['staff', $ana, $specialIn(['request' => '301']), false, 'You can change only your own requests.'],
+    'a change to a submitted request' => ['staff', $ana, $specialIn(['request' => '302']), false, 'This request is submitted, so it can\'t be changed.'],
+    'a change by the Academic Officer' => ['academic_officer', $officer, $specialIn(['request' => '304']), true, 'Staff change their own requests'],
+] as $what => [$role, $name, $in, $full, $start]) {
+    $act("P13 $what is refused",
+        static function () use ($as, $role, $name, $in, $full) {
+            $as($role, $name);
+            return $full ? schedActSpecialSubmit($in) : schedActSpecialDraft($in);
+        },
+        $refused($start));
+}
+// The attachment: only a real PDF, JPG or PNG up to 5 MB; the name is made safe.
+$tmpDir = sys_get_temp_dir();
+$png = tempnam($tmpDir, 'sch');
+file_put_contents($png, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+$txt = tempnam($tmpDir, 'sch');
+file_put_contents($txt, 'not a pdf');
+$upload = static function (array $file): string {
+    try {
+        $u = schedSpecialUpload($file);
+        return $u === null ? 'none' : 'ok: ' . $u['name'];
+    } catch (SchedInputError $e) {
+        return 'refused: ' . $e->getMessage();
+    }
+};
+$uploads = [
+    $upload(['name' => '', 'tmp_name' => '', 'size' => 0, 'error' => UPLOAD_ERR_NO_FILE]),
+    $upload(['name' => 'petition <signed>.png', 'tmp_name' => $png, 'size' => filesize($png), 'error' => UPLOAD_ERR_OK]),
+    $upload(['name' => 'memo.pdf', 'tmp_name' => $txt, 'size' => filesize($txt), 'error' => UPLOAD_ERR_OK]),
+    $upload(['name' => 'memo.pdf', 'tmp_name' => $png, 'size' => SCHED_ATTACHMENT_MAX_BYTES + 1, 'error' => UPLOAD_ERR_OK]),
+    $upload(['name' => 'memo.pdf', 'tmp_name' => '', 'size' => 0, 'error' => UPLOAD_ERR_PARTIAL]),
+];
+unlink($png);
+unlink($txt);
+$say($uploads === ['none', 'ok: petition _signed_.png', 'refused: Attach a PDF, JPG or PNG file.', 'refused: The attached file is larger than 5 MB.',
+                   'refused: The attached file did not upload. Attach it again.'],
+    'P13 attachment: no file is fine; a real PNG passes with a safe name; a text file named .pdf, a file over 5 MB and a broken upload are refused',
+    json_encode($uploads));
+
+// P17: the free check and the suggestions read the same from the database as from the sample, for
+// every class of every absence and every teacher (stated adjustments: no Faculty Management duties,
+// and the loads of the slice 2 comparison: the database counts the units of its own rows).
+$subSample = schedSubstituteContext();
+$subSample['duties'] = [];
+foreach ($subSample['teachers'] as $tid => &$t) {
+    $t['load_units'] = $checkSample['teachers'][$tid]['load_units'] ?? $t['load_units'];
+}
+unset($t);
+$subDb = schedSubstituteContextDb();
+$subDiff = '';
+$subCases = 0;
+foreach ($subSample['absences'] as $absence) {
+    foreach ($absence['classes'] as $class) {
+        $subCases++;
+        if (schedSubstituteSuggestions($absence, $class, 3, $subSample) != schedSubstituteSuggestions($subDb['absences'][$absence['id']], $class, 3, $subDb)) {
+            $subDiff = "suggestions for {$class['key']}";
+        }
+        foreach (array_keys($subSample['teachers']) as $tid) {
+            $subCases++;
+            $a = schedTeacherFreeOn($tid, $class['date'], $class['start'], $class['end'], $class['key'], $subSample);
+            $d = schedTeacherFreeOn($tid, $class['date'], $class['start'], $class['end'], $class['key'], $subDb);
+            if ($a !== $d && $subDiff === '') {
+                $subDiff = "teacher $tid for {$class['key']}: sample " . json_encode($a) . ' vs database ' . json_encode($d);
+            }
+        }
+    }
+}
+// The absences agree on what the check and the Assign handler read of each class (the database
+// rows carry the fields of the conflict check instead of the display fields of the sample rows).
+$classFields = array_flip(['id', 'key', 'date', 'start', 'end', 'subject', 'section', 'room', 'teacher_id', 'substitute_id', 'substitute']);
+$absView = static fn(array $list): array => array_map(static fn(array $a): array => ['classes' => array_map(
+    static fn(array $c): array => array_intersect_key($c, $classFields), $a['classes'])] + $a, $list);
+$say($subDiff === '' && $absView($subSample['absences']) == $absView($subDb['absences']),
+    "schedSubstituteContextDb() gives the substitute check the same data as the sample ($subCases cases)", $subDiff ?: 'the absences differ');
+
+$abs401 = $subDb['absences'][401];
+$coverIn = static fn(int $absence, string $key, int $teacher): array => ['absence' => (string) $absence, 'class' => $key, 'teacher' => (string) $teacher];
+$act('P17 Assign: the first suggestion covers one class; the absence is partly covered and the event is raised',
+    static function () use ($as, $officer, $abs401, $coverIn, $count) {
+        $as('academic_officer', $officer);
+        $class = $abs401['classes'][0];
+        $pick = schedSubstituteSuggestions($abs401, $class, 3, schedSubstituteContextDb())[0]['teacher_id'];
+        $r = schedActAssignSubstitute($coverIn(401, $class['key'], $pick));
+        return [$r['message'], schedDbRow('SELECT status FROM scheduling_absence_requests WHERE id = 401')['status'],
+                $count('SELECT COUNT(*) AS n FROM scheduling_substitutions WHERE absence_request_id = 401 AND substitute_faculty_id = ?', [$pick]),
+                $count("SELECT COUNT(*) AS n FROM sys_integration_events WHERE event_type = 'substitution.assigned' AND aggregate_id = 401")];
+    },
+    static fn($r): bool => is_array($r) && str_contains($r[0], ' covers IT301 · BSIT-41001 on Wed 26 Aug') && $r[1] === 'partially_covered' && $r[2] === 1 && $r[3] === 1);
+$act('P17 Assign: when every class has a substitute the absence is covered',
+    static function () use ($as, $officer, $abs401, $coverIn) {
+        $as('academic_officer', $officer);
+        $ctx = schedSubstituteContextDb();
+        foreach ($abs401['classes'] as $class) {
+            $last = schedActAssignSubstitute($coverIn(401, $class['key'], schedSubstituteSuggestions($ctx['absences'][401], $class, 3, $ctx)[0]['teacher_id']));
+            schedDbForget();
+            $ctx = schedSubstituteContextDb();
+        }
+        return [$last['message'], schedDbRow('SELECT status FROM scheduling_absence_requests WHERE id = 401')['status']];
+    },
+    static fn($r): bool => is_array($r) && str_ends_with($r[0], 'Every class of Prof. Mark Villanueva\'s absence is covered.') && $r[1] === 'covered');
+$busy = null;
+foreach ($abs401['classes'] as $class) {
+    foreach (array_keys($subDb['teachers']) as $tid) {
+        if ($busy === null && $tid !== $abs401['teacher_id'] && $subDb['teachers'][$tid]['active']
+            && !schedTeacherFreeOn($tid, $class['date'], $class['start'], $class['end'], $class['key'], $subDb)[0]) {
+            $busy = [$class['key'], $tid];
+        }
+    }
+}
+$abs402 = $subDb['absences'][402];
+$coveredClass = array_values(array_filter($abs402['classes'], static fn(array $c): bool => $c['substitute_id'] !== null))[0];
+foreach ([
+    'a teacher who is not free then' => [$coverIn(401, $busy[0], $busy[1]), ' cannot cover '],
+    'the absent teacher' => [$coverIn(401, $abs401['classes'][0]['key'], $abs401['teacher_id']), 'Pick a teacher to cover the class.'],
+    'the same substitute again' => [$coverIn(402, $coveredClass['key'], $coveredClass['substitute_id']), ' already covers '],
+    'a class outside the absence' => [$coverIn(401, '2026-08-27:134', 3), 'Pick a class of this absence.'],
+    'an unknown absence' => [$coverIn(499, $abs401['classes'][0]['key'], 3), 'That absence is not open any more'],
+] as $what => [$in, $part]) {
+    $act("P17 Assign $what is refused",
+        static function () use ($as, $officer, $in) {
+            $as('academic_officer', $officer);
+            return schedActAssignSubstitute($in);
+        },
+        static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: ') && str_contains($r, $part));
+}
+
+// P10 Clone as Draft. Cloning copies only into sections with no rows yet: the expected count is
+// worked out from the tables, independently of the handler.
+$admin = (int) schedDbRow("SELECT id FROM users WHERE role_key = 'sms_admin' AND status = 'active' ORDER BY id LIMIT 1")['id'];
+$asAdmin = static function () use ($admin): void {
+    $_SESSION = ['user_id' => $admin, 'user_role_key' => 'sms_admin', 'user_name' => 'Admin'];
+};
+$cloneIn = static fn(array $over = []): array => array_replace(['from' => '1', 'program' => '', 'sections' => '1', 'teachers' => '1',
+                                                                  'rooms' => '1', 'blocks' => '1', 'special' => '0'], $over);
+$cloneable = static fn(int $from): int => (int) schedDbRow(
+    'SELECT COUNT(*) AS n FROM scheduling_schedule_entries e
+       JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+       JOIN scheduling_sections sec ON sec.id = ss.section_id
+       JOIN scheduling_programs p ON p.id = sec.program_id AND p.is_active = 1
+      WHERE e.schedule_id = ?
+        AND NOT EXISTS (SELECT 1 FROM scheduling_sections t
+                          JOIN scheduling_section_subjects tss ON tss.section_id = t.id
+                          JOIN scheduling_schedule_entries te ON te.section_subject_id = tss.id AND te.schedule_id = ?
+                         WHERE t.term_id = ? AND t.code = sec.code)',
+    [schedCloneSourceVersion($from), schedDbScheduleId(), schedDbTermId()]
+)['n'];
+$cloned = static fn(): array => schedDbRow(
+    "SELECT COUNT(*) AS n,
+            COALESCE(SUM(e.faculty_id IS NULL OR e.room_id IS NULL
+                         OR NOT EXISTS (SELECT 1 FROM scheduling_schedule_entry_meetings m WHERE m.entry_id = e.id)), 0) AS empty
+       FROM scheduling_schedule_entries e WHERE e.schedule_id = ? AND e.source = 'cloned'",
+    [schedDbScheduleId()]
+);
+$act('P10 Clone as Draft: the rows of sections with no rows yet are copied as drafts, the rest are skipped, Staff are told',
+    static function () use ($asAdmin, $cloneIn, $cloneable, $cloned, $count) {
+        $asAdmin();
+        $expect = $cloneable(1);
+        $before = $cloned();
+        $r = schedActClone($cloneIn());
+        schedDbForget();
+        $after = $cloned();
+        return [$r['message'], $expect, (int) $after['n'] - (int) $before['n'], (int) $after['empty'] - (int) $before['empty'],
+                schedDbRow('SELECT cloned_from_schedule_id FROM scheduling_schedules WHERE id = ?', [schedDbScheduleId()])['cloned_from_schedule_id'],
+                schedDbLastClone()['by'] ?? null,
+                $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE title = 'Cloned drafts are ready'")];
+    },
+    static fn($r): bool => is_array($r) && $r[1] > 0 && $r[2] === $r[1] && str_starts_with($r[0], 'Copied ' . $r[1] . ' rows as drafts')
+        && str_contains($r[0], ' were skipped.') && ($r[3] === 0 ? !str_contains($r[0], 'review') : str_contains($r[0], $r[3] . ' row'))
+        && (int) $r[4] === schedCloneSourceVersion(1) && $r[5] === 'Admin' && $r[6] >= 1);
+$act('P10 Clone as Draft twice: the second time nothing is left to copy, so it is refused',
+    static function () use ($asAdmin, $cloneIn) {
+        $asAdmin();
+        schedActClone($cloneIn());
+        schedDbForget();
+        return schedActClone($cloneIn());
+    },
+    $refused('Nothing was copied: every section of these programs already has rows in this term.'));
+$act('P10 Clone without teachers: every copied row arrives without a teacher and needs review',
+    static function () use ($asAdmin, $cloneIn, $count) {
+        $asAdmin();
+        $r = schedActClone($cloneIn(['teachers' => '0']));
+        return [$r['message'], $count("SELECT COUNT(*) AS n FROM scheduling_schedule_entries WHERE schedule_id = ? AND source = 'cloned' AND faculty_id IS NOT NULL", [schedDbScheduleId()]),
+                $count("SELECT COUNT(*) AS n FROM scheduling_schedule_entries WHERE schedule_id = ? AND source = 'cloned'", [schedDbScheduleId()])];
+    },
+    static fn($r): bool => is_array($r) && $r[1] === 0 && $r[2] > 0 && str_contains($r[0], $r[2] . ' row' . ($r[2] === 1 ? ' needs' : 's need') . ' review'));
+$act('P10 Copy special classes: the weekly approved one is copied as a draft request (a one-time one is not)',
+    static function () use ($asAdmin, $cloneIn, $count) {
+        $asAdmin();
+        $before = $count("SELECT COUNT(*) AS n FROM scheduling_special_classes WHERE term_id = ? AND status = 'draft'", [schedDbTermId()]);
+        $r = schedActClone($cloneIn(['special' => '1']));
+        return [$r['message'], $count("SELECT COUNT(*) AS n FROM scheduling_special_classes WHERE term_id = ? AND status = 'draft'", [schedDbTermId()]) - $before];
+    },
+    static fn($r): bool => is_array($r) && $r[1] === schedCloneSource(1)['special'] && str_contains($r[0], ' and ' . $r[1] . ' special class'));
+foreach ([
+    'without "Copy sections and subjects"' => [['sections' => '0'], 'Tick "Copy sections and subjects"'],
+    'from the open term' => [['from' => (string) schedDbTermId()], 'Choose a closed term to copy from.'],
+    'from a term that does not exist' => [['from' => '999'], 'Choose a closed term to copy from.'],
+    'of an unknown program' => [['program' => 'XYZ'], 'Program XYZ is not an active program.'],
+] as $what => [$over, $start]) {
+    $act("P10 Clone $what is refused",
+        static function () use ($asAdmin, $cloneIn, $over) {
+            $asAdmin();
+            return schedActClone($cloneIn($over));
+        },
+        $refused($start));
+}
+
+// P14 Generate (queues a job) and Publish Exams (stores the timetable of a job made after publishing).
+$examIn = static fn(array $over = []): array => array_replace(['period' => 'prelim', 'slots_per_day' => '5', 'rooms' => 'lecture_lab',
+                                                                 'own_teacher_proctors' => '1', 'max_two' => '1'], $over);
+$act('P14 Generate: before publishing, a trial job is queued with the chosen settings',
+    static function () use ($as, $officer, $examIn) {
+        $as('academic_officer', $officer);
+        $r = schedActGenerateExams($examIn(['slots_per_day' => '4', 'max_two' => '0']));
+        return [$r['message'], schedDbRow("SELECT status, settings_json FROM scheduling_solver_jobs WHERE id = (SELECT MAX(id) FROM scheduling_solver_jobs)")];
+    },
+    static fn($r): bool => is_array($r) && str_contains($r[0], 'is queued for the Prelim exams (a trial on the draft).') && $r[1]['status'] === 'queued'
+        && json_decode($r[1]['settings_json'], true) === ['slots_per_day' => 4, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 4]);
+$act('P14 Generate while a job of the same exam is queued is refused',
+    static function () use ($as, $officer, $examIn) {
+        $as('academic_officer', $officer);
+        schedActGenerateExams($examIn());
+        return schedActGenerateExams($examIn());
+    },
+    static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: Exam job #') && str_ends_with($r, 'has not finished yet. Start another one when it is done.'));
+foreach ([
+    'for an exam with no dates' => [['period' => 'prefinal'], 'The Pre-final exam has no dates yet.'],
+    'with 2 slots a day' => [['slots_per_day' => '2'], 'Choose between 3 and 5 slots per day.'],
+    'with an unknown room set' => [['rooms' => 'gym'], 'Choose the rooms the exams may use.'],
+] as $what => [$over, $start]) {
+    $act("P14 Generate $what is refused",
+        static function () use ($as, $officer, $examIn, $over) {
+            $as('academic_officer', $officer);
+            return schedActGenerateExams($examIn($over));
+        },
+        $refused($start));
+}
+$act('P14 Publish Exams before the class schedule is published is refused',
+    static function () use ($as, $officer) {
+        $as('academic_officer', $officer);
+        return schedActPublishExams([]);
+    },
+    $refused('The class schedule is not published yet'));
+/** The working version published at 09:00 (inside the rolled-back test); $job: also a finished exam job made after it. */
+$publishedWithJob = static function (bool $job) use ($periodId, $userId, $officer): void {
+    schedDbExec("UPDATE scheduling_schedules SET status = 'published', published_at = '2026-07-20 09:00:00', published_by = ? WHERE id = ?",
+        [$userId[$officer], schedDbScheduleId()]);
+    if ($job) {
+        $settings = schedExamJob()['settings'];
+        unset($settings['period']);
+        schedDbInsert('scheduling_solver_jobs', ['job_type' => 'exam_timetable', 'exam_period_id' => $periodId['prelim'], 'status' => 'done',
+            'input_revision' => 0, 'settings_json' => json_encode($settings), 'requested_by' => $userId[$officer],
+            'created_at' => '2026-07-20 09:05:00', 'started_at' => '2026-07-20 09:05:00', 'finished_at' => '2026-07-20 09:05:06']);
+    }
+    schedDbForget();
+};
+$act('P14 Publish Exams with a timetable made on the draft is refused (generate it again first)',
+    static function () use ($as, $officer, $publishedWithJob) {
+        $as('academic_officer', $officer);
+        $publishedWithJob(false);
+        return schedActPublishExams([]);
+    },
+    $refused('This timetable was made on the draft.'));
+$examTt = schedExamTimetable(schedExamJob()['settings']);
+$act('P14 Publish Exams: the timetable is stored, the exam is published, proctors are told and the event is raised',
+    static function () use ($as, $officer, $publishedWithJob, $periodId, $count) {
+        $as('academic_officer', $officer);
+        $publishedWithJob(true);
+        $r = schedActPublishExams([]);
+        schedDbForget();
+        return [$r['message'], $count('SELECT COUNT(*) AS n FROM scheduling_exams WHERE exam_period_id = ?', [$periodId['prelim']]),
+                $count('SELECT COUNT(*) AS n FROM scheduling_exam_rooms r JOIN scheduling_exams x ON x.id = r.exam_id WHERE x.exam_period_id = ?', [$periodId['prelim']]),
+                schedDbRow('SELECT status FROM scheduling_exam_periods WHERE id = ?', [$periodId['prelim']])['status'], schedDbExamJob()['published_at'] !== null,
+                $count("SELECT COUNT(*) AS n FROM sys_integration_events WHERE event_type = 'exams.published' AND aggregate_id = ?", [$periodId['prelim']])];
+    },
+    static fn($r): bool => is_array($r) && str_starts_with($r[0], 'The Prelim exams are published: ' . count($examTt['exams']) . ' exams, ' . $examTt['sittings'] . ' section sittings.')
+        && $r[1] === count($examTt['exams']) && $r[2] === $examTt['sittings'] && $r[3] === 'published' && $r[4] && $r[5] === 1);
+$act('P14 after publishing the exams, Publish and Generate of the same exam are refused',
+    static function () use ($as, $officer, $publishedWithJob, $examIn) {
+        $as('academic_officer', $officer);
+        $publishedWithJob(true);
+        schedActPublishExams([]);
+        $out = [];
+        foreach ([static fn() => schedActPublishExams([]), static fn() => schedActGenerateExams($examIn())] as $run) {
+            try {
+                $run();
+                $out[] = 'saved';
+            } catch (SchedInputError $e) {
+                $out[] = $e->getMessage();
+            }
+        }
+        return $out;
+    },
+    static fn($r): bool => $r === ['The Prelim exams are published already.', 'The Prelim exams are published already, so they are not generated again.']);
+$_SESSION = [];
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {

@@ -1,7 +1,8 @@
 /* SMS 2 - Special Class Scheduling (front-end phase).
  * The live check runs here with the same rules as schedSpecialClassCheck()
  * in includes/page-data.php. In the API phase, check() becomes a call to the
- * server. Saving is a preview: nothing is stored yet. */
+ * server. With the sample, saving is a preview; with the database the form posts
+ * (includes/actions-special.php checks it again). */
 (function () {
     'use strict';
 
@@ -213,21 +214,29 @@
         if (file.files && file.files[0]) { form.querySelector('[data-file-name]').textContent = file.files[0].name; }
     });
 
+    // With the database (data-saves) the form posts once the fields pass; with the sample it shows a preview.
+    var saves = form.hasAttribute('data-saves');
     form.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var action = ev.submitter ? ev.submitter.value : 'draft';
-        if (action === 'submit') {
+        if (form.dataset.posting === '1') { ev.preventDefault(); return; }
+        var action = ev.submitter ? ev.submitter.value : 'special_draft';
+        if (action === 'special_submit') {
             render();
-            if (hardNow) { toast('Fix the hard conflict before submitting.'); return; }
-            if (!form.checkValidity()) { form.reportValidity(); return; }
+            if (hardNow) { ev.preventDefault(); toast('Fix the hard conflict before submitting.'); return; }
+            if (!form.checkValidity()) { ev.preventDefault(); form.reportValidity(); return; }
+            if (saves) { form.dataset.posting = '1'; return; }
+            ev.preventDefault();
             toast(officer
                 ? 'Preview only: the special class is not added yet. The teacher and Staff will be notified when it is.'
                 : 'Preview only: the request is not submitted yet. It will go to the Approval Queue and the Academic Officer will be notified.');
         } else {
-            if (!$('#scSubject').value) { $('#scSubject').reportValidity(); return; }
+            if (!$('#scSubject').value) { ev.preventDefault(); $('#scSubject').reportValidity(); return; }
+            if (saves) { form.dataset.posting = '1'; return; }
+            ev.preventDefault();
             toast('Preview only: the draft is not saved yet.');
         }
     });
+    // Back to a page kept by the browser: the form can post again.
+    window.addEventListener('pageshow', function () { delete form.dataset.posting; });
 
     render();
 }());
