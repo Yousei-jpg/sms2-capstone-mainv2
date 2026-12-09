@@ -274,7 +274,7 @@ function schedActorIsStaff(): bool
     return (function_exists('smsNormalizeRoleKey') ? smsNormalizeRoleKey($role) : $role) === 'staff';
 }
 
-/** In-app notices for the given users (inactive and unknown users are skipped); $email = also by email (sent in the API phase). */
+/** In-app notices for the given users (inactive and unknown users are skipped); $email = also by e-mail (the job worker sends it: includes/notices.php). */
 function schedNotifyUsers(array $userIds, string $category, string $title, string $message, ?string $link = null, bool $email = false): int
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $userIds))));

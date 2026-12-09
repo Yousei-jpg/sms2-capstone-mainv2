@@ -97,6 +97,10 @@ if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== $dbName) {
     fwrite(STDERR, "Connected to the wrong database: refusing to continue.\n");
     exit(2);
 }
+// The scratch database never sends e-mail: the dump's SMTP settings are blanked (the e-mail
+// checks of API slice 5 pass their own sender).
+$pdo->exec("UPDATE system_settings SET setting_value = '' WHERE setting_key IN ('smtp_host', 'smtp_username', 'smtp_password')");
+unset($GLOBALS['__sms_settings_cache'], $GLOBALS['__sms_settings_rows']);
 
 /** sample function => database function, in the order they are checked. */
 $pairs = [
@@ -1225,7 +1229,7 @@ $act('P03 Open Term: the year and semester of a closed term are refused (it is n
     },
     $refused(schedTermLabel(schedTerms()[1]) . ' already exists'));
 $noticeUsers = $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key IN ('sms_admin', 'faculty', 'staff', 'academic_officer')");
-$act('P03 Open Term after closing: the term, its deadlines, version 1 and a notice per user',
+$act('P03 Open Term after closing: the term, its deadlines, version 1 and a notice per user (also by e-mail)',
     static function () use ($current, $termIn) {
         schedActCloseTerm(['term_id' => (string) $current['id']]);
         schedDbForget();
@@ -1236,7 +1240,7 @@ $act('P03 Open Term after closing: the term, its deadlines, version 1 and a noti
     static fn(): bool => schedDbCurrentTerm()['academic_year'] === '2027-2028'
         && !in_array('', array_column(schedDbTermDeadlines(), 'due_date'), true)
         && schedDbRows("SELECT version_no, status FROM scheduling_schedules WHERE id = ?", [schedDbScheduleId()]) === [['version_no' => 1, 'status' => 'draft']]
-        && $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE title = 'AY 2027-2028 · 1st Semester is open'") === $noticeUsers);
+        && $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE title = 'AY 2027-2028 · 1st Semester is open' AND email_status = 'pending'") === $noticeUsers);
 
 $blocks = schedTimeBlocks();
 $usedBlock = array_values(array_filter($blocks, static fn(array $b): bool => $b['in_use'] && count($b['days']) > 1))[0];
@@ -2357,7 +2361,7 @@ $act('P14 Publish Exams with a timetable made on the draft is refused (generate 
     },
     $refused('This timetable was made on the draft.'));
 $examTt = schedExamTimetable(schedExamJob()['settings']);
-$act('P14 Publish Exams: the timetable is stored, the exam is published, proctors are told and the event is raised',
+$act('P14 Publish Exams: the timetable is stored, the exam is published, proctors are told (also by e-mail) and the event is raised',
     static function () use ($as, $officer, $publishedWithJob, $periodId, $count) {
         $as('academic_officer', $officer);
         $publishedWithJob(true);
@@ -2366,10 +2370,13 @@ $act('P14 Publish Exams: the timetable is stored, the exam is published, proctor
         return [$r['message'], $count('SELECT COUNT(*) AS n FROM scheduling_exams WHERE exam_period_id = ?', [$periodId['prelim']]),
                 $count('SELECT COUNT(*) AS n FROM scheduling_exam_rooms r JOIN scheduling_exams x ON x.id = r.exam_id WHERE x.exam_period_id = ?', [$periodId['prelim']]),
                 schedDbRow('SELECT status FROM scheduling_exam_periods WHERE id = ?', [$periodId['prelim']])['status'], schedDbExamJob()['published_at'] !== null,
-                $count("SELECT COUNT(*) AS n FROM sys_integration_events WHERE event_type = 'exams.published' AND aggregate_id = ?", [$periodId['prelim']])];
+                $count("SELECT COUNT(*) AS n FROM sys_integration_events WHERE event_type = 'exams.published' AND aggregate_id = ?", [$periodId['prelim']]),
+                $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'exam' AND title = 'Your Prelim proctor duties'"),
+                $count("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'exam' AND title = 'Your Prelim proctor duties' AND email_status = 'pending'")];
     },
     static fn($r): bool => is_array($r) && str_starts_with($r[0], 'The Prelim exams are published: ' . count($examTt['exams']) . ' exams, ' . $examTt['sittings'] . ' section sittings.')
-        && $r[1] === count($examTt['exams']) && $r[2] === $examTt['sittings'] && $r[3] === 'published' && $r[4] && $r[5] === 1);
+        && $r[1] === count($examTt['exams']) && $r[2] === $examTt['sittings'] && $r[3] === 'published' && $r[4] && $r[5] === 1
+        && $r[6] > 0 && $r[7] === $r[6]);
 $act('P14 after publishing the exams, Publish and Generate of the same exam are refused',
     static function () use ($as, $officer, $publishedWithJob, $examIn) {
         $as('academic_officer', $officer);
@@ -3103,6 +3110,193 @@ $act('Worker pass: the waiting Faculty Management events, then the queued jobs',
                 schedDbRow("SELECT COUNT(*) AS n FROM scheduling_solver_jobs WHERE status IN ('queued', 'running')")['n']];
     },
     static fn($r): bool => is_array($r) && $r[0] === [$r[2] => 'done'] && $r[1] === ['exam_timetable' => 'done'] && (int) $r[3] === 0);
+$_SESSION = [];
+
+// ---------------------------------------------------------------- API phase, slice 5: e-mail of the notices
+// (includes/notices.php: the waiting e-mails, with a sender that keeps what it is given; the deadline reminders)
+
+/** A sender that keeps each e-mail in $sent and answers with $answers in turn (then ok). */
+$fakeSend = static function (array &$sent, array $answers = []): callable {
+    return static function (string $to, string $subject, string $html, string $text) use (&$sent, &$answers): array {
+        $sent[] = ['to' => $to, 'subject' => $subject, 'html' => $html, 'text' => $text];
+        return array_shift($answers) ?? ['ok' => true, 'error' => ''];
+    };
+};
+/** Only the e-mails a check makes wait. */
+$onlyMail = static fn() => schedDbExec("UPDATE scheduling_notifications SET email_status = 'not_required' WHERE email_status = 'pending'");
+$newNotice = static function (int $user, string $title): int {
+    schedNotifyUsers([$user], 'publish', $title, 'Body of ' . $title . '.', schedModuleUrl('pages/publish-schedule.php'), true);
+    return (int) schedDbRow('SELECT MAX(id) AS id FROM scheduling_notifications')['id'];
+};
+$mailRow = static fn(int $id): ?array => schedDbRow(
+    'SELECT email_status, email_attempts, email_error, emailed_at IS NOT NULL AS emailed FROM scheduling_notifications WHERE id = ?', [$id]);
+$officerUser = $userId[$officer];
+$staffUser5 = $userId['Ana Cruz'];
+
+$say((static function (): bool {
+    $before = getenv('SMS2_APP_URL');
+    putenv('SMS2_APP_URL=https://sms2.example.test/');
+    $set = [schedMailLink('/sms2/modules/scheduling/index.php'), schedMailLink('https://other.example.test/x'), schedMailLink(null), schedMailLink('')];
+    putenv('SMS2_APP_URL=not a url');
+    $bad = schedMailLink('/x');
+    $before === false ? putenv('SMS2_APP_URL') : putenv('SMS2_APP_URL=' . $before);
+    return $set === ['https://sms2.example.test/sms2/modules/scheduling/index.php', 'https://other.example.test/x', null, null]
+        && $bad === 'http://localhost/x';
+})(), 'E-mail links: the site address (SMS2_APP_URL) + the notice link; a full link stays; a bad address falls back to http://localhost');
+
+$act('E-mail (slice 5): a waiting notice goes through the mailer to the account address, with its title, message and full link; it is marked sent',
+    static function () use ($onlyMail, $newNotice, $mailRow, $fakeSend, $officerUser): array {
+        $onlyMail();
+        $id = $newNotice($officerUser, 'Schedule is published');
+        $sent = [];
+        $items = schedMailPending(30, $fakeSend($sent));
+        return [$items, $sent, $mailRow($id), $id, schedDbRow('SELECT email FROM users WHERE id = ?', [$officerUser])['email'],
+                schedMailLink(schedModuleUrl('pages/publish-schedule.php'))];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === [['id' => $r[3], 'status' => 'sent', 'note' => 'to user #' . $officerUser . ': Schedule is published']]
+        && count($r[1]) === 1 && $r[1][0]['to'] === $r[4] && $r[1][0]['subject'] === 'Class Schedule: Schedule is published'
+        && str_contains($r[1][0]['text'], 'Body of Schedule is published.') && str_contains($r[1][0]['text'], 'Open in SMS 2: ' . $r[5])
+        && str_contains($r[1][0]['html'], 'href="' . htmlspecialchars($r[5], ENT_QUOTES) . '"') && str_starts_with($r[5], 'http')
+        && $r[2] == ['email_status' => 'sent', 'email_attempts' => 0, 'email_error' => null, 'emailed' => 1]);
+$act('E-mail: a send the server refuses is tried again on the next pass, and failed after the third',
+    static function () use ($onlyMail, $newNotice, $mailRow, $fakeSend, $officerUser): array {
+        $onlyMail();
+        $id = $newNotice($officerUser, 'Retry me');
+        $sent = [];
+        $no = ['ok' => false, 'error' => 'Unexpected SMTP response: 550 mailbox unavailable'];
+        $send = $fakeSend($sent, [$no, $no, $no]);
+        $out = [];
+        for ($i = 0; $i < 4; $i++) {
+            $out[] = array_column(schedMailPending(30, $send), 'status');
+            $out[] = $mailRow($id)['email_attempts'];
+        }
+        return [$out, count($sent), $mailRow($id)];
+    },
+    static fn($r): bool => is_array($r) && $r[0] == [['retry'], 1, ['retry'], 2, ['failed'], 3, [], 3] && $r[1] === 3
+        && $r[2]['email_status'] === 'failed' && $r[2]['email_error'] === 'Unexpected SMTP response: 550 mailbox unavailable' && !$r[2]['emailed']);
+$act('E-mail: when the server cannot be reached the pass stops, nothing counts against the e-mails, and the next pass sends them',
+    static function () use ($onlyMail, $newNotice, $mailRow, $fakeSend, $officerUser, $staffUser5): array {
+        $onlyMail();
+        $a = $newNotice($officerUser, 'First');
+        $b = $newNotice($staffUser5, 'Second');
+        $sent = [];
+        $first = schedMailPending(30, $fakeSend($sent, [['ok' => false, 'error' => 'SMTP connect failed: Connection refused (111)']]));
+        $rows = [$mailRow($a), $mailRow($b)];
+        $sent2 = [];
+        $second = array_column(schedMailPending(30, $fakeSend($sent2)), 'status', 'id');
+        return [array_column($first, 'status', 'id'), count($sent), $rows, $second, [$a, $b]];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === [$r[4][0] => 'retry'] && $r[1] === 1
+        && $r[2][0]['email_status'] === 'pending' && (int) $r[2][0]['email_attempts'] === 0 && str_starts_with((string) $r[2][0]['email_error'], 'SMTP connect failed')
+        && $r[2][1]['email_status'] === 'pending' && $r[2][1]['email_error'] === null
+        && $r[3] === [$r[4][0] => 'sent', $r[4][1] => 'sent']);
+$act('E-mail: no valid address, an account no longer active and an e-mail older than 7 days fail without a send',
+    static function () use ($onlyMail, $newNotice, $mailRow, $fakeSend, $officerUser, $staffUser5): array {
+        $onlyMail();
+        $noAddress = $newNotice($officerUser, 'No address');
+        $inactive = $newNotice($staffUser5, 'Inactive');
+        $old = $newNotice($staffUser5, 'Old');
+        schedDbExec("UPDATE users SET email = 'not-an-address' WHERE id = ?", [$officerUser]);
+        schedDbExec("UPDATE users SET status = 'inactive' WHERE id = ?", [$staffUser5]);
+        schedDbExec('UPDATE scheduling_notifications SET created_at = NOW() - INTERVAL 8 DAY WHERE id = ?', [$old]);
+        $sent = [];
+        $items = array_column(schedMailPending(30, $fakeSend($sent)), 'note', 'id');
+        return [$items, count($sent), $mailRow($noAddress)['email_status'], $mailRow($inactive)['email_status'], $mailRow($old), [$noAddress, $inactive, $old]];
+    },
+    static fn($r): bool => is_array($r) && $r[1] === 0 && $r[2] === 'failed' && $r[3] === 'failed'
+        && $r[4]['email_status'] === 'failed' && $r[4]['email_error'] === 'Not sent within 7 days.'
+        && $r[0] === [$r[5][2] => 'Not sent within 7 days.', $r[5][0] => 'User #' . $officerUser . ' has no valid e-mail address.',
+                       $r[5][1] => 'The account of user #' . $staffUser5 . ' is not active.']);
+$act('E-mail: while SMTP is not set up (System Settings) the e-mails wait and are not tried',
+    static function () use ($onlyMail, $newNotice, $mailRow, $officerUser): array {
+        $onlyMail();
+        $id = $newNotice($officerUser, 'Waiting');
+        return [schedMailReady(), schedMailPending(), $mailRow($id)['email_status']];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === false && $r[2] === 'pending'
+        && $r[1] === [['id' => 0, 'status' => 'waiting', 'note' => 'E-mail is not set up (System Settings → Notifications / Email): 1 e-mail waits.']]);
+
+/** The notices of a deadline reminder: user => [title, message, email_status, link ends with the page]. */
+$reminderRows = static fn(string $title): array => array_column(array_map(static fn(array $n): array => [
+    (int) $n['recipient_user_id'], [$n['message'], $n['email_status'], (string) $n['link_url']]], schedDbRows(
+    "SELECT recipient_user_id, message, email_status, link_url FROM scheduling_notifications WHERE category = 'deadline' AND title = ? ORDER BY recipient_user_id",
+    [$title])), 1, 0);
+$setDeadline = static function (string $type, string $date) use ($current): void {
+    schedDbExec('UPDATE scheduling_term_deadlines SET due_date = ? WHERE term_id = ? AND deadline_type = ?', [$date, (int) $current['id'], $type]);
+    schedDbForget();
+};
+$act('Deadline reminders: 3 or 2 days before and on the last day, by e-mail, only to whoever still has work left; not twice for the same date',
+    static function () use ($setDeadline, $reminderRows, $teacherUser, $userId, $count): array {
+        // Today is 20 Jul (the sample). Setup data is done (no reminder); teacher 1's form goes back to draft.
+        $setDeadline('setup_data', '2026-07-22');
+        $setDeadline('faculty_availability', '2026-07-22');
+        $setDeadline('staff_drafts', '2026-07-21');
+        $setDeadline('officer_review', '2026-07-20');
+        $setDeadline('publishing', '2026-07-23');
+        schedDbExec("UPDATE scheduling_availability_submissions SET status = 'draft' WHERE faculty_id = 1");
+        $first = schedDeadlineReminders();
+        $again = schedDeadlineReminders();
+        // Faculty: each teacher with a login and no submitted form.
+        $faculty = [];
+        foreach ($teacherUser as $tid => $uid) {
+            if ($tid === 1 || !isset(schedAvailabilitySubmissionRows()[$tid])) {
+                $faculty[$uid] = ['Faculty availability closes Wed, 22 Jul (in 2 days). Your availability and preferences are not submitted yet.', 'pending'];
+            }
+        }
+        ksort($faculty);
+        // Staff: their sections not submitted (draft, not started, returned).
+        $open = [];
+        foreach (schedSectionRows() as $code => $s) {
+            if (in_array($s['status'], ['draft', 'not_started', 'returned'], true) && $s['assigned_to'] !== null) {
+                $open[$userId[$s['assigned_to']]][] = $code;
+            }
+        }
+        $staff = [];
+        foreach ($reminderRows('Deadline tomorrow: Section drafts submitted') as $uid => [$message, $mail, $link]) {
+            $staff[$uid] = [$mail, (int) preg_replace('/^.*\(tomorrow\)\. (\d+) of your sections.*$/', '$1', $message),
+                            str_starts_with($message, 'Section drafts submitted closes Tue, 21 Jul (tomorrow). '), str_ends_with($link, 'pages/section-assignment-tool.php')];
+        }
+        $expectStaff = array_map(static fn(array $codes): array => ['pending', count($codes), true, true], $open);
+        ksort($expectStaff);
+        ksort($staff);
+        $officers = $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key = 'academic_officer'");
+        $waiting = count(array_filter(schedSectionRows(), static fn(array $s): bool => $s['status'] === 'submitted'));
+        $special = count(array_filter(schedSpecialClasses(), static fn(array $s): bool => $s['status'] === 'submitted'));
+        $review = array_values(array_unique(array_map(static fn(array $n): string => $n[0], $reminderRows('Deadline today: Review & approval'))));
+        // A deadline moved to another date reminds again; a schedule already published is not reminded.
+        $setDeadline('officer_review', '2026-07-21');
+        schedDbExec("UPDATE scheduling_schedules SET status = 'published', published_at = ? WHERE id = ?", [schedStamp(), schedDbScheduleId()]);
+        $setDeadline('publishing', '2026-07-22');
+        $moved = schedDeadlineReminders();
+        return [
+            'first' => array_column($first, 'title', 'type'), 'counts' => array_column($first, 'users', 'type'), 'again' => $again,
+            'faculty' => array_map(static fn(array $n): array => [$n[0], $n[1]], $reminderRows('Deadline reminder: Faculty availability')), 'expect_faculty' => $faculty,
+            'staff' => $staff, 'expect_staff' => $expectStaff, 'officers' => $officers,
+            'review' => $review, 'expect_review' => [$waiting . ' section' . ($waiting === 1 ? '' : 's') . ' and ' . $special . ' special class request' . ($special === 1 ? '' : 's')],
+            'publish' => count($reminderRows('Deadline reminder: Publish schedule')), 'moved' => array_column($moved, 'title', 'type'),
+        ];
+    },
+    static fn($r): bool => is_array($r)
+        && $r['first'] === ['faculty_availability' => 'Deadline reminder: Faculty availability', 'staff_drafts' => 'Deadline tomorrow: Section drafts submitted',
+                            'officer_review' => 'Deadline today: Review & approval', 'publishing' => 'Deadline reminder: Publish schedule']
+        && $r['again'] === [] && $r['faculty'] === $r['expect_faculty'] && $r['faculty'] !== []
+        && $r['staff'] === $r['expect_staff'] && count($r['staff']) > 0 && $r['counts']['staff_drafts'] === count($r['staff'])
+        && $r['officers'] > 0 && $r['counts']['officer_review'] === $r['officers'] && $r['counts']['publishing'] === $r['officers'] && $r['publish'] === $r['officers']
+        && $r['review'] === ['Review & approval closes Mon, 20 Jul (today). ' . $r['expect_review'][0] . ' wait for review.']
+        && $r['moved'] === ['officer_review' => 'Deadline tomorrow: Review & approval']);
+$act('Worker pass with e-mail: the deadline reminders made in the pass are e-mailed in the same pass',
+    static function () use ($onlyMail, $fakeSend): array {
+        $onlyMail();
+        schedDbExec("UPDATE scheduling_availability_submissions SET status = 'draft' WHERE faculty_id = 1");
+        $_SESSION = [];
+        $sent = [];
+        $run = schedWorkerPass(100, 20, 30, $fakeSend($sent));
+        return [array_column($run['reminders'], 'users', 'type'), array_count_values(array_column($run['mail'], 'status')), count($sent),
+                (int) schedDbRow("SELECT COUNT(*) AS n FROM scheduling_notifications WHERE category = 'deadline' AND email_status = 'sent'")['n'],
+                array_unique(array_map(static fn(array $m): string => $m['subject'], $sent))];
+    },
+    static fn($r): bool => is_array($r) && ($r[0]['faculty_availability'] ?? 0) > 0 && $r[1] === ['sent' => array_sum($r[0])] && $r[2] === array_sum($r[0])
+        && $r[3] === array_sum($r[0]) && in_array('Class Schedule: Deadline reminder: Faculty availability', $r[4], true));
 $_SESSION = [];
 
 // The derived deadline status agrees with the sample's statuses.

@@ -12,6 +12,10 @@
 
 define('SMS2_LOCAL_BASE_URL', '/sms2_system');
 
+// Optional: the site address for links in e-mails, scheme and host only (no folder), used by the
+// Class Schedule e-mail notices. On a host, the SMS2_APP_URL environment variable does the same.
+// define('SMS2_LOCAL_APP_URL', 'https://sms2.example.edu.ph');
+
 // Main SMS2 database.
 define('DB_HOST', 'localhost');
 define('DB_NAME', 'sms2_db');

@@ -199,8 +199,21 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    (a built-in search until the OR-Tools service is connected: same `result_payload`, plus `unplaced` with
    reasons, listed in the P11 proposal), the exam timetable, AI training (fails: no Python service yet).
    One worker at a time (`GET_LOCK` per database); notices + audit log. `tools/cli-base.php` gives CLI runs
-   the site address for notice links (fixes slice 2's tool too). Next: slice 5, e-mail notices
-   (`scheduling_notifications.email_status = 'pending'`).
+   the site address for notice links (fixes slice 2's tool too).
+   Slice 5 done (9 Dec 2026): e-mail of the notices, `includes/notices.php`, run by the worker at the end of
+   each pass. Pending notices go out with the site mailer `smsSendMail()` (SMTP of User Management → System
+   Settings → Notifications / Email; while no host is set they wait). Retried up to 3 times; a server that
+   cannot be reached stops the pass without counting; no valid address, an inactive account or 7 days old =
+   failed. Links use `SMS2_APP_URL` (env) / `SMS2_LOCAL_APP_URL` (scheme + host; must be set on the live
+   site). New deadline reminders (3 or 2 days before + the last day, only to whoever still has work left,
+   never twice per date). P14 proctor notices now e-mail too. Needs
+   `database/2026-12-09-scheduling-email-delivery.sql` (README changes 27–28), applied to the local `sms2_db`
+   on 9 Dec 2026 (backup in `storage/backups/`). Tests never send real e-mail: the checker blanks the SMTP host
+   and passes its own sender. **The five planned API slices are done.** Still to decide with the user:
+   Enrollment and Curriculum events, the OR-Tools and Python (AI training) services, and the remaining
+   previews (P14 Edit Slot, P19 old versions, P03 closed term, changes after publishing).
+   Note: the committed dump `database/sms2_db.sql` holds SMTP settings (host, user, encrypted password);
+   the user was told on 9 Dec 2026 to blank them there or change the mail password.
 
 ## Then: back-end phase
 

@@ -394,7 +394,7 @@ function schedActPublishExams(array $in): array
         $user = schedDbRow('SELECT user_id FROM scheduling_faculty WHERE id = ? AND user_id IS NOT NULL', [$tid]);
         if ($user !== null) {
             schedNotifyUsers([(int) $user['user_id']], 'exam', 'Your ' . $name . ' proctor duties',
-                'You proctor ' . $n . ' exam sitting' . ($n === 1 ? '' : 's') . ' of the ' . $name . ' exams. They are in My Schedule and your calendar feed.', $link);
+                'You proctor ' . $n . ' exam sitting' . ($n === 1 ? '' : 's') . ' of the ' . $name . ' exams. They are in My Schedule and your calendar feed.', $link, true);
         }
     }
     schedDbInsert('sys_integration_events', [

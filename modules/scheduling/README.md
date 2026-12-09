@@ -73,7 +73,8 @@ Next: the back end (below), then the API connections.
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 | `tools/check-db-source.php` | Builds a scratch database, loads the sample, checks every `schedDbX()` against it and runs the step 3 handlers in rolled-back transactions (run by CI) |
 | `tools/fm-events.php` | Applies the waiting events from Faculty Management (`includes/fm-events.php`): leave, no-shows, faculty records, duties. CLI only, database mode; safe to run every minute (the worker runs it too) |
-| `includes/worker.php` | The job worker (API phase slice 4): one pass = Faculty Management events, jobs that stopped, queued jobs (Auto-Assign search, exam timetable, AI training) |
+| `includes/worker.php` | The job worker (API phase slices 4 and 5): one pass = Faculty Management events, jobs that stopped, queued jobs (Auto-Assign search, exam timetable, AI training), deadline reminders, e-mails of the notices |
+| `includes/notices.php` | E-mail of the notices (API phase slice 5): the waiting e-mails sent with the system mailer (retries, refusals, 7-day limit), the e-mail text and full links, the deadline reminders and who gets them |
 | `tools/worker.php` | Runs the worker: one pass, or `--every=60` until stopped. CLI only, database mode; one worker at a time |
 | `tools/cli-base.php` | Start of the CLI tools: 404 on the web, the site address for the links in notices, `config/config.php` |
 
@@ -428,6 +429,12 @@ Three dashboard values need history the tables did not keep. Safe to run again; 
 26. `sys_integration_event_deliveries.last_error`: why the last try of an event failed, so the sender can
     fix it.
 
+### E-mail of the notices (migration `database/2026-12-09-scheduling-email-delivery.sql`)
+
+27. `scheduling_notifications.email_attempts` (sends that failed; the worker stops at 3),
+    `email_error` (why the last send failed, NULL once sent) and `emailed_at` (when it was sent).
+28. Index `ix_notif_email` (`email_status`, `id`): the worker reads the waiting e-mails oldest first.
+
 ## Back-end phase, step 3: saving forms
 
 With `SCHED_DATA_SOURCE = 'database'` the forms post and save; with the sample they stay previews.
@@ -539,7 +546,7 @@ Slice 3 (Group 3, `includes/actions-review.php`):
   (`schedSpecialClassCheck()`) on data read fresh from the database and refuses a hard line, Return
   needs the main reason (new select, as on P11: `scheduling_special_classes.return_reason` must be set)
   and a comment of 10 to 500 characters. The encoder gets a notice; *Also send by email* marks it
-  `email_status = pending` (the email is sent in the API phase). *Approve selected* approves each ticked
+  `email_status = pending` (the job worker sends the e-mail, API phase slice 5). *Approve selected* approves each ticked
   item on its own (a savepoint each): items that no longer pass are skipped and named.
 - **P19 Publish.** Typed PUBLISH; every handler of the schedule locks the working version first
   (`schedLockVersion()`). Publishing runs the full conflict check again and the five readiness checks
@@ -799,3 +806,67 @@ row, the sections have no hard conflict left, no other row moves, the rows not p
 subjects still empty, and the proposal lists them), a teachers-only job of P12, an infeasible job with its
 reason, an exam job (its payload equals `schedExamTimetable()`), a training job (failed, with a notice),
 the 15-minute timeout, and one whole pass (an event and a job).
+
+Slice 5 (9 Dec 2026): **e-mail of the notices.** The design sends e-mail for deadlines, returns and
+publishing (Sitemap, "Notification"). A notice saved with `email_status = 'pending'` (the last argument of
+`schedNotifyUsers()` / `schedNotifyRoles()`) is now sent by the job worker, at the end of each pass
+(`schedMailPending()` in `includes/notices.php`), with the site's own mailer (`smsSendMail()` in
+`includes/mail.php`): the SMTP server set in **User Management → System Settings → Notifications /
+Email** (host, port, encryption, user name, password, sender). Needs migration
+`database/2026-12-09-scheduling-email-delivery.sql` (changes 27–28 above).
+
+| Notice | E-mail |
+|---|---|
+| P03 Open Term: "<term> is open" with each role's deadline | Always |
+| Deadline reminders (new, made by the worker, below) | Always |
+| P18 Return to Staff (a section or a special class request) | When *Also send by email* is ticked (it is by default) |
+| P19 Publish: faculty, Staff, Super Admin | Always |
+| P14 Publish Exams: "Your Prelim proctor duties" to each proctor | Always (new) |
+| Every other notice (submissions, approvals, substitutes, job results, Faculty Management events, AI) | In SMS 2 only (`not_required`) |
+
+What happens to a waiting e-mail (`email_status`):
+
+| Case | Result |
+|---|---|
+| The mail server takes it | `sent`, `emailed_at` set |
+| The server refuses this e-mail (for example a bad mailbox) | Tried again next pass (`email_attempts`, `email_error`); `failed` after the 3rd refusal |
+| The server cannot be reached or refuses the sign-in | The pass stops (the other e-mails wait); nothing counts against the e-mail; tried again next pass |
+| The account is not active, or has no valid e-mail address | `failed` with the reason, not sent |
+| Still waiting after 7 days (too late to help) | `failed` ("Not sent within 7 days.") |
+| SMTP not set up (no host) | Nothing is tried; the e-mails wait (the worker says so) |
+
+At most 30 e-mails a pass, oldest first. Each e-mail has the subject "Class Schedule: <title>", says
+"Hi <name>", gives the notice and an **Open in SMS 2** button, as HTML and plain text. Its link must be a
+full address: the site address is `SMS2_APP_URL` in the environment or `SMS2_LOCAL_APP_URL` in
+`config/local.php` (scheme and host only, for example `https://sms2.example.edu.ph`; the folder comes from
+the notice's own link), else `http://localhost`. **Set it on the live site** (HostForge: an environment
+variable), or the buttons point at `localhost`. The pass writes one audit line ("e-mails of the notices:
+3 sent, 0 failed").
+
+**Deadline reminders** (`schedDeadlineReminders()`, each pass, the open term only): for each deadline of
+P03, a notice with e-mail 3 or 2 days before (title "Deadline reminder: Faculty availability", message
+"Faculty availability closes Fri, 24 Jul (in 3 days). Your availability and preferences are not submitted
+yet.") and on the last day: the day before ("Deadline tomorrow: …"), or on the day itself if
+the worker did not run the day before ("Deadline today: …"). So each person gets at most two reminders for
+a deadline, and only while they still have work left:
+
+| Deadline | Who is reminded | Until |
+|---|---|---|
+| Setup data | Admins (`sms_admin`) | Time blocks and rooms are set up (the Overview setup checklist) |
+| Faculty availability | Each active teacher with an account | They submit (a draft does not count) |
+| Section drafts submitted | Each Staff member, with their sections not submitted (5 named, "and N more") | Every section of theirs is submitted (a returned one counts again) |
+| Review & approval | Academic Officers | No section and no special class request waits for review |
+| Publish schedule | Academic Officers | The schedule is published |
+
+A reminder is not sent twice for the same deadline date; when the date is moved in P03 the new date gets
+its own reminders. The reminder opens the page of that step (Overview, P23, P11, P18, P19).
+
+`tools/worker.php` prints one line per reminder and per e-mail (`sent`, `retry`, `failed`); exit code 1
+also covers a failed e-mail or reminder. `--every` says once at the start when e-mail is not set up. In
+the tests e-mail is never sent for real: `tools/check-db-source.php` blanks the SMTP host of the scratch
+database and passes its own sender, and adds 8 checks (the full links; sent; refused 3 times; server
+unreachable; bad address, inactive account, older than 7 days; not set up; the reminders with several
+dates, no repeat, a moved date and a published schedule; one worker pass that sends the reminders it
+makes) and extends 2 (P03 Open Term and P14 Publish Exams wait for e-mail). To see an e-mail on your own
+computer, point System Settings at a local SMTP catcher (for example smtp4dev or Mailpit on
+`localhost:25`, encryption none) instead of a real mail server.

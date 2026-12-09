@@ -6,14 +6,16 @@
  *     php modules/scheduling/tools/worker.php --every=60   a pass every 60 seconds until stopped (Ctrl+C)
  *
  * A pass applies the waiting Faculty Management events, marks jobs that stopped as failed,
- * and runs the queued jobs (Auto-Assign, exam timetable, AI training). --every starts each
- * pass as a new PHP process, so nothing is kept between passes. Other options: --limit=N
+ * runs the queued jobs (Auto-Assign, exam timetable, AI training), sends the deadline
+ * reminders due today and the e-mails of the notices (the SMTP of System Settings →
+ * Notifications / Email; while it is not set up the e-mails wait). --every starts each pass
+ * as a new PHP process, so nothing is kept between passes. Other options: --limit=N
  * (jobs per pass, default 20), --quiet (print only what happened).
  *
  * Needs the database mode (SCHED_DATA_SOURCE = database in config/local.php or
  * SMS2_SCHED_DATA=database). Only one worker runs at a time.
- * Exit code 0 = nothing failed, 1 = an event or a job failed, 2 = not in database mode,
- * 3 = another worker is running.
+ * Exit code 0 = nothing failed, 1 = an event, a job, the reminders or an e-mail failed,
+ * 2 = not in database mode, 3 = another worker is running.
  */
 declare(strict_types=1);
 
@@ -32,6 +34,9 @@ if (isset($opts['every'])) {
     $every = max(10, (int) $opts['every']);
     $pass = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --quiet --limit=' . $limit;
     echo 'Class Schedule worker: a pass every ' . $every . " seconds. Stop with Ctrl+C.\n";
+    if (!schedMailReady()) {
+        echo "E-mail is not set up (System Settings → Notifications / Email): the e-mails of the notices wait until it is.\n";
+    }
     while (true) {
         $started = time();
         passthru($pass, $code);
@@ -61,9 +66,31 @@ foreach ($run['jobs'] as $j) {
     $failed += $j['status'] === 'failed' ? 1 : 0;
     $lines[] = str_pad($j['status'], 8) . ' job #' . $j['id'] . ' ' . $j['type'] . ': ' . $j['note'];
 }
+foreach ($run['reminders'] as $r) {
+    if (isset($r['error'])) {
+        $failed++;
+        $lines[] = 'failed   deadline reminders: ' . $r['error'];
+        continue;
+    }
+    $lines[] = 'sent     reminder ' . $r['type'] . ': ' . $r['title'] . ' (' . $r['users'] . ' user' . ($r['users'] === 1 ? '' : 's') . ')';
+}
+$waiting = '';
+foreach ($run['mail'] as $m) {
+    if ($m['status'] === 'waiting') {
+        $waiting = $m['note'];   // e-mail not set up: --every says it once at the start
+        continue;
+    }
+    $failed += $m['status'] === 'failed' ? 1 : 0;
+    $lines[] = str_pad($m['status'], 8) . ' e-mail #' . $m['id'] . ': ' . $m['note'];
+}
 if ($lines) {
     echo '[' . date('Y-m-d H:i:s') . "]\n" . implode("\n", $lines) . "\n";
-} elseif (!$quiet) {
-    echo "No events or jobs waiting.\n";
+}
+if (!$quiet) {
+    if ($waiting !== '') {
+        echo $waiting . "\n";
+    } elseif (!$lines) {
+        echo "No events, jobs or e-mails waiting.\n";
+    }
 }
 exit($failed > 0 ? 1 : 0);

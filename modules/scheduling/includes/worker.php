@@ -1,6 +1,6 @@
 <?php
 /**
- * SMS 2 - Class Schedule - the job worker (API phase, slice 4).
+ * SMS 2 - Class Schedule - the job worker (API phase, slices 4 and 5).
  *
  * tools/worker.php runs one pass (every minute with --every=60; the container starts it,
  * on Windows keep it running in a window or start it from Task Scheduler):
@@ -10,7 +10,9 @@
  *        auto_assign     schedSolveAutoAssign(): the proposal P11 shows (result_payload);
  *        exam_timetable  schedExamTimetable() with the job's settings: the timetable P14 shows;
  *        ai_training     failed: training needs the Python training service (not connected).
- *      Whoever queued the job gets a notice when it finishes or fails.
+ *      Whoever queued the job gets a notice when it finishes or fails;
+ *   4. the deadline reminders due today (schedDeadlineReminders(), slice 5);
+ *   5. the e-mails of the notices that wait (schedMailPending(), slice 5).
  * Only one worker runs at a time (a database lock), and a job is taken with one UPDATE
  * (queued -> running), so a job never runs twice. A job that publishing failed meanwhile
  * keeps that status.
@@ -22,6 +24,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/fm-events.php';
+require_once __DIR__ . '/notices.php';
 
 const SCHED_JOB_TIMEOUT_MINUTES = 15;
 const SCHED_WORKER_LOCK = 'sms2_sched_worker';
@@ -52,10 +55,12 @@ function schedWorkerUnlock(): void
 }
 
 /**
- * One pass: the events, the jobs that timed out, the queued jobs. Returns
- * ['events' => schedFmConsume() items, 'jobs' => [['id', 'type', 'status' => done | failed | skipped, 'note']]].
+ * One pass: the events, the jobs that timed out, the queued jobs, the deadline reminders, the
+ * e-mails. Returns ['events' => schedFmConsume() items, 'jobs' => [['id', 'type', 'status' =>
+ * done | failed | skipped, 'note']], 'reminders' => schedDeadlineReminders() items (or one
+ * with 'error'), 'mail' => schedMailPending() items]. $send: see schedMailPending().
  */
-function schedWorkerPass(int $eventLimit = 100, int $jobLimit = 20): array
+function schedWorkerPass(int $eventLimit = 100, int $jobLimit = 20, int $mailLimit = SCHED_MAIL_PER_PASS, ?callable $send = null): array
 {
     $events = schedFmConsume($eventLimit);
     $jobs = schedJobTimeouts();
@@ -65,7 +70,29 @@ function schedWorkerPass(int $eventLimit = 100, int $jobLimit = 20): array
         $jobs[] = schedRunJob($id);
     }
     schedDbForget();
-    return ['events' => $events, 'jobs' => $jobs];
+    try {
+        $reminders = schedFmAtomic(static fn(): array => schedDeadlineReminders());
+        foreach ($reminders as $r) {
+            logActivity('create', 'Class Schedule: ' . $r['title'] . ' (reminder to ' . $r['users'] . ' user' . ($r['users'] === 1 ? '' : 's') . ')',
+                'scheduling', null, SCHED_WORKER_NAME, null, false);
+        }
+    } catch (Throwable $e) {
+        error_log('SMS2 Class Schedule worker, deadline reminders: ' . $e->getMessage());
+        $reminders = [['type' => '', 'title' => '', 'users' => 0, 'error' => $e->getMessage()]];
+    }
+    schedDbForget();
+    try {
+        $mail = schedMailPending($mailLimit, $send);
+    } catch (Throwable $e) {
+        error_log('SMS2 Class Schedule worker, e-mails: ' . $e->getMessage());
+        $mail = [['id' => 0, 'status' => 'failed', 'note' => 'The e-mails stopped with an error: ' . $e->getMessage()]];
+    }
+    $count = array_count_values(array_column($mail, 'status'));
+    if (($count['sent'] ?? 0) + ($count['failed'] ?? 0) > 0) {
+        logActivity('update', 'Class Schedule: e-mails of the notices: ' . ($count['sent'] ?? 0) . ' sent, ' . ($count['failed'] ?? 0) . ' failed'
+            . (isset($count['retry']) ? ', ' . $count['retry'] . ' to try again' : ''), 'scheduling', null, SCHED_WORKER_NAME, null, false);
+    }
+    return ['events' => $events, 'jobs' => $jobs, 'reminders' => $reminders, 'mail' => $mail];
 }
 
 /** Jobs still running after SCHED_JOB_TIMEOUT_MINUTES (the run stopped): failed, and their owners told. */

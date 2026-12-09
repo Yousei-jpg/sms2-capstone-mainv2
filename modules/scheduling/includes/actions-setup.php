@@ -158,7 +158,7 @@ function schedActOpenTerm(array $in): array
         );
         $told += schedNotifyRoles([$role], 'deadline', $label . ' is open',
             'Scheduling for ' . $label . ' has started. Your deadline: ' . implode('; ', $due) . '.',
-            schedModuleUrl($page));
+            schedModuleUrl($page), true);
     }
     return ['message' => 'Opened ' . $label . '. ' . $told . ' user' . ($told === 1 ? ' was' : 's were') . ' told their deadlines.',
             'log' => 'create', 'to' => schedModuleUrl('pages/academic-term-setup.php')];
