@@ -27,7 +27,7 @@
  * any other error is tried again on the next run, at most SCHED_EVENT_MAX_ATTEMPTS times.
  * An event received twice changes nothing the second time.
  *
- * Run by tools/fm-events.php (and by the job worker of slice 4).
+ * Run by tools/fm-events.php and by the job worker (includes/worker.php, slice 4).
  */
 declare(strict_types=1);
 

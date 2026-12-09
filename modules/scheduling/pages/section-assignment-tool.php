@@ -606,6 +606,14 @@ schedPageScript('section-assignment');
                         </tbody>
                     </table>
                 </div>
+                <?php if ($job['unplaced']): ?>
+                    <h3 class="h6 mt-3">Could not be placed <span class="text-muted fw-normal small">(<?= count($job['unplaced']) ?> row<?= count($job['unplaced']) === 1 ? '' : 's' ?>: fill them by hand, or free a teacher, room or time and run Auto-Assign again)</span></h3>
+                    <ul class="list-unstyled small mb-3">
+                        <?php foreach ($job['unplaced'] as [$sec, $sub, $why]): ?>
+                            <li class="mb-1"><?= smsIcon('ti-alert-circle', ['aria-hidden' => 'true', 'class' => 'text-warning']) ?> <span class="sched-code"><?= e($sec) ?></span> <?= e($sub) ?>: <?= e($why) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
                 <p class="small text-muted mb-0">Uses time blocks, rooms and capacity, teacher availability and preferences, unit limits, and every locked or approved row of the term. Hard rules are never broken; soft rules are kept where possible. Nothing is saved until you accept.</p>
             </div>
             <div class="modal-footer">

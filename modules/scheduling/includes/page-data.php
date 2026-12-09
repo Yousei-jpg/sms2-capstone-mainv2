@@ -597,7 +597,8 @@ function schedLastConflictCheck(): string
 
 /**
  * The latest finished Auto-Assign job of the working version and its proposal
- * (scheduling_solver_jobs). null = no job has finished yet.
+ * (scheduling_solver_jobs). null = no job has finished yet. unplaced = the rows the solver
+ * could not place, each [section, subject, reason] (none in the sample).
  */
 function schedAutoAssignProposal(): ?array
 {
@@ -617,6 +618,7 @@ function schedAutoAssignProposal(): ?array
             ['BSIT-42005', 'IT231', 1, 'CL-202', 'TTh-C', 'proposed'],
             ['BSIT-42005', 'GE305', 5, 'MB-302', 'MWF-A', 'proposed'],
         ],
+        'unplaced' => [],
     ];
 }
 

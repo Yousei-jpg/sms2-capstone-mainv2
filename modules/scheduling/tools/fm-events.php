@@ -14,13 +14,7 @@
  */
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
-    exit;
-}
-
-$root = dirname(__DIR__, 3);
-require $root . '/config/config.php';
+require __DIR__ . '/cli-base.php';   // 404 on the web, the site address for links, config/config.php
 require dirname(__DIR__) . '/includes/fm-events.php';
 
 if (!schedUsesDatabase()) {

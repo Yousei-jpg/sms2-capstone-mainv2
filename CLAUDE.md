@@ -192,8 +192,15 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    P13 checks answer at once in the browser, then in database mode ask the server (`schedLiveRowCheck()`,
    `schedLiveSpecialCheck()`) and show its lines, so a class saved by another user after the page opened is
    seen; a refused choice shows Save's message as one hard line; if the server cannot answer, the page's lines
-   stay with a note. Shared JS: `schedServerCheck()` / `schedCheckNote()` in `scheduling.js`. Next: slice 4,
-   the job worker (also runs `tools/fm-events.php`, since HostForge has no cron), then slice 5, e-mail notices.
+   stay with a note. Shared JS: `schedServerCheck()` / `schedCheckNote()` in `scheduling.js`.
+   Slice 4 done (9 Dec 2026): the job worker, `includes/worker.php` + `tools/worker.php` (CLI; one pass, or
+   `--every=60`; the Dockerfile starts it before Apache, `SMS2_SCHED_WORKER=0` turns it off). A pass applies
+   the Faculty Management events, fails jobs running over 15 minutes, and runs the queued jobs: Auto-Assign
+   (a built-in search until the OR-Tools service is connected: same `result_payload`, plus `unplaced` with
+   reasons, listed in the P11 proposal), the exam timetable, AI training (fails: no Python service yet).
+   One worker at a time (`GET_LOCK` per database); notices + audit log. `tools/cli-base.php` gives CLI runs
+   the site address for notice links (fixes slice 2's tool too). Next: slice 5, e-mail notices
+   (`scheduling_notifications.email_status = 'pending'`).
 
 ## Then: back-end phase
 

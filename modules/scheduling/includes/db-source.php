@@ -1029,7 +1029,8 @@ function schedDbSetupChecklist(): array
  * the solver) holds the counts and the proposed rows as ids:
  *   {"rows_total": 26, "proposed": 24, "locked_kept": 2, "hard": 0, "soft": 3,
  *    "rows": [{"section_subject_id": 1, "faculty_id": 4, "room_id": 3, "time_block_id": 2,
- *              "result": "proposed" | "soft" | "locked"}, …]}
+ *              "result": "proposed" | "soft" | "locked"}, …],
+ *    "unplaced": [{"section": "BSIT-41006", "subject": "IT303", "reason": "…"}, …]}
  * A row whose section subject, room or block no longer exists is left out.
  */
 function schedDbAutoAssignProposal(): ?array
@@ -1089,6 +1090,9 @@ function schedDbAutoAssignProposal(): ?array
             'hard' => (int) ($p['hard'] ?? 0),
             'soft' => (int) ($p['soft'] ?? 0),
             'rows' => $rows,
+            'unplaced' => array_values(array_map(
+                static fn(array $u): array => [(string) ($u['section'] ?? ''), (string) ($u['subject'] ?? ''), (string) ($u['reason'] ?? '')],
+                array_filter(is_array($p['unplaced'] ?? null) ? $p['unplaced'] : [], 'is_array'))),
         ];
     });
 }

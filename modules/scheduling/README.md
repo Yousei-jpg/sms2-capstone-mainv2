@@ -72,7 +72,10 @@ Next: the back end (below), then the API connections.
 | `assets/js/exam-timetable.js` | P14: Edit Slot live check (section, room, proctor, seats, exams per day) |
 | `tools/check-sample-data.php` | Proves the sample data is consistent (run by CI; not used by any page) |
 | `tools/check-db-source.php` | Builds a scratch database, loads the sample, checks every `schedDbX()` against it and runs the step 3 handlers in rolled-back transactions (run by CI) |
-| `tools/fm-events.php` | Applies the waiting events from Faculty Management (`includes/fm-events.php`): leave, no-shows, faculty records, duties. CLI only, database mode; safe to run every minute |
+| `tools/fm-events.php` | Applies the waiting events from Faculty Management (`includes/fm-events.php`): leave, no-shows, faculty records, duties. CLI only, database mode; safe to run every minute (the worker runs it too) |
+| `includes/worker.php` | The job worker (API phase slice 4): one pass = Faculty Management events, jobs that stopped, queued jobs (Auto-Assign search, exam timetable, AI training) |
+| `tools/worker.php` | Runs the worker: one pass, or `--every=60` until stopped. CLI only, database mode; one worker at a time |
+| `tools/cli-base.php` | Start of the CLI tools: 404 on the web, the site address for the links in notices, `config/config.php` |
 
 The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/config.php`
 (read by `getVisibleModules()` in `includes/authentication.php`).
@@ -240,7 +243,9 @@ Notes on the fifth slice:
   proposal when there is none (`schedAutoAssignProposal()` returns null). The solver writes its result
   into `result_payload` as JSON: `rows_total`, `proposed`, `locked_kept`, `hard`, `soft`, and `rows`
   (each `section_subject_id`, `faculty_id`, `room_id`, `time_block_id`, `result` = proposed / soft /
-  locked); a row whose section subject, room or block is gone is left out.
+  locked); a row whose section subject, room or block is gone is left out. Since API slice 4 also
+  `unplaced` (each `section`, `subject`, `reason`: the rows it could not place, listed in the P11 proposal;
+  none in the sample) and, for information, `solver`, `scope`, `kept` and `left_out`.
 - Super Admin dashboard (system tables): active accounts = `users` with status `active` for the five
   roles; sign-ins = the activity log's `login` entries per day (14 days); actions by role = the activity
   log of the last 7 days without sign-in entries (`login`, `logout`, `login_failed`, `lockout`); failed
@@ -502,8 +507,8 @@ Slice 2 (Group 2, `includes/actions-assign.php` and the conflict check `includes
   characters. *Approve Section*: submitted, every subject filled, no hard conflict. Return and Approve add
   a `scheduling_section_reviews` row and notify the Staff member. *Auto-Assign (Hybrid)* queues a solver job
   (`scheduling_solver_jobs`, `settings_json` `{"scope":"sections"}`, the ticked sections in
-  `scheduling_solver_job_sections`); one job at a time per version; the OR-Tools service that runs it comes
-  in the API phase. *Accept selected rows* checks each proposal row again: rows that pass are written
+  `scheduling_solver_job_sections`); one job at a time per version; the job worker runs it (API phase
+  slice 4). *Accept selected rows* checks each proposal row again: rows that pass are written
   (`source` auto_assign), the others are skipped and named. With the database the subject ticks are
   locked (the subjects come from the Curriculum module) and *Save Draft* is gone (each row is saved).
 - **P12 Teacher Schedule Mapping.** *Assign* gives an unassigned subject to the selected teacher: a row
@@ -611,8 +616,8 @@ Slice 5 (Group 5, `includes/actions-special.php` and `includes/actions-clone-exa
   needs review. *Copy special classes* adds the closed term's weekly approved ones as draft requests
   (not twice). The conflicts are synced and Staff are told.
 - **P14 Generate** queues an exam solver job with the settings (a trial on the draft before publishing;
-  one job per exam at a time); the table keeps showing the last finished job until the solver (API
-  phase) finishes it, as for Auto-Assign. **Publish Exams** needs the published class schedule and a
+  one job per exam at a time); the table keeps showing the last finished job until the job worker (API
+  phase slice 4) finishes it, as for Auto-Assign. **Publish Exams** needs the published class schedule and a
   job made after publishing: it stores the timetable in `scheduling_exams` and `scheduling_exam_rooms`
   (refused while a subject has no slot), publishes the exam period, tells each proctor and raises
   `exams.published`. **Edit Slot stays a preview**: the timetable is worked out from the job's settings
@@ -681,7 +686,7 @@ Slice 2 (9 Dec 2026): **events from Faculty Management.** `includes/fm-events.ph
 of the integration design from `sys_integration_events` and keeps one row per event in
 `sys_integration_event_deliveries` (consumer `scheduling`). Run it with
 `php modules/scheduling/tools/fm-events.php` (database mode; for example every minute from Windows Task
-Scheduler or cron; the job worker of slice 4 will call it too). Payloads (`faculty_id` = the id of
+Scheduler or cron; the job worker of slice 4 runs it too). Payloads (`faculty_id` = the id of
 `scheduling_faculty`, the one faculty record):
 
 | Event | Payload | What Class Scheduling does |
@@ -731,3 +736,66 @@ submitted hours (the duties are read on their own, as on the page). `tools/check
 checks: the server's lines equal the page's for every subject of every section the Academic Officer can
 change, with each teacher, block and room in turn (1,514 cases), and for every special class request
 (158 cases); a class saved by another user is seen and the check writes nothing; the refusals.
+
+Slice 4 (9 Dec 2026): **the job worker.** `includes/worker.php` finishes the jobs the pages queue. One
+pass (`schedWorkerPass()`) does three things: (1) applies the waiting Faculty Management events
+(`schedFmConsume()` of slice 2, so `tools/fm-events.php` needs no schedule of its own); (2) marks a job
+still running after 15 minutes as failed ("The job stopped before it finished …") and tells whoever
+started it; (3) runs the queued jobs, oldest first (at most 20 a pass). Run it from the project folder:
+
+| Command | What it does |
+|---|---|
+| `php modules/scheduling/tools/worker.php` | One pass, then stops (prints what it did) |
+| `php modules/scheduling/tools/worker.php --every=60` | A pass every 60 seconds (at least 10) until Ctrl+C; each pass is a new PHP process |
+| `--limit=N`, `--quiet` | Jobs per pass (default 20); print only what happened |
+
+Exit codes: 0 = nothing failed, 1 = an event or a job failed, 2 = not in database mode (the loop stops),
+3 = another worker is running. On Windows (XAMPP) keep a Command Prompt open in the project folder with
+`C:\xampp\php\php.exe modules\scheduling\tools\worker.php --every=60`, or let Task Scheduler run one pass
+every minute:
+`schtasks /Create /SC MINUTE /MO 1 /TN "SMS2 Class Schedule worker" /TR "C:\xampp\php\php.exe C:\xampp\htdocs\<folder>\modules\scheduling\tools\worker.php --quiet"`.
+The container starts `--every=60` in the background before Apache (the `Dockerfile`; HostForge has no
+cron); `SMS2_SCHED_WORKER=0` turns it off. The worker needs the database mode (`SCHED_DATA_SOURCE` in
+`config/local.php` or `SMS2_SCHED_DATA=database`).
+
+Only one worker runs at a time (a MariaDB lock per database, `GET_LOCK`), and a job is taken with one
+`UPDATE … SET status = 'running' WHERE status = 'queued'`, so a job never runs twice. The result is stored
+only while the job is still running: a job that publishing failed meanwhile keeps that status. Each
+finished or failed job sends a notice to whoever started it (link to P11, P14 or P26) and writes an audit
+log line (user "Class Schedule worker").
+
+| Job | What the worker does |
+|---|---|
+| `auto_assign` (P11, P12) | The **built-in search** below; the result is the proposal P11 shows. `infeasible` when a row could not be placed |
+| `exam_timetable` (P14) | `schedExamTimetable()` with the job's settings: `feasible`, or `infeasible` when a subject has no slot (they are named); the notice gives the exams and sittings. P14 *Edit Slot* stays a preview |
+| `ai_training` (P26) | Fails with "Training needs the Python training service, which is not connected yet. No new version was made." |
+
+**Auto-Assign search.** The design gives Auto-Assign (and the exam timetable) to an OR-Tools CP-SAT
+service. Until one is connected, a built-in search does the work and writes the same `result_payload`, so
+the pages stay the same when the service takes over. Hybrid, as on the page: locked rows are kept and
+listed; rows that pass the check stay as they are; empty rows, half-filled rows, rows with a hard
+conflict, and rows whose teacher is no longer active or qualified are placed again; sections approved
+meanwhile are left out. The teachers-only job of P12 fills only subjects with no teacher, with a teacher
+of the department, and keeps a row's room and time. Each row is put in its best free place: no "prefer
+not" warning if possible, inside the teacher's preferred hours, the lightest load, the smallest room
+that fits, and what the row has now kept where it can. It tries the most constrained order first, then 30
+other orders from a fixed seed (the same data gives the same proposal), and keeps the run that places
+the most rows, then the one with the fewest soft warnings. Every proposed row is checked last with
+`schedCheckCandidate()` against all the others, so a proposal never holds a hard conflict, and *Accept
+selected rows* checks each row again. A row that cannot be placed is listed with its reason: the rule
+that closed the last places, in this order: the section's free times, the teachers' units, their
+available hours, their other classes, the rooms (for example "Ms. Kristine Bautista already teaches at
+every time that is free for BSIT-41006 and inside the available hours, and Mr. Paolo Garcia has no
+units to spare"). **Changed on the page:** the P11 proposal modal lists these rows under "Could not be
+placed" (none in the sample, so the sample page is unchanged).
+
+**Fixed on the way:** the CLI tools now start with `tools/cli-base.php`, which gives `config/config.php`
+the site's web address (a copy under XAMPP's `htdocs` is served at `/<folder>`, any other at the web
+root; `SMS2_BASE_URL` still wins). Before, a notice sent from the command line (also by
+`tools/fm-events.php` of slice 2) stored a link like `modules/scheduling/tools/modules/scheduling/…`.
+
+`tools/check-db-source.php` adds 7 checks: an Auto-Assign job of P11 (the proposal is accepted row by
+row, the sections have no hard conflict left, no other row moves, the rows not placed are exactly the
+subjects still empty, and the proposal lists them), a teachers-only job of P12, an infeasible job with its
+reason, an exam job (its payload equals `schedExamTimetable()`), a training job (failed, with a notice),
+the 15-minute timeout, and one whole pass (an event and a job).

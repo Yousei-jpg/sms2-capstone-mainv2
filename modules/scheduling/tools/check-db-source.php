@@ -802,7 +802,8 @@ if ($auto) {
         'started_at' => date('Y-m-d H:i:s', strtotime($finishedAt) - $seconds), 'finished_at' => $finishedAt,
     ];
     $payload = ['rows_total' => $auto['rows_total'], 'proposed' => $auto['proposed'], 'locked_kept' => $auto['locked_kept'],
-                'hard' => $auto['hard'], 'soft' => $auto['soft'], 'rows' => []];
+                'hard' => $auto['hard'], 'soft' => $auto['soft'], 'rows' => [],
+                'unplaced' => array_map(static fn(array $u): array => ['section' => $u[0], 'subject' => $u[1], 'reason' => $u[2]], $auto['unplaced'])];
     foreach ($auto['rows'] as [$sec, $sub, $tid, $room, $block, $result]) {
         $payload['rows'][] = ['section_subject_id' => $ssId[$sec][$sub], 'faculty_id' => $tid, 'room_id' => $roomId[$room],
                               'time_block_id' => $blockByLabel[$block]['id'], 'result' => $result];
@@ -2926,6 +2927,182 @@ $act('P13 live check on the server: a special class the Academic Officer added a
         return [$before, $after['hard'], array_values(array_filter($after['lines'], static fn(array $l): bool => $l['label'] === 'Teacher'))[0] ?? null];
     },
     static fn($r): bool => is_array($r) && $r[0] === 0 && $r[1] > 0 && $r[2]['status'] === 'hard' && str_contains($r[2]['text'], 'already teaches IT311'));
+$_SESSION = [];
+
+// ---------------------------------------------------------------- API phase, slice 4: the job worker
+// (includes/worker.php: the events, jobs that stopped, the queued jobs; the Auto-Assign search)
+
+require_once __DIR__ . '/../includes/worker.php';
+$jobOf = static fn(int $id): ?array => schedDbRow(
+    'SELECT status, result_status, result_payload, failure_reason, started_at, finished_at FROM scheduling_solver_jobs WHERE id = ?', [$id]);
+$newestJob = static fn(string $type): int => (int) schedDbRow('SELECT MAX(id) AS id FROM scheduling_solver_jobs WHERE job_type = ?', [$type])['id'];
+$noticeOf = static fn(int $user, string $title): ?array => schedDbRow(
+    'SELECT category, message, link_url FROM scheduling_notifications WHERE recipient_user_id = ? AND title = ? ORDER BY id DESC LIMIT 1', [$user, $title]);
+/** The rows of the working version: id => [section, subject, teacher, room, block, locked]. */
+$versionRows = static function (): array {
+    $out = [];
+    foreach (schedCheckDataDb()['rows'] as $id => $r) {
+        $out[$id] = [$r['section'], $r['subject'], $r['teacher_id'], $r['room'], $r['block'], $r['is_locked']];
+    }
+    return $out;
+};
+/** Open hard conflicts on the unlocked rows of the sections. */
+$hardIn = static fn(array $codes): array => array_map(static fn(array $r): string => $r['code'] . ' ' . $r['subject'] . ' ' . $r['conflict_type_code'], schedDbRows(
+    "SELECT sec.code, s.code AS subject, c.conflict_type_code
+       FROM scheduling_conflicts c
+       JOIN scheduling_conflict_types t ON t.code = c.conflict_type_code
+       JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+       JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+       JOIN scheduling_sections sec ON sec.id = ss.section_id
+       JOIN scheduling_subjects s ON s.id = ss.subject_id
+      WHERE e.schedule_id = ? AND e.is_locked = 0 AND c.status = 'open' AND t.severity = 'hard'
+        AND sec.code IN (" . implode(', ', array_fill(0, count($codes), '?')) . ')', array_merge([schedDbScheduleId()], $codes)));
+/** Runs the job as the worker does (no one signed in), then signs the officer in again. */
+$runJob = static function (int $job) use ($as, $officer): array {
+    $_SESSION = [];
+    $r = schedRunJob($job);
+    $as('academic_officer', $officer);
+    schedDbForget();
+    return $r;
+};
+$autoSections = array_values(array_unique(['BSIT-41006', 'BSIT-41008', 'BSIT-42001', 'BSIT-42005', $clashRow['section']]));
+$act('Worker, Auto-Assign (P11): the proposal fills or fixes the sections; every row is accepted (each checked again) and the sections have no hard conflict left; locked rows and other sections stay',
+    static function () use ($as, $officer, $autoSections, $versionRows, $hardIn, $runJob, $newestJob, $jobOf, $noticeOf, $userId): array {
+        $as('academic_officer', $officer);
+        $hardBefore = $hardIn($autoSections);
+        schedActStartAutoAssign(['sections' => $autoSections]);
+        $job = $newestJob('auto_assign');
+        $before = $versionRows();
+        $run = $runJob($job);
+        $p = json_decode((string) $jobOf($job)['result_payload'], true);
+        $proposal = schedDbAutoAssignProposal();
+        $accept = array_keys(array_filter($proposal['rows'], static fn(array $r): bool => $r[5] !== 'locked'));
+        $msg = schedActAcceptProposal(['job_id' => (string) $job, 'accept' => array_map('strval', $accept)])['message'];
+        schedDbForget();
+        $after = $versionRows();
+        $moved = [];
+        foreach ($before as $id => $r) {
+            if ((!in_array($r[0], $autoSections, true) || $r[5]) && ($after[$id] ?? null) !== $r) {
+                $moved[] = $r[0] . ' ' . $r[1];
+            }
+        }
+        $missing = [];
+        foreach ($autoSections as $code) {
+            foreach (schedSectionMissing((int) schedSectionLocked($code, false)['id']) as $s) {
+                $missing[] = $code . ' ' . $s;
+            }
+        }
+        sort($missing);
+        $unplaced = array_map(static fn(array $u): string => $u['section'] . ' ' . $u['subject'], $p['unplaced']);
+        sort($unplaced);
+        $shown = $proposal['unplaced'] === array_map(static fn(array $u): array => [$u['section'], $u['subject'], $u['reason']], $p['unplaced'])
+            && !array_filter($proposal['unplaced'], static fn(array $u): bool => $u[2] === '');
+        return ['run' => $run['status'], 'proposal_job' => $proposal['job_id'] === $job, 'shown' => $shown, 'proposed' => $p['proposed'], 'rows' => count($accept),
+                'locked' => $p['locked_kept'], 'locked_listed' => count($proposal['rows']) - count($accept), 'total' => $p['rows_total'],
+                'msg' => $msg, 'moved' => $moved, 'missing' => $missing, 'unplaced' => $unplaced, 'hard_before' => count($hardBefore),
+                'hard_after' => $hardIn($autoSections), 'notice' => $noticeOf($userId[$officer], 'Auto-Assign job #' . $job . ' finished'),
+                'status' => $jobOf($job)['result_status']];
+    },
+    static fn($r): bool => is_array($r) && $r['run'] === 'done' && $r['proposal_job'] && $r['shown'] && $r['proposed'] > 0 && $r['rows'] === $r['proposed']
+        && $r['locked'] > 0 && $r['locked_listed'] === $r['locked'] && $r['total'] >= $r['proposed'] + $r['locked']
+        && $r['msg'] === $r['proposed'] . ' proposal rows written.' && $r['moved'] === [] && $r['missing'] === $r['unplaced']
+        && $r['hard_before'] > 0 && $r['hard_after'] === [] && $r['status'] === ($r['unplaced'] === [] ? 'feasible' : 'infeasible')
+        && $r['notice'] !== null && $r['notice']['category'] === 'system' && str_starts_with($r['notice']['message'], $r['proposed'] . ' rows proposed for '));
+$act('Worker, Auto-Assign (P12, teachers only): only subjects with no row get one, each with a teacher of the department; no other row moves',
+    static function () use ($as, $officer, $versionRows, $runJob, $newestJob, $jobOf): array {
+        $as('academic_officer', $officer);
+        schedActAutoAssignTeachers(['dept' => 'College of Computer Studies']);
+        $job = $newestJob('auto_assign');
+        $before = $versionRows();
+        $had = array_flip(array_map(static fn(array $r): string => $r[0] . ' ' . $r[1], $before));
+        $dept = array_map('intval', array_column(schedDbRows(
+            "SELECT f.id FROM scheduling_faculty f JOIN scheduling_departments d ON d.id = f.department_id WHERE d.name = 'College of Computer Studies'"), 'id'));
+        $run = $runJob($job);
+        $p = json_decode((string) $jobOf($job)['result_payload'], true);
+        $proposal = schedDbAutoAssignProposal();
+        $bad = [];
+        foreach ($proposal['rows'] as [$sec, $sub, $tid, , , $result]) {
+            if ($result !== 'locked' && (isset($had[$sec . ' ' . $sub]) || !in_array($tid, $dept, true))) {
+                $bad[] = $sec . ' ' . $sub;
+            }
+        }
+        $accept = array_keys(array_filter($proposal['rows'], static fn(array $r): bool => $r[5] !== 'locked'));
+        $msg = schedActAcceptProposal(['job_id' => (string) $job, 'accept' => array_map('strval', $accept)])['message'];
+        schedDbForget();
+        $after = $versionRows();
+        $changed = array_keys(array_filter($before, static fn(array $r, int $id): bool => ($after[$id] ?? null) !== $r, ARRAY_FILTER_USE_BOTH));
+        return [$run['status'], $p['scope'], count($accept), $bad, $msg, $changed];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'done' && $r[1] === 'teachers' && $r[2] > 0 && $r[3] === []
+        && $r[4] === $r[2] . ' proposal rows written.' && $r[5] === []);
+$act('Worker, Auto-Assign: a subject no active teacher can take is left out with the reason; the job still finishes (infeasible) and the notice says so',
+    static function () use ($as, $officer, $runJob, $newestJob, $jobOf, $noticeOf, $userId): array {
+        $as('academic_officer', $officer);
+        schedDbExec("UPDATE scheduling_faculty SET status = 'on_leave' WHERE id IN (
+            SELECT q.faculty_id FROM scheduling_faculty_qualifications q JOIN scheduling_subjects s ON s.id = q.subject_id WHERE s.code = 'IT301')");
+        schedActStartAutoAssign(['sections' => ['BSIT-41006']]);
+        $job = $newestJob('auto_assign');
+        $run = $runJob($job);
+        $j = $jobOf($job);
+        $p = json_decode((string) $j['result_payload'], true);
+        return [$run['status'], $j['result_status'], $p['unplaced'], (string) $j['failure_reason'],
+                $noticeOf($userId[$officer], 'Auto-Assign job #' . $job . ' finished')['message'] ?? ''];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'done' && $r[1] === 'infeasible'
+        && in_array(['section' => 'BSIT-41006', 'subject' => 'IT301', 'reason' => 'no active teacher is qualified for IT301'], $r[2], true)
+        && str_contains($r[3], 'could not be placed: ') && str_contains($r[4], 'BSIT-41006 IT301 (no active teacher is qualified for IT301)'));
+$act('Worker, exam job (P14): the job finishes with the timetable of its settings, P14 shows it, and the officer gets a notice',
+    static function () use ($as, $officer, $examIn, $runJob, $newestJob, $jobOf, $noticeOf, $userId): array {
+        $as('academic_officer', $officer);
+        schedActGenerateExams($examIn());
+        $job = $newestJob('exam_timetable');
+        $run = $runJob($job);
+        $j = $jobOf($job);
+        $t = schedExamTimetable(['period' => 'prelim', 'slots_per_day' => 5, 'rooms' => 'lecture_lab', 'own_teacher_proctors' => true, 'max_per_day' => 2]);
+        return [$run['status'], $j['result_status'], json_decode((string) $j['result_payload'], true), count($t['exams']), $t['sittings'], $t['unplaced'],
+                schedDbExamJob()['job_id'] ?? null, $job, $noticeOf($userId[$officer], 'Exam job #' . $job . ' finished')];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'done' && $r[1] === ($r[5] === [] ? 'feasible' : 'infeasible')
+        && $r[2] === ['exams' => $r[3], 'sittings' => $r[4], 'unplaced' => $r[5], 'on' => 'draft'] && $r[6] === $r[7]
+        && $r[8] !== null && $r[8]['category'] === 'exam' && str_starts_with($r[8]['message'], 'The Prelim timetable is ready (a trial on the draft): ' . $r[3] . ' exams'));
+$act('Worker, training job (P26): failed with the reason (no training service yet); whoever started it is told',
+    static function () use ($officer, $userId, $runJob, $jobOf, $noticeOf): array {
+        $job = schedDbInsert('scheduling_solver_jobs', ['job_type' => 'ai_training', 'model_key' => 'demand', 'status' => 'queued', 'input_revision' => 0,
+            'settings_json' => '{"method":"gradient_boosting"}', 'requested_by' => $userId[$officer], 'created_at' => schedStamp()]);
+        $run = $runJob($job);
+        return [$run['status'], $jobOf($job), $noticeOf($userId[$officer], 'Training job #' . $job . ' could not finish')];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'failed' && $r[1]['status'] === 'failed' && $r[1]['result_payload'] === null
+        && str_starts_with((string) $r[1]['failure_reason'], 'Training needs the Python training service') && $r[1]['finished_at'] !== null
+        && $r[2] !== null && $r[2]['category'] === 'system' && str_ends_with((string) $r[2]['link_url'], 'ai-model-training.php?model=demand'));
+$act('Worker: a job running for more than 15 minutes is failed and its owner told; a newer one keeps running; a job no longer queued is skipped',
+    static function () use ($officer, $userId, $jobOf, $noticeOf): array {
+        $period = (int) schedDbRow("SELECT id FROM scheduling_exam_periods WHERE term_id = ? AND period = 'prelim'", [schedDbTermId()])['id'];
+        $job = static fn(string $status, ?string $started): int => schedDbInsert('scheduling_solver_jobs', ['job_type' => 'exam_timetable',
+            'exam_period_id' => $period, 'status' => $status, 'input_revision' => 0, 'requested_by' => $userId[$officer],
+            'created_at' => date('Y-m-d H:i:s', strtotime(schedStamp()) - 3600), 'started_at' => $started]);
+        $old = $job('running', date('Y-m-d H:i:s', strtotime(schedStamp()) - 16 * 60));
+        $new = $job('running', date('Y-m-d H:i:s', strtotime(schedStamp()) - 5 * 60));
+        $gone = $job('failed', null);
+        $_SESSION = [];
+        $timedOut = schedJobTimeouts();
+        $skip = schedRunJob($gone);
+        return [array_column($timedOut, 'id'), $jobOf($old)['status'], $jobOf($new)['status'], $skip['status'], $jobOf($gone)['status'],
+                $noticeOf($userId[$officer], 'Exam job #' . $old . ' could not finish')['message'] ?? null, $old];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === [$r[6]] && $r[1] === 'failed' && $r[2] === 'running' && $r[3] === 'skipped' && $r[4] === 'failed'
+        && $r[5] === 'The job stopped before it finished (no result after 15 minutes). Start it again.');
+$act('Worker pass: the waiting Faculty Management events, then the queued jobs',
+    static function () use ($as, $officer, $examIn, $fmEvent, $current): array {
+        $as('academic_officer', $officer);
+        schedActGenerateExams($examIn());
+        $event = $fmEvent('duty.updated', ['faculty_id' => 10, 'term_id' => (int) $current['id'], 'duties' => []]);
+        $_SESSION = [];
+        $run = schedWorkerPass();
+        return [array_column($run['events'], 'status', 'id'), array_column($run['jobs'], 'status', 'type'), $event,
+                schedDbRow("SELECT COUNT(*) AS n FROM scheduling_solver_jobs WHERE status IN ('queued', 'running')")['n']];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === [$r[2] => 'done'] && $r[1] === ['exam_timetable' => 'done'] && (int) $r[3] === 0);
 $_SESSION = [];
 
 // The derived deadline status agrees with the sample's statuses.
