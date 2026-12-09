@@ -129,7 +129,7 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
 - `SCHED_FACULTY_SEES_TENTATIVE = true`: before publication faculty see their draft marked "Tentative".
 - `SCHED_EXAMS_TRIAL_ON_DRAFT = true`: P14 runs as a trial on the draft before publication; Publish Exams locked.
 - P25 `.ics` download is real (`schedTeacherIcs()`, RFC 5545) but only after publication; the
-  subscription feed endpoint (`modules/scheduling/ics.php?t=…`) is built in the API phase.
+  subscription feed endpoint `modules/scheduling/ics.php?t=…` is built (API phase slice 1).
 - "File leave in Faculty Management" (P24) is disabled until the Faculty role can open that module.
 - Leave categories follow the schema enum: sick / official / personal / other.
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
@@ -178,7 +178,10 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    activate / keep a new version (must beat its rule and pass the fairness check), roll back, start
    training (queues an `ai_training` job; no training data in database mode until the API phase).
    **Step 3 is complete.** Still previews on purpose: P14 Edit Slot, P19 View old version, P03 open a closed
-   term read-only, changes after publishing, P25 Add to Google Calendar. Next: step 4, the API phase.
+   term read-only, changes after publishing. Step 4, the API phase, started (9 Dec 2026), planned slices:
+   (1) calendar feed, (2) Faculty Management events in, (3) live checks as server calls, (4) job worker,
+   (5) e-mail notices. Slice 1 done: `ics.php` + `includes/feed.php` (token hash lookup, 404 for any bad
+   link, last used), proctor duties in the feed (`schedProctorDuties()`), P25 Add to Google Calendar real.
 
 ## Then: back-end phase
 

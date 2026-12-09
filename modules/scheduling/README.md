@@ -22,6 +22,7 @@ Next: the back end (below), then the API connections.
 | File | What it does |
 |---|---|
 | `index.php` | P07 Class Schedule Overview. One view per role. |
+| `ics.php` | The private calendar feed (`?t=<token>`, no sign-in; `includes/feed.php`) |
 | `pages/academic-term-setup.php` | P03 Academic Term Setup |
 | `pages/time-block-customizer.php` | P08 Time Block Customizer |
 | `pages/room-management.php` | P09 Room Management |
@@ -119,8 +120,8 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
   the exam load early; Publish Exams stays locked. To lock the whole page until publication, set
   `SCHED_EXAMS_TRIAL_ON_DRAFT` to `false`.
 * The `.ics` download (P25) is real: `schedTeacherIcs()` builds an RFC 5545 file of the published classes
-  (leave dates removed, substitute duties added). It is offered only after publication. The subscription
-  link and Google Calendar need the public feed endpoint (`ics.php?t=…`), built in the API phase.
+  (leave dates removed, substitute and proctor duties added). It is offered only after publication. The
+  subscription link is served by `ics.php?t=…` (API phase, slice 1); the feed is empty until publication.
 * Faculty file leave in Faculty Management, not here. The "File leave" button links to its Leave
   Application page only when the account can open that module (the Faculty role can't yet).
 
@@ -642,3 +643,23 @@ too little data, an unknown method).
 (the timetable is derived until the solver stores it), P19 *View* of an older version, P03 opening a
 closed term read-only, changes after publishing (a new draft version), and P25 *Add to Google Calendar*
 (needs the feed endpoint). Next: the API phase (step 4).
+
+## API phase (step 4)
+
+Planned in slices: (1) the calendar feed, (2) events from Faculty Management (leave, duties, faculty
+changes, no-shows) read from `sys_integration_events`, (3) the live checks of P11 and P13 asked of the
+server, (4) a worker that finishes queued jobs, (5) sending the e-mail notices.
+
+Slice 1 (9 Dec 2026): **the calendar feed.** `ics.php?t=<token>` answers calendar apps without a
+sign-in: the token (48 hex characters) is looked up by its SHA-256 hash (`includes/feed.php`,
+`schedFeedLookup()`); a wrong, reset or revoked link, an inactive account or the sample data all get the
+same 404. It serves `schedTeacherIcs()` with the owner's P25 settings (`text/calendar`, cached 15
+minutes, `noindex`), answers HEAD, refuses other methods (405), and records "last used" at most once
+every 10 minutes. The feed now also carries the **proctor duties of published exams** (new source
+`schedProctorDuties()` / `schedDbProctorDuties()`, read from `scheduling_exam_rooms`; empty in the
+sample, whose exams are a trial). P25 *Add to Google Calendar* is real in database mode: right after
+Make link / Reset link it opens Google Calendar with the `webcal://` link; otherwise it is disabled
+(the full link is needed and only shown then). Google Calendar can read only a public `https` address,
+so it works on the live site, not on `localhost`. `tools/check-db-source.php` adds 5 checks (the source
+pair, the lookup with good and bad tokens, reset / revoked / inactive, "last used", proctor duties after
+Publish Exams).

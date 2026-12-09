@@ -10,7 +10,7 @@
  *                   the token is stored, so the full link is shown once, right after Make link
  *                   or Reset link; afterwards the page shows it masked (last 4 characters).
  * ?download=ics returns the file (only after the schedule is published).
- * The subscription endpoint itself is built in the API phase.
+ * The subscription endpoint is ics.php (API phase, slice 1).
  */
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../includes/scheduling.php';
@@ -100,9 +100,18 @@ $include = $feed['include'] ?? ['classes' => true, 'substitute' => true, 'procto
             <h2 class="h6 mb-1" id="sched-cal-g-h">Add to Google Calendar</h2>
             <p class="small text-muted mb-0">Subscribes Google Calendar to your private link, so changes appear automatically (Google refreshes every few hours). Do it right after you make or reset your link, while the full link is shown.</p>
         </div>
+        <?php if (!schedUsesDatabase()): ?>
         <button type="button" class="btn btn-primary flex-shrink-0" <?= $feed ? '' : 'disabled' ?>
                 data-sched-action="Preview only: Google Calendar opens with your private link right after you make or reset it, once the calendar feed is live (API phase).">
             <?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> Add to Google Calendar</button>
+        <?php elseif ($showFull): ?>
+        <a class="btn btn-primary flex-shrink-0" target="_blank" rel="noopener noreferrer"
+           href="<?= e('https://calendar.google.com/calendar/r?cid=' . rawurlencode((string) preg_replace('#^https?://#', 'webcal://', $feedUrl))) ?>">
+            <?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> Add to Google Calendar</a>
+        <?php else: ?>
+        <span class="d-inline-block flex-shrink-0" tabindex="0" title="<?= $feed ? 'Reset your link: the full link is needed and it is shown only right after you make or reset it' : 'Make your private link first' ?>">
+            <button type="button" class="btn btn-primary" disabled><?= smsIcon('ti-plus', ['aria-hidden' => 'true']) ?> Add to Google Calendar</button></span>
+        <?php endif; ?>
     </div>
 </section>
 

@@ -2463,6 +2463,73 @@ $act('P26 Start training (with the sample\'s training data): a job is queued; a 
         && $r[1]['status'] === 'queued' && $r[1]['model_key'] === 'demand' && $r[2] && str_starts_with($r[3], 'Training job #'));
 $_SESSION = [];
 
+// ---------------------------------------------------------------- API phase, slice 1: the calendar feed
+// (ics.php and includes/feed.php; proctor duties of published exams: schedProctorDuties())
+require_once __DIR__ . '/../includes/feed.php';
+$dutyDiff = [];
+foreach (array_keys(schedTeacherRows()) as $tid) {
+    if (schedProctorDuties($tid) !== schedDbProctorDuties($tid)) {
+        $dutyDiff[] = $tid;
+    }
+}
+$say($dutyDiff === [], 'schedDbProctorDuties() = schedProctorDuties() for every teacher (none: the sample exams are a trial)', implode(', ', $dutyDiff));
+$act('Feed: a new link (Reset link) opens teacher 1\'s feed with the P25 settings; a wrong, short or upper-case token opens nothing',
+    static function () use ($asTeacher) {
+        $asTeacher(1);
+        schedActResetFeedLink([]);
+        $token = (string) $_SESSION['sched_new_feed_token'];
+        schedDbExec('UPDATE scheduling_calendar_tokens SET include_room_section = 0 WHERE token_hash = ?', [hash('sha256', $token)]);
+        return [schedFeedLookup($token), schedFeedLookup(str_repeat('0', 48)), schedFeedLookup(substr($token, 1)), schedFeedLookup(strtoupper($token)), schedFeedLookup('')];
+    },
+    static fn($r): bool => is_array($r) && ($r[0]['teacher_id'] ?? 0) === 1
+        && $r[0]['include'] === ['classes' => true, 'substitute' => true, 'proctor' => true, 'room_section' => false]
+        && $r[1] === null && $r[2] === null && $r[3] === null && $r[4] === null);
+$act('Feed: after Reset link the old link stops and the new one works; a revoked link or an inactive account opens nothing',
+    static function () use ($asTeacher) {
+        $uid = $asTeacher(1);
+        schedActResetFeedLink([]);
+        $old = (string) $_SESSION['sched_new_feed_token'];
+        schedActResetFeedLink([]);
+        $new = (string) $_SESSION['sched_new_feed_token'];
+        $out = [schedFeedLookup($old), schedFeedLookup($new)['teacher_id'] ?? null];
+        schedDbExec("UPDATE users SET status = 'inactive' WHERE id = ?", [$uid]);
+        $out[] = schedFeedLookup($new);
+        schedDbExec("UPDATE users SET status = 'active' WHERE id = ?", [$uid]);
+        schedDbExec('UPDATE scheduling_calendar_tokens SET revoked_at = NOW() WHERE token_hash = ?', [hash('sha256', $new)]);
+        $out[] = schedFeedLookup($new);
+        return $out;
+    },
+    static fn($r): bool => is_array($r) && $r[0] === null && $r[1] === 1 && $r[2] === null && $r[3] === null);
+$act('Feed: reading the link records "last used", at most once every 10 minutes',
+    static function () use ($asTeacher) {
+        $asTeacher(1);
+        schedActResetFeedLink([]);
+        $token = (string) $_SESSION['sched_new_feed_token'];
+        $first = schedFeedTouch(schedFeedLookup($token), '2026-07-20 09:00:00');
+        $soon = schedFeedTouch(schedFeedLookup($token), '2026-07-20 09:05:00');
+        $later = schedFeedTouch(schedFeedLookup($token), '2026-07-20 09:11:00');
+        return [$first, $soon, $later, schedFeedLookup($token)['last_used_at']];
+    },
+    static fn($r): bool => $r === [true, false, true, '2026-07-20 09:11:00']);
+$act('Feed: after the exams are published, each proctor\'s duties are in their feed (every sitting once)',
+    static function () use ($as, $officer, $publishedWithJob) {
+        $as('academic_officer', $officer);
+        $publishedWithJob(true);
+        schedActPublishExams([]);
+        schedDbForget();
+        $n = 0;
+        $shape = true;
+        foreach (array_keys(schedTeacherRows()) as $tid) {
+            foreach (schedDbProctorDuties($tid) as $x) {
+                $n++;
+                $shape = $shape && $x['exam'] === 'Prelim' && preg_match('/^\d\d:\d\d$/', $x['start']) && $x['date'] >= '2026-09-21' && $x['date'] <= '2026-09-26';
+            }
+        }
+        return [$n, $shape];
+    },
+    static fn($r): bool => $r === [$examTt['sittings'], true]);
+$_SESSION = [];
+
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';
 foreach (schedTermDeadlines() as $d) {

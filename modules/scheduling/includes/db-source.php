@@ -944,6 +944,33 @@ function schedDbCalendarFeed(int $teacherId): ?array
     });
 }
 
+function schedDbProctorDuties(int $teacherId): array
+{
+    return schedDbMemo('proctor_duties_' . $teacherId, static function () use ($teacherId): array {
+        $out = [];
+        foreach (schedDbRows(
+            "SELECT er.id, x.exam_date, x.start_time, x.end_time, p.period, s.code AS subject, s.title AS subject_name,
+                    sec.code AS section, r.code AS room
+               FROM scheduling_exam_rooms er
+               JOIN scheduling_exams x ON x.id = er.exam_id
+               JOIN scheduling_exam_periods p ON p.id = x.exam_period_id
+               JOIN scheduling_subjects s ON s.id = x.subject_id
+               JOIN scheduling_sections sec ON sec.id = er.section_id
+               JOIN scheduling_rooms r ON r.id = er.room_id
+              WHERE er.proctor_faculty_id = ? AND p.term_id = ? AND p.status = 'published'
+              ORDER BY x.exam_date, x.start_time, er.id",
+            [$teacherId, schedDbTermId()]
+        ) as $x) {
+            $out[] = ['exam_room_id' => (int) $x['id'], 'date' => (string) $x['exam_date'],
+                      'start' => schedDbTime($x['start_time']), 'end' => schedDbTime($x['end_time']),
+                      'exam' => SCHED_EXAM_PERIOD_NAMES[$x['period']] ?? ucfirst((string) $x['period']),
+                      'subject' => (string) $x['subject'], 'subject_name' => (string) $x['subject_name'],
+                      'section' => (string) $x['section'], 'room' => (string) $x['room']];
+        }
+        return $out;
+    });
+}
+
 // ================================================================ setup checklist and Auto-Assign
 
 function schedDbSetupChecklist(): array

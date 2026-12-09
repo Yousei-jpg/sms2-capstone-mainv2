@@ -1002,6 +1002,19 @@ function schedCalendarFeed(int $teacherId): ?array
     ][$teacherId] ?? null;
 }
 
+/**
+ * The teacher's proctor duties of published exams (scheduling_exam_rooms of a published
+ * scheduling_exam_periods row), by date and time: date, start, end, exam, subject, subject_name,
+ * section, room. Empty with the sample: its exam timetable is a trial on the draft, not published.
+ */
+function schedProctorDuties(int $teacherId): array
+{
+    if (schedUsesDatabase()) {
+        return schedDbProctorDuties($teacherId);
+    }
+    return [];
+}
+
 // ================================================================ SOURCE: Super Admin dashboard
 
 /** The time the pages treat as now. Back end: date('Y-m-d H:i'). */
@@ -3531,6 +3544,18 @@ function schedTeacherIcs(int $teacherId, array $include = ['classes' => true, 's
                 }
                 $lines[] = 'SUMMARY:' . $esc($r['subject'] . ' ' . $r['subject_name'] . (!empty($include['room_section']) ? ' · ' . $r['section'] : ''));
                 if ($where !== '') { $lines[] = 'LOCATION:' . $esc($where); }
+                $lines[] = 'END:VEVENT';
+            }
+        }
+        if (!empty($include['proctor'])) {
+            foreach (schedProctorDuties($teacherId) as $x) {
+                $lines[] = 'BEGIN:VEVENT';
+                $lines[] = 'UID:sched-exam-' . $x['exam_room_id'] . '@sms2.bcp.edu.ph';
+                $lines[] = 'DTSTAMP:' . $stamp;
+                $lines[] = 'DTSTART;TZID=Asia/Manila:' . $local($x['date'], $x['start']);
+                $lines[] = 'DTEND;TZID=Asia/Manila:' . $local($x['date'], $x['end']);
+                $lines[] = 'SUMMARY:' . $esc('Proctor: ' . $x['exam'] . ' exam ' . $x['subject'] . (!empty($include['room_section']) ? ' · ' . $x['section'] : ''));
+                if (!empty($include['room_section'])) { $lines[] = 'LOCATION:' . $esc($x['room']); }
                 $lines[] = 'END:VEVENT';
             }
         }
