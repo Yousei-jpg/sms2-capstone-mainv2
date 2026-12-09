@@ -388,13 +388,16 @@ foreach (schedFacultyDutyRows() as $tid => $duties) {
     }
 }
 
-// Schedule rows with one meeting per day of their block.
+// Schedule rows with one meeting per day of their block, last changed when their section was
+// (the section's "Last Updated" is the latest of its rows, submission and review).
 $blockByLabel = array_column(schedTimeBlockRows(), null, 'label');
 $roomId = array_column(schedRoomRows(), 'id', 'code');
 foreach (schedScheduleRowsSource() as $r) {
+    $changed = schedSectionRows()[$r['section']]['updated_at'] . ':00';
     $insert('scheduling_schedule_entries', [
         'id' => $r['id'], 'schedule_id' => $scheduleId, 'section_subject_id' => $ssId[$r['section']][$r['subject']],
         'faculty_id' => $r['teacher_id'], 'room_id' => $roomId[$r['room']], 'is_locked' => (int) $r['is_locked'],
+        'created_at' => $changed, 'updated_at' => $changed,
     ]);
     foreach ($blockByLabel[$r['block']]['days'] as $day) {
         $insert('scheduling_schedule_entry_meetings', ['entry_id' => $r['id'], 'time_block_id' => $blockByLabel[$r['block']]['id'], 'day_of_week' => $day]);

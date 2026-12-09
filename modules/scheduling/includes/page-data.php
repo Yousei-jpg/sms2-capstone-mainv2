@@ -333,6 +333,8 @@ function schedCurriculum(): array
  * status: not_started, draft, submitted, returned, approved.
  * return_reason: the Academic Officer's reason category when returning (SCHED_RETURN_REASONS), null otherwise.
  * assigned_to = name of the Staff member who encodes it (scheduling_sections.assigned_staff_id).
+ * updated_at = last change: the latest of its rows' updated_at, submitted_at and reviewed_at;
+ * null while the section has no rows (P11 "Last Updated").
  * Database: no submission row = not_started; in_progress = draft.
  */
 function schedSectionRows(): array
@@ -341,33 +343,118 @@ function schedSectionRows(): array
         return schedDbSectionRows();
     }
     $sec = static fn(string $program, int $year, int $max, string $status, ?string $assigned, array $extra = []): array =>
-        ['program' => $program, 'year_level' => $year, 'max_students' => $max, 'status' => $status, 'assigned_to' => $assigned] + $extra
-        + ['submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null, 'return_reason' => null];
+        array_replace(['program' => $program, 'year_level' => $year, 'max_students' => $max, 'status' => $status, 'assigned_to' => $assigned,
+            'submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null, 'review_comment' => null, 'return_reason' => null, 'updated_at' => null], $extra);
     $ana = 'Ana Cruz';
     return [
-        'BSIT-41001' => $sec('BSIT', 1, 45, 'approved', $ana, ['submitted_at' => '2026-07-14 15:20', 'reviewed_by' => 'Dr. Elena Ramos', 'reviewed_at' => '2026-07-16 10:05']),
-        'BSIT-41002' => $sec('BSIT', 1, 45, 'submitted', $ana, ['submitted_at' => '2026-07-18 16:10']),
-        'BSIT-41003' => $sec('BSIT', 1, 45, 'submitted', $ana, ['submitted_at' => '2026-07-20 08:24']),
+        'BSIT-41001' => $sec('BSIT', 1, 45, 'approved', $ana, ['submitted_at' => '2026-07-14 15:20', 'reviewed_by' => 'Dr. Elena Ramos', 'reviewed_at' => '2026-07-16 10:05', 'updated_at' => '2026-07-16 10:05']),
+        'BSIT-41002' => $sec('BSIT', 1, 45, 'submitted', $ana, ['submitted_at' => '2026-07-18 16:10', 'updated_at' => '2026-07-18 16:10']),
+        'BSIT-41003' => $sec('BSIT', 1, 45, 'submitted', $ana, ['submitted_at' => '2026-07-20 08:24', 'updated_at' => '2026-07-20 08:24']),
         'BSIT-41004' => $sec('BSIT', 1, 45, 'draft', $ana),
-        'BSIT-41005' => $sec('BSIT', 1, 45, 'draft', $ana),
+        'BSIT-41005' => $sec('BSIT', 1, 45, 'draft', $ana, ['updated_at' => '2026-07-20 08:52']),
         'BSIT-41006' => $sec('BSIT', 1, 45, 'draft', $ana),
-        'BSIT-41007' => $sec('BSIT', 1, 45, 'draft', $ana),
+        'BSIT-41007' => $sec('BSIT', 1, 45, 'draft', $ana, ['updated_at' => '2026-07-17 13:40']),
         'BSIT-41008' => $sec('BSIT', 1, 45, 'not_started', null),
-        'BSIT-42001' => $sec('BSIT', 2, 40, 'draft', $ana),
-        'BSIT-42002' => $sec('BSIT', 2, 40, 'draft', $ana),
+        'BSIT-42001' => $sec('BSIT', 2, 40, 'draft', $ana, ['updated_at' => '2026-07-16 15:05']),
+        'BSIT-42002' => $sec('BSIT', 2, 40, 'draft', $ana, ['updated_at' => '2026-07-15 10:20']),
         'BSIT-42003' => $sec('BSIT', 2, 40, 'returned', $ana, ['submitted_at' => '2026-07-15 11:40', 'reviewed_by' => 'Dr. Elena Ramos', 'reviewed_at' => '2026-07-17 14:30',
-            'review_comment' => 'IT311 lab needs a 3-hour Saturday block, not two 1.5-hour blocks.', 'return_reason' => 'lab_split']),
-        'BSIT-42004' => $sec('BSIT', 2, 40, 'draft', $ana),
+            'review_comment' => 'IT311 lab needs a 3-hour Saturday block, not two 1.5-hour blocks.', 'return_reason' => 'lab_split', 'updated_at' => '2026-07-17 14:30']),
+        'BSIT-42004' => $sec('BSIT', 2, 40, 'draft', $ana, ['updated_at' => '2026-07-19 16:30']),
         'BSIT-42005' => $sec('BSIT', 2, 40, 'not_started', $ana),
-        'BSIT-42006' => $sec('BSIT', 2, 40, 'draft', 'Paolo Lim'),
-        'BSCS-41002' => $sec('BSCS', 1, 40, 'draft', 'Liza Navarro'),
-        'BSCS-42002' => $sec('BSCS', 2, 40, 'draft', 'Liza Navarro'),
-        'BSBA-41005' => $sec('BSBA', 1, 42, 'submitted', 'Joel Reyes', ['submitted_at' => '2026-07-19 10:05']),
-        'BSHM-41003' => $sec('BSHM', 1, 35, 'draft', 'Nina Torres'),
-        'BSCrim-42001' => $sec('BSCrim', 2, 40, 'draft', 'Carlo Santos'),
+        'BSIT-42006' => $sec('BSIT', 2, 40, 'draft', 'Paolo Lim', ['updated_at' => '2026-07-18 11:15']),
+        'BSCS-41002' => $sec('BSCS', 1, 40, 'draft', 'Liza Navarro', ['updated_at' => '2026-07-19 09:30']),
+        'BSCS-42002' => $sec('BSCS', 2, 40, 'draft', 'Liza Navarro', ['updated_at' => '2026-07-17 10:50']),
+        'BSBA-41005' => $sec('BSBA', 1, 42, 'submitted', 'Joel Reyes', ['submitted_at' => '2026-07-19 10:05', 'updated_at' => '2026-07-19 10:05']),
+        'BSHM-41003' => $sec('BSHM', 1, 35, 'draft', 'Nina Torres', ['updated_at' => '2026-07-16 14:20']),
+        'BSCrim-42001' => $sec('BSCrim', 2, 40, 'draft', 'Carlo Santos', ['updated_at' => '2026-07-18 15:40']),
     ];
 }
 
+// ================================================================ SOURCE: students (Enrollment)
+
+/**
+ * The students of each section of the open term, from the Enrollment module (P11 "View Students").
+ * Section code => list of students: student_no, name, type, takes.
+ *   type   regular: every subject of the section, in the section;
+ *          irregular: one or more subjects taken in another section (a back subject,
+ *          or another section's class that fits the student's week better).
+ *   takes  [[section, subject], …] = the classes the student is enrolled in.
+ * The sample makes the regular students from two name lists (no name is used twice and none
+ * is a teacher's or a Staff member's); the irregular students are written out.
+ * Database: null. Enrollment does not send its class lists yet (integration phase); the
+ * tab then says so.
+ */
+function schedSectionStudentRows(): ?array
+{
+    if (schedUsesDatabase()) {
+        return null;
+    }
+    static $out = null;
+    if ($out !== null) {
+        return $out;
+    }
+    // Students enrolled in each section (regular + irregular), at most its maximum.
+    $enrolled = [
+        'BSIT-41001' => 44, 'BSIT-41002' => 44, 'BSIT-41003' => 42, 'BSIT-41004' => 45, 'BSIT-41005' => 43,
+        'BSIT-41006' => 41, 'BSIT-41007' => 45, 'BSIT-41008' => 38, 'BSIT-42001' => 40, 'BSIT-42002' => 38,
+        'BSIT-42003' => 39, 'BSIT-42004' => 36, 'BSIT-42005' => 33, 'BSIT-42006' => 40, 'BSCS-41002' => 40,
+        'BSCS-42002' => 37, 'BSBA-41005' => 42, 'BSHM-41003' => 34, 'BSCrim-42001' => 40,
+    ];
+    // Irregular students: [student no, name, subjects taken in the own section, [[other section, subject], …]].
+    $irregular = [
+        'BSIT-41005' => [
+            ['260109011', 'Jessa Mae Dimaculangan', ['GE301', 'GE302', 'IT301', 'IT302', 'IT303'], [['BSIT-41002', 'PE301']]],
+            ['260109012', 'Jhon Rey Macaraeg', ['GE302', 'IT301', 'IT303', 'PE301'], [['BSIT-41001', 'GE301'], ['BSIT-41002', 'IT302']]],
+        ],
+        'BSIT-41003' => [
+            ['260109013', 'Mikee Sarmiento', ['GE301', 'GE302', 'IT301', 'IT302', 'IT303'], [['BSIT-41005', 'PE301']]],
+        ],
+        'BSIT-42003' => [
+            ['240104417', 'Kenneth Alcaraz', ['GE305', 'IT221', 'IT222', 'IT231', 'IT305', 'IT311', 'PE302'], [['BSIT-41001', 'IT303']]],
+            ['250109021', 'Rowena Bagtas', ['GE305', 'IT221', 'IT231', 'IT305', 'PE302'], [['BSIT-42001', 'IT222']]],
+        ],
+        'BSCS-42002' => [
+            ['250109022', 'Lorenzo Cabigting', ['GE305', 'IT215', 'CS201', 'PE302'], [['BSIT-42006', 'IT231']]],
+        ],
+        'BSBA-41005' => [
+            ['260109014', 'Shaira Lumabas', ['GE301', 'GE302', 'BA101', 'BA102', 'BA103', 'BA104', 'PE301'], [['BSCS-41002', 'GE303']]],
+        ],
+    ];
+    $first = ['Juan', 'Maria', 'Lance', 'Angelica', 'John Paul', 'Rhea', 'Jerico', 'Jasmine', 'Miguel', 'Patricia',
+              'Joshua', 'Nicole', 'Christian', 'Andrea', 'Nathan', 'Camille', 'Rafael', 'Bea', 'Kevin', 'Erika',
+              'Jerome', 'Danica', 'Marvin', 'Hazel', 'Adrian', 'Shiela', 'Renz', 'Trisha', 'Bryan', 'Joanna',
+              'Gabriel', 'Kimberly', 'Vincent', 'Lovely', 'Aldrin', 'Princess', 'Ramil', 'Clarisse', 'Mikaela', 'Aira'];
+    $last = ['Santos', 'Mendoza', 'Ocampo', 'Bautista', 'Tomas', 'Garcia', 'Andrada', 'Castillo', 'Villareal', 'Castro',
+             'Salazar', 'Mercado', 'Domingo', 'Gonzales', 'Lopez', 'Aguilar', 'Valdez', 'Pascual', 'Soriano', 'Panganiban',
+             'Gutierrez', 'Fernandez', 'Del Rosario', 'De Leon', 'Sison', 'Javier', 'Morales', 'Robles', 'Medina', 'Velasco',
+             'Cabrera', 'Padilla', 'Galang', 'Esguerra', 'Quiambao', 'Lacson', 'Mallari', 'Tolentino', 'Manuel', 'Yap',
+             'Ilagan', 'Samonte', 'Dela Paz', 'Evangelista', 'Buenaventura'];
+    $curriculum = schedCurriculum();
+    $sections = schedSectionRows();
+    $made = 0;
+    $seq = [];
+    $out = [];
+    foreach ($enrolled as $code => $count) {
+        $s = $sections[$code];
+        $own = $curriculum[$s['program']][$s['year_level']] ?? [];
+        $entry = 27 - (int) $s['year_level'];   // 1st year: 26 (entered 2026)
+        $list = [];
+        $regular = $count - count($irregular[$code] ?? []);
+        for ($i = 0; $i < $regular; $i++) {
+            $k = ($made++ * 37) % (count($first) * count($last));   // 37 shares no factor with 40 × 45: every name once
+            $seq[$entry] = ($seq[$entry] ?? 0) + 1;
+            $list[] = ['student_no' => sprintf('%02d01%05d', $entry, $seq[$entry]),
+                       'name' => $first[$k % count($first)] . ' ' . $last[intdiv($k, count($first))], 'type' => 'regular',
+                       'takes' => array_map(static fn(string $sub): array => [$code, $sub], $own)];
+        }
+        foreach ($irregular[$code] ?? [] as [$no, $name, $here, $elsewhere]) {
+            $list[] = ['student_no' => $no, 'name' => $name, 'type' => 'irregular',
+                       'takes' => array_merge(array_map(static fn(string $sub): array => [$code, $sub], $here), $elsewhere)];
+        }
+        $out[$code] = $list;
+    }
+    return $out;
+}
 // ================================================================ SOURCE: faculty
 
 /**
@@ -1645,6 +1732,84 @@ function schedSections(): array
         $out[] = schedSection($code);
     }
     return $out;
+}
+
+/**
+ * Students enrolled in a section (P11 list and header), or null when Enrollment has not sent
+ * its class lists (database mode).
+ */
+function schedSectionEnrolled(string $code): ?int
+{
+    $rows = schedSectionStudentRows();
+    return $rows === null ? null : count($rows[$code] ?? []);
+}
+
+/**
+ * P11 "View Students": the class list of a section with each student's week checked.
+ *   students   student_no, name, type, subjects (count), other_sections (codes), classes, clashes,
+ *              unscheduled (count), check: conflict (two of the student's classes overlap),
+ *              pending (a class has no time yet) or ok. Sorted by student number.
+ *   classes    section, subject, subject_name, units, days, start, end, room, teacher
+ *              (days [] and times '' while the class has no row yet).
+ *   clashes    [[i, j], …] = positions in classes of each overlapping pair.
+ *   counts     enrolled, regular, irregular, conflict, pending.
+ *   room_capacity  seats of the smallest room the section's classes use (null without rows).
+ * Null when Enrollment has not sent the class lists (database mode).
+ */
+function schedSectionRoster(string $code): ?array
+{
+    $all = schedSectionStudentRows();
+    $section = schedSectionRows()[$code] ?? null;
+    if ($all === null || $section === null) {
+        return null;
+    }
+    $rowOf = [];
+    foreach (schedScheduleRows() as $r) {
+        $rowOf[$r['section'] . '|' . $r['subject']] = $r;
+    }
+    $subjects = schedSubjects();
+    $overlap = static fn(array $a, array $b): bool => array_intersect($a['days'], $b['days']) !== []
+        && schedMinutes($a['start']) < schedMinutes($b['end']) && schedMinutes($b['start']) < schedMinutes($a['end']);
+    $students = [];
+    $counts = ['enrolled' => 0, 'regular' => 0, 'irregular' => 0, 'conflict' => 0, 'pending' => 0];
+    foreach ($all[$code] ?? [] as $st) {
+        $classes = [];
+        foreach ($st['takes'] as [$sec, $sub]) {
+            $r = $rowOf[$sec . '|' . $sub] ?? null;
+            $classes[] = ['section' => $sec, 'subject' => $sub, 'subject_name' => $subjects[$sub]['name'] ?? $sub,
+                          'units' => $subjects[$sub]['units'] ?? 0,
+                          'days' => $r['days'] ?? [], 'start' => $r['start'] ?? '', 'end' => $r['end'] ?? '',
+                          'room' => $r['room'] ?? null, 'teacher' => $r['teacher'] ?? null];
+        }
+        $clashes = [];
+        foreach ($classes as $i => $a) {
+            foreach ($classes as $j => $b) {
+                if ($j > $i && $a['days'] !== [] && $b['days'] !== [] && $overlap($a, $b)) {
+                    $clashes[] = [$i, $j];
+                }
+            }
+        }
+        $unscheduled = count(array_filter($classes, static fn(array $c): bool => $c['days'] === []));
+        $check = $clashes ? 'conflict' : ($unscheduled ? 'pending' : 'ok');
+        $others = array_values(array_unique(array_filter(array_column($classes, 'section'), static fn(string $s): bool => $s !== $code)));
+        $students[] = ['student_no' => $st['student_no'], 'name' => $st['name'], 'type' => $st['type'],
+                       'subjects' => count($classes), 'other_sections' => $others, 'classes' => $classes,
+                       'clashes' => $clashes, 'unscheduled' => $unscheduled, 'check' => $check];
+        $counts['enrolled']++;
+        $counts[$st['type']]++;
+        if ($check !== 'ok') {
+            $counts[$check]++;
+        }
+    }
+    usort($students, static fn(array $a, array $b): int => strcmp($a['student_no'], $b['student_no']));
+    $seats = [];
+    $rooms = array_column(schedRoomRows(), 'capacity', 'code');
+    foreach (schedScheduleRows() as $r) {
+        if ($r['section'] === $code && isset($rooms[$r['room']])) {
+            $seats[] = (int) $rooms[$r['room']];
+        }
+    }
+    return ['students' => $students, 'counts' => $counts, 'room_capacity' => $seats ? min($seats) : null];
 }
 
 /** Status label shown to people. */

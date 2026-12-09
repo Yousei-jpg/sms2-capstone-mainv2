@@ -748,3 +748,83 @@ a.sched-tab { text-decoration: none; }
     .sched-checklist li > .flex-grow-1 { flex-basis: calc(100% - 2.5rem); }
     .sched-checklist .sched-link, .sched-checklist .sched-link--soon { margin-left: 2rem; }
 }
+/* ---------------------------------------------------------------- P11 Section Assignment Tool (layout of 10 Dec 2026) */
+
+/* Search box with an icon (list filters: <input data-filter-search>) */
+.sched-search { position: relative; }
+.sched-search > .ti { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--sms-text-muted); pointer-events: none; }
+.sched-search > .form-control { padding-left: 2.2rem; }
+.sched-list-tools { margin-bottom: 0.75rem; }
+#schedSectionList td, #schedSectionList th { vertical-align: middle; }
+
+/* Section header: label over value; one row with dividers on wide screens */
+.sched-sec-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.9rem 1rem; }
+.sched-sec-head > div { min-width: 0; }
+.sched-sec-head dt { font-size: 0.78rem; font-weight: 500; color: var(--sms-text-muted); display: flex; align-items: center; gap: 0.3rem; }
+.sched-sec-head dt .ti { color: var(--sms-primary); }
+.sched-sec-head dd { margin: 0.15rem 0 0; font-size: 0.92rem; font-weight: 600; overflow-wrap: anywhere; }
+/* One row with dividers where it fits; short items never wrap, Program / Term / Encoder / Status may. */
+@media (min-width: 1400px) {
+    .sched-sec-head { display: flex; flex-wrap: nowrap; gap: 0; justify-content: space-between; }
+    .sched-sec-head > div { flex: 0 0 auto; padding: 0 1rem; border-left: 1px solid var(--sms-border); }
+    .sched-sec-head dt, .sched-sec-head dd { white-space: nowrap; overflow-wrap: normal; }
+    .sched-sec-head > .is-wrap { flex: 0 1 auto; min-width: 7rem; }
+    .sched-sec-head > .is-wide dd, .sched-sec-head > .is-wrap dd { white-space: normal; }
+    .sched-sec-head > div:first-child { border-left: 0; padding-left: 0; }
+    .sched-sec-head > div:last-child { padding-right: 0; }
+    .sched-sec-head > .is-wide { flex: 1 1 auto; min-width: 12rem; }
+}
+
+/* Segmented tabs (View Assign Table / View Students; Classes / Week) */
+.sched-seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--sms-border); border-radius: 8px; overflow: hidden; background: var(--sms-surface-solid); }
+.sched-seg-btn {
+    border: 0; background: transparent; padding: 0.5rem 1rem; font-size: 0.88rem; font-weight: 500; color: var(--sms-text);
+    display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.sched-seg-btn + .sched-seg-btn { border-left: 1px solid var(--sms-border); }
+.sched-seg-btn:hover { background: var(--sms-surface-muted); }
+.sched-seg-btn.active, .sched-seg-btn[aria-pressed="true"] { background: var(--sms-primary); color: #fff; }
+.sched-seg-btn:focus-visible { outline: 2px solid var(--sms-primary); outline-offset: -2px; }
+.sched-seg-sm .sched-seg-btn { padding: 0.3rem 0.75rem; font-size: 0.82rem; }
+.sched-page .tab-content > .tab-pane.active { display: flex; flex-direction: column; gap: 1rem; }
+
+/* Assign table: teacher avatar (initials), class type, Result badges */
+.sched-person { display: inline-flex; align-items: center; gap: 0.5rem; }
+.sched-avatar {
+    flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; background: var(--sms-primary-xlight); color: var(--sms-primary);
+}
+.sched-type { font-size: 0.74rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sms-text-muted); white-space: nowrap; }
+.sched-assign-table td { vertical-align: middle; }
+/* On small screens these tables scroll sideways instead of breaking names letter by letter. */
+@media (max-width: 991.98px) {
+    #schedRows { min-width: 58rem; }
+    #schedRoster { min-width: 46rem; }
+}
+.sched-check-badge.is-none { background: var(--sms-surface-muted); color: var(--sms-text-muted); }
+
+/* No Conflict / Critical / Warning cards under the table */
+.sched-sum-card {
+    background: var(--sms-surface-solid); border: 1px solid var(--sms-border); border-radius: var(--sms-radius, 12px); padding: 1rem; height: 100%;
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.15rem;
+}
+.sched-sum-icon { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 0.3rem; }
+.sched-sum-card strong { font-size: 1.5rem; line-height: 1.1; }
+.sched-sum-card > span:last-child { font-size: 0.82rem; color: var(--sms-text-muted); }
+.sched-sum-card.is-ok .sched-sum-icon { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+.sched-sum-card.is-hard .sched-sum-icon { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
+.sched-sum-card.is-soft .sched-sum-icon { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+[data-theme="dark"] .sched-sum-card.is-ok .sched-sum-icon { color: #4ade80; }
+[data-theme="dark"] .sched-sum-card.is-hard .sched-sum-icon { color: #f87171; }
+[data-theme="dark"] .sched-sum-card.is-soft .sched-sum-icon { color: #fbbf24; }
+.sched-mini-stat.is-hard .ti { color: var(--sms-danger); background: rgba(220, 38, 38, 0.12); }
+.sched-mini-stat span small { font-size: 0.7rem; }
+
+/* View Students: Regular / Irregular */
+.sched-type-badge { display: inline-block; border-radius: 999px; padding: 0.12rem 0.6rem; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.sched-type-badge.is-regular { background: var(--sms-primary-xlight); color: var(--sms-primary); }
+.sched-type-badge.is-irregular { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
+[data-theme="dark"] .sched-type-badge.is-irregular { color: #c4b5fd; }
+#schedRoster td { vertical-align: middle; }
+/* components.css caps form modals at 480px: the student's week needs the width. */
+#schedStudentModal .modal-dialog { width: min(1000px, calc(100vw - 2rem)); max-width: 1000px; }

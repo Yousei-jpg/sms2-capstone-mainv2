@@ -367,7 +367,10 @@ function schedDbSectionRows(): array
         foreach (schedDbRows(
             "SELECT sec.code, p.code AS program, sec.year_level, sec.expected_students, staff.full_name AS assigned_to,
                     sub.status, sub.submitted_at, reviewer.full_name AS reviewed_by, sub.reviewed_at,
-                    sub.review_comment, sub.return_reason
+                    sub.review_comment, sub.return_reason,
+                    (SELECT MAX(e.updated_at) FROM scheduling_schedule_entries e
+                       JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+                      WHERE ss.section_id = sec.id AND e.schedule_id = ?) AS rows_updated_at
                FROM scheduling_sections sec
                JOIN scheduling_programs p ON p.id = sec.program_id
                LEFT JOIN users staff ON staff.id = sec.assigned_staff_id
@@ -375,8 +378,10 @@ function schedDbSectionRows(): array
                LEFT JOIN users reviewer ON reviewer.id = sub.reviewed_by
               WHERE sec.term_id = ?
               ORDER BY sec.id",
-            [schedDbScheduleId(), schedDbTermId()]
+            [schedDbScheduleId(), schedDbScheduleId(), schedDbTermId()]
         ) as $s) {
+            // Last change: the latest of the rows, the submission and the review (null without rows).
+            $times = array_filter([$s['rows_updated_at'], $s['submitted_at'], $s['reviewed_at']], static fn($t): bool => $t !== null);
             $out[(string) $s['code']] = [
                 'program' => (string) $s['program'],
                 'year_level' => (int) $s['year_level'],
@@ -392,6 +397,7 @@ function schedDbSectionRows(): array
                 'reviewed_at' => schedDbMinute($s['reviewed_at']),
                 'review_comment' => $s['review_comment'] === null ? null : (string) $s['review_comment'],
                 'return_reason' => $s['return_reason'] === null ? null : (string) $s['return_reason'],
+                'updated_at' => $s['rows_updated_at'] === null ? null : schedDbMinute(max($times)),
             ];
         }
         return $out;

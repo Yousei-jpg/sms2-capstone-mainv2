@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=18`, `scheduling.js?v=11`, page scripts `?v=10`).
+  (now `scheduling.css?v=19`, `scheduling.js?v=12`, page scripts `?v=11`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -112,12 +112,14 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   DB queries in the back end (same array keys); **DERIVED** helpers stay.
 - "Today" = 2026-07-20, now = 09:10 (`schedToday()`, `schedNow()`); Staff = Ana Cruz;
   Faculty = teacher id 1, Prof. Mark Villanueva; term AY 2026-2027 1st Sem, not yet published.
-- One consistent slice: 19 sections, 50 rows, 4 special classes (3 submitted + Ana's IT311 draft),
+- One consistent slice: 19 sections (761 students, `schedSectionStudentRows()`: 7 irregular, 2 with a
+  schedule conflict), 50 rows, 4 special classes (3 submitted + Ana's IT311 draft),
   13 teachers, 11 rooms, 17 blocks, 3 leaves (401 Villanueva Wed 26 Aug; 402 Flores Thu 27–Fri 28 Aug,
   1 class covered; 403 Ramos Sat 29 Aug, covered), 6 hard + 4 soft open conflicts, 1 accepted.
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
-  (CLI only; 20 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests).
+  (CLI only; 21 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
+  the section students).
 - Live checks exist twice and must stay identical: P11 (`section-assignment.js` `check()` =
   `schedCheckCandidate()` in `includes/conflict-check.php`, same lines word for word; a one-off parity
   run compared 9,568 candidates), P13 (`schedSpecialClassCheck()` in PHP = `special-class.js`),
@@ -132,6 +134,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   subscription feed endpoint `modules/scheduling/ics.php?t=…` is built (API phase slice 1).
 - "File leave in Faculty Management" (P24) is disabled until the Faculty role can open that module.
 - Leave categories follow the schema enum: sick / official / personal / other.
+- P11 layout (decided 10 Dec 2026, from the user's 5 new mockups): section list first, then one section
+  with the tabs View Assign Table / View Students, for **all roles** (Academic Officer keeps lock, approve,
+  return, Auto-Assign; Admin / Super Admin view only). **No "+ New Assignment"** (the user said leave it out).
+  Students are **sample only** until the Enrollment integration (database mode: `schedSectionStudentRows()`
+  returns null and the tab says so). See the README section "P11 layout".
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 

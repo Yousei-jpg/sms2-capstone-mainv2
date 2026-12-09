@@ -228,14 +228,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=18" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=11" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=19" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=12" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=10" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=11" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -289,6 +289,48 @@ function schedCheckBadge(?array $check, bool $short = false): string
             . ($check['reason'] !== null ? ($short ? 'Soft · reason' : 'Soft · reason given') : ($short ? 'Soft' : 'Soft warning')) . '</span>',
         default => '<span class="sched-check-badge is-ok">' . smsIcon('ti-circle-check', ['aria-hidden' => 'true']) . ($short ? 'OK' : 'No conflict') . '</span>',
     };
+}
+
+/**
+ * P11 Result column: No Conflict / Warning / Critical (soft / hard) with the reason under it,
+ * or Not scheduled. section-assignment.js draws the same after a change.
+ */
+function schedResultBadge(?array $check): string
+{
+    if ($check === null) {
+        return '<span class="sched-check-badge is-none">Not scheduled</span>';
+    }
+    [$cls, $icon, $label] = match ($check['status']) {
+        'hard' => ['is-hard', 'ti-circle-x', 'Critical'],
+        'soft' => ['is-soft', 'ti-alert-triangle', 'Warning'],
+        default => ['is-ok', 'ti-circle-check', 'No Conflict'],
+    };
+    $html = '<span class="sched-check-badge ' . $cls . '">' . smsIcon($icon, ['aria-hidden' => 'true']) . $label . '</span>';
+    if ($check['status'] === 'hard' || $check['status'] === 'soft') {
+        $html .= '<small class="d-block sched-check-msg is-' . $check['status'] . '">' . e((string) $check['message'])
+            . ($check['status'] === 'soft' && ($check['reason'] ?? null) !== null ? ' · reason given' : '') . '</small>';
+    }
+    return $html;
+}
+
+/** Initials for a teacher's avatar: 'Engr. Ramon Dela Cruz' => 'RC'. */
+function schedInitials(string $name): string
+{
+    $plain = (string) preg_replace('/^(?:(?:Prof|Dr|Engr|Mr|Mrs|Ms|Atty)\.?\s+)+/i', '', trim($name));
+    $words = preg_split('/\s+/', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    if ($words === []) {
+        return '?';
+    }
+    return mb_strtoupper(mb_substr($words[0], 0, 1) . (count($words) > 1 ? mb_substr((string) end($words), 0, 1) : ''));
+}
+
+/** P11 Type column: Lecture, Lab or PE, from the subject's kind and room type. */
+function schedClassType(array $subject): string
+{
+    if (($subject['kind'] ?? '') === 'PE') {
+        return 'PE';
+    }
+    return stripos((string) ($subject['room_type'] ?? ''), 'lab') !== false ? 'Lab' : 'Lecture';
 }
 
 /** 'Today 8:24 AM', or 'Sat, 18 Jul 4:10 PM'. */

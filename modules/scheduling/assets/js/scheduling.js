@@ -177,7 +177,8 @@
 
     // Select filters: <div data-sched-list-filters="#table"> with <select data-filter-key="program">
     // and chip buttons <button data-filter-chip="severity" data-value="hard">; rows carry
-    // data-row-filter and data-<key>="value". A row shows when every filter matches.
+    // data-row-filter and data-<key>="value". An <input data-filter-search> in the bar also
+    // matches the row's data-search text. A row shows when every filter matches.
     document.querySelectorAll('[data-sched-list-filters]').forEach(function (bar) {
         var table = document.querySelector(bar.getAttribute('data-sched-list-filters'));
         if (!table) { return; }
@@ -195,16 +196,19 @@
                     want[fixed.getAttribute('data-filter-fixed')] = fixed.getAttribute('data-value');
                 }
             });
+            var search = bar.querySelector('[data-filter-search]');
+            var q = search ? search.value.trim().toLowerCase() : '';
             table.querySelectorAll('tbody tr[data-row-filter]').forEach(function (row) {
                 var ok = Object.keys(want).every(function (k) {
                     var have = (row.getAttribute('data-' + k) || '').split(' ');
                     return have.indexOf(want[k]) !== -1;
-                });
+                }) && (q === '' || (row.getAttribute('data-search') || '').indexOf(q) !== -1);
                 row.hidden = !ok;
             });
             updateCount(table);
         };
         bar.querySelectorAll('select[data-filter-key]').forEach(function (sel) { sel.addEventListener('change', apply); });
+        bar.querySelectorAll('[data-filter-search]').forEach(function (input) { input.addEventListener('input', apply); });
         var chips = bar.querySelectorAll('[data-filter-chip]');
         chips.forEach(function (chip) {
             chip.addEventListener('click', function () {

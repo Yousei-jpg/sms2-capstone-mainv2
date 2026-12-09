@@ -629,10 +629,109 @@ $assigned = 0;
 foreach (schedAbsences() as $a) { foreach ($a['classes'] as $c) { if ($c['substitute_id'] !== null) { $assigned++; } } }
 if ($duties !== $assigned) { $err('Substitute duties do not add up to the covered classes'); }
 
+// 21. Section Assignment Tool (P11): "Last Updated" of each section and the class lists (View Students).
+$withRows = array_flip(array_column($rows, 'section'));
+foreach ($sections as $code => $s) {
+    $u = $s['updated_at'];
+    if (($u === null) !== !isset($withRows[$code])) {
+        $err("Section $code: updated_at must be set exactly when the section has rows");
+    }
+    if ($u !== null && ($u < (string) $s['submitted_at'] || $u < (string) $s['reviewed_at'] || $u > substr(schedNow(), 0, 16))) {
+        $err("Section $code: updated_at must come after the submission and review, and not after now");
+    }
+}
+$rosters = schedSectionStudentRows() ?? [];
+if (array_keys($rosters) != array_keys($sections) || array_diff(array_keys($sections), array_keys($rosters))) {
+    $err('Students: every section needs a class list, and only sections of the term');
+}
+$seenNo = [];
+$seenName = [];
+$headcount = [];
+$staffNames = array_filter(array_column($sections, 'assigned_to'));
+$teacherNames = array_column($teachers, 'name');
+$byClass = [];
+foreach ($rows as $r) {
+    $byClass[$r['section'] . '|' . $r['subject']] = $r;
+}
+$anyClash = false;
+foreach ($rosters as $code => $list) {
+    if (!isset($sections[$code])) {
+        continue;
+    }
+    if (count($list) > $sections[$code]['max_students']) {
+        $err("Students: $code has more students than its maximum");
+    }
+    $own = $curriculum[$sections[$code]['program']][$sections[$code]['year_level']] ?? [];
+    foreach ($list as $st) {
+        if (!preg_match('/^\d{9}$/', $st['student_no']) || isset($seenNo[$st['student_no']])) {
+            $err("Students: student number {$st['student_no']} must be 9 digits and used once");
+        }
+        if (isset($seenName[$st['name']]) || in_array($st['name'], $staffNames, true)) {
+            $err("Students: the name {$st['name']} is used twice, or is a Staff member's");
+        }
+        foreach ($teacherNames as $tn) {
+            if ($tn === $st['name'] || str_ends_with($tn, ' ' . $st['name'])) {
+                $err("Students: {$st['name']} has a teacher's name");
+            }
+        }
+        $seenNo[$st['student_no']] = true;
+        $seenName[$st['name']] = true;
+        $subs = array_column($st['takes'], 1);
+        if (count($subs) !== count(array_unique($subs))) {
+            $err("Students: {$st['name']} takes a subject twice");
+        }
+        foreach ($st['takes'] as [$sec, $sub]) {
+            $cur = isset($sections[$sec]) ? ($curriculum[$sections[$sec]['program']][$sections[$sec]['year_level']] ?? []) : [];
+            if (!in_array($sub, $cur, true)) {
+                $err("Students: {$st['name']} takes $sub in $sec, which that section does not have");
+            }
+            $headcount[$sec . '|' . $sub] = ($headcount[$sec . '|' . $sub] ?? 0) + 1;
+        }
+        $elsewhere = array_filter($st['takes'], static fn(array $t): bool => $t[0] !== $code);
+        if ($st['type'] === 'regular' && ($elsewhere || $subs !== $own)) {
+            $err("Students: regular student {$st['name']} must take every subject of $code, in $code");
+        }
+        if ($st['type'] === 'irregular' && !$elsewhere) {
+            $err("Students: irregular student {$st['name']} takes no class in another section");
+        }
+    }
+    // The schedule check of each student, worked out again here from the rows.
+    foreach (schedSectionRoster($code)['students'] as $st) {
+        $mine = [];
+        foreach ($st['classes'] as $c) {
+            $mine[] = $byClass[$c['section'] . '|' . $c['subject']] ?? null;
+        }
+        $pairs = [];
+        foreach ($mine as $i => $a) {
+            foreach ($mine as $j => $b) {
+                if ($j > $i && $a && $b && array_intersect($a['days'], $b['days'])
+                    && schedMinutes($a['start']) < schedMinutes($b['end']) && schedMinutes($b['start']) < schedMinutes($a['end'])) {
+                    $pairs[] = [$i, $j];
+                }
+            }
+        }
+        $unscheduled = count(array_filter($mine, static fn(?array $r): bool => $r === null));
+        $want = $pairs ? 'conflict' : ($unscheduled ? 'pending' : 'ok');
+        if ($pairs !== $st['clashes'] || $unscheduled !== $st['unscheduled'] || $want !== $st['check']) {
+            $err("Students: the schedule check of {$st['name']} ($code) is wrong");
+        }
+        $anyClash = $anyClash || $pairs !== [];
+    }
+}
+// Every class fits its room: the section's own students plus those who take it from another section.
+foreach ($headcount as $key => $n) {
+    $r = $byClass[$key] ?? null;
+    if ($r !== null && $n > (schedRoomByCode($r['room'])['capacity'] ?? 0)) {
+        $err("Students: {$r['section']} {$r['subject']} has $n students for {$r['room']}");
+    }
+}
+if (!$anyClash) {
+    $err('Students: no student has a clash, so the View Students check is never shown');
+}
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);
 }
 $n = schedConflictCounts();
-printf("Sample data is consistent: %d rows, %d sections, %d submitted special classes, %d hard / %d soft open conflicts, %d accepted.\n",
-    count($rows), count($sections), count($specials), $n['hard'], $n['soft'], $n['accepted']);
+printf("Sample data is consistent: %d rows, %d sections, %d students, %d submitted special classes, %d hard / %d soft open conflicts, %d accepted.\n",
+    count($rows), count($sections), count($seenNo), count($specials), $n['hard'], $n['soft'], $n['accepted']);

@@ -27,7 +27,7 @@ Next: the back end (below), then the API connections.
 | `pages/academic-term-setup.php` | P03 Academic Term Setup |
 | `pages/time-block-customizer.php` | P08 Time Block Customizer |
 | `pages/room-management.php` | P09 Room Management |
-| `pages/section-assignment-tool.php` | P11 Section Assignment Tool (Staff view, officer view, edit / submit / return / Auto-Assign proposal modals) |
+| `pages/section-assignment-tool.php` | P11 Section Assignment Tool: the section list, then one section with the tabs View Assign Table / View Students (edit / submit / return / student / Auto-Assign proposal modals) |
 | `pages/teacher-schedule-mapping.php` | P12 Teacher Schedule Mapping (load bars, weekly grid over availability, unassigned rows) |
 | `pages/conflict-checker.php` | P15 Conflict Checker (counters, filters, Resolve and Accept modals, Export CSV) |
 | `pages/room-availability-checker.php` | P16 Room Availability Checker (search, free rooms, room day view) |
@@ -112,8 +112,9 @@ The sidebar menu per role is `$MODULES['scheduling']['role_groups']` in `config/
   Pages that save already (step 3, see the last section) print `schedFormMode('Preview only: …')`, which
   is the preview attribute with the sample and `data-sched-post` with the database.
 * Modal forms that never leave the page carry `data-no-loader` so the site loader does not appear.
-* On P11 a saved row changes **on the page only** (table, chips, Submit button) so the whole flow can be
-  tried; nothing is stored.
+* On P11 a saved row changes **on the page only** (table, summary cards, Submit button) so the whole flow
+  can be tried; nothing is stored. Save Draft exists only with the sample: with the database every
+  "Save Now" in Edit Assignment is already stored, so the section is always a saved draft.
 * Links to pages that are not built yet are plain grey text (`schedPageLink()`); they become links when
   the slug is added to `SCHED_BUILT_PAGES` in `includes/scheduling.php`.
 * "Today" is `schedToday()` (20 Jul 2026, the mockups' date); the signed-in Staff member is
@@ -139,6 +140,11 @@ conflicts and 4 soft warnings in `schedConflictRows()` are real clashes between 
 "suggested fix", Auto-Assign proposal row and submitted special class passes the same rules, and no clash is
 missing. Every substitute is free at that time, and the exam timetable has no section, room or proctor
 clash. `php modules/scheduling/tools/check-sample-data.php` checks all of that; CI runs it on every push.
+
+The sections also have their students (`schedSectionStudentRows()`, 761 in all, P11 View Students):
+regular students take every subject of their section there; 7 irregular students take one or two
+classes in another section, and 2 of them have a schedule conflict (two classes at the same time). The
+checker proves each class has room for its students and recomputes every student's schedule check.
 
 Every count on every page is worked out from that sample (section totals, progress by program, the
 Approval Queue tabs, the 5 publish checks), so the Overview, the queue and the publish checklist always
@@ -302,7 +308,8 @@ Notes on the seventh slice:
 | `schedTimeBlockRows()` | `scheduling_time_blocks` + `scheduling_time_block_days` |
 | `schedRoomRows()`, `schedRoomTypes()`, `schedBuildings()` | `scheduling_rooms`, `scheduling_room_types`, `scheduling_buildings` |
 | `schedPrograms()`, `schedSubjects()`, `schedCurriculum()` | `scheduling_programs`, `scheduling_subjects` (+ `kind`, `room_type_id`, change 15–16), the subjects of the term's sections (`scheduling_section_subjects`; later the Curriculum module) |
-| `schedSectionRows()` | `scheduling_sections` (+ `assigned_staff_id`, change 18) + `scheduling_section_submissions` of the working version |
+| `schedSectionRows()` | `scheduling_sections` (+ `assigned_staff_id`, change 18) + `scheduling_section_submissions` of the working version; `updated_at` = the latest of the rows' `updated_at`, the submission and the review (null while the section has no row) |
+| `schedSectionStudentRows()` | **No database version yet**: the roster belongs to the Enrollment module (integration phase). In database mode it returns null and P11 View Students says the list comes from Enrollment once connected; the Students column shows "— / max" |
 | `schedTeacherRows()` | `scheduling_faculty` (+ `title`, change 17), `scheduling_faculty_qualifications`, `scheduling_availability_slots`, `scheduling_v_faculty_load` |
 | `schedScheduleRowsSource()` | `scheduling_schedule_entries` + `scheduling_schedule_entry_meetings` |
 | `schedConflictRows()`, `schedConflictTypes()`, `schedLastConflictCheck()` | `scheduling_conflicts`, `scheduling_conflict_types`, `scheduling_schedules.last_conflict_check_at` (change 19) |
@@ -870,3 +877,35 @@ dates, no repeat, a moved date and a published schedule; one worker pass that se
 makes) and extends 2 (P03 Open Term and P14 Publish Exams wait for e-mail). To see an e-mail on your own
 computer, point System Settings at a local SMTP catcher (for example smtp4dev or Mailpit on
 `localhost:25`, encryption none) instead of a real mail server.
+
+## P11 layout (10 Dec 2026)
+
+P11 was redone after the user's new mockups (5 screens), for **every role** (decided 10 Dec 2026):
+
+- **No `?section`: the section list** "Recently Created / Uploaded Sections": search, filters Program /
+  Year Level / Semester / Academic Year / Status (+ Encoder for everyone but Staff), and per section the
+  code, program, year, semester, students (enrolled / max), encoder, status (+ "N critical"), last
+  updated (`updated_at`, newest first) and the actions view (eye) and edit (pen, only if the user may
+  change it). The Academic Officer keeps the counters, the selection and Auto-Assign with its proposal.
+  There is no "+ New Assignment" button (the user chose to leave it out: sections come from the Registrar).
+- **`?section=CODE`: one section.** A header strip (Section, Program, Year Level, Students, Subjects
+  Assigned, Term, + Encoder and Status), then two tabs (`?tab=students` opens the second):
+  - *View Assign Table*: Subject, Teacher (initials avatar), Room, Day, Time, Type (Lecture / Lab / PE),
+    Result (No Conflict / Warning / Critical with the reason: `schedResultBadge()`), pen; under it the
+    No Conflict / Critical / Warning cards, then Save Draft (sample only) and Submit for Review for Staff,
+    or View conflicts / Return to Staff / Approve Section for the Academic Officer. Admin and Super Admin
+    view only.
+  - *View Students*: Students, Room Capacity (the smallest room the section uses), Regular, Irregular,
+    Capacity Used; the roster (search, Type, Schedule Check, Export CSV) from `schedSectionRoster()`; the
+    eye opens the student's classes, the calendar their week (a red border = two classes at the same time).
+- **Edit Assignment** now has a Subject select (switch subject without closing), shows "Old → New"
+  teacher with load and availability, and the same 5 live-check lines as before (the check itself did not
+  change; it is still word for word `schedCheckCandidate()`). `&edit=1` opens the first row that needs work.
+- **Submit for Review** lists clean rows, soft warnings and hard conflicts and asks a reason only for a
+  soft warning that has none yet.
+
+`tools/check-sample-data.php` check 21 covers the students: `updated_at` set exactly when the section has
+rows and not before its submission or review; enrolled ≤ max; unique 9-digit student numbers and names;
+each class taken is in that section's curriculum; regular students take the whole curriculum at home,
+irregular ones at least one class elsewhere; every schedule check recomputed; no class over its room's
+capacity; at least one clash shown.

@@ -1,10 +1,13 @@
-/* SMS 2 - Section Assignment Tool.
- * The live conflict check runs here on the rows the page prints. With the sample
+/* SMS 2 - Section Assignment Tool (P11).
+ * The list: the officer's Auto-Assign picks and the row links.
+ * One section: the live conflict check runs here on the rows the page prints. With the sample
  * data the forms are previews; with the database (forms marked data-sched-post) they
  * post, and the server runs the same check again with the version locked
  * (schedCheckCandidate() in includes/conflict-check.php: keep the two the same).
  * With the database the Edit Assignment check also asks the server (live-check.php,
- * schedLiveRowCheck()): its lines, on the schedule as saved now, replace the page's own. */
+ * schedLiveRowCheck()): its lines, on the schedule as saved now, replace the page's own.
+ * View Students: each student's classes and week; the clashes come worked out from
+ * schedSectionRoster() in includes/page-data.php. */
 (function () {
     'use strict';
 
@@ -13,11 +16,14 @@
         if (!el) { return null; }
         try { return JSON.parse(el.textContent); } catch (e) { return null; }
     };
+    var toast = window.schedToast || function () {};
+
+    listFeatures();
+
     var section = read('schedSectionData');
     var live = read('schedLiveData');
     if (!section || !live) { return; }
 
-    var toast = window.schedToast || function () {};
     var mode = (document.querySelector('[data-sched-mode]') || {}).getAttribute ? document.querySelector('[data-sched-mode]').getAttribute('data-sched-mode') : 'staff';
     var DAY_SHORT = { 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat', 7: 'Sun' };
     var DAY_NAME = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' };
@@ -56,13 +62,24 @@
         return a.days.some(function (d) { return b.days.indexOf(d) !== -1; }) && mins(a.start) < mins(b.end) && mins(b.start) < mins(a.end);
     };
     var icon = function (name) { return '<i class="ti ti-' + name + '" aria-hidden="true"></i>'; };
-    var badge = function (check, short) {
-        if (!check) { return '<span class="badge-sms badge-sms--muted">Not scheduled</span>'; }
-        if (check.status === 'hard') { return '<span class="sched-check-badge is-hard">' + icon('circle-x') + (short ? 'Hard' : 'Hard conflict') + '</span>'; }
-        if (check.status === 'soft') {
-            return '<span class="sched-check-badge is-soft">' + icon('alert-triangle') + (check.reason ? (short ? 'Soft · reason' : 'Soft · reason given') : (short ? 'Soft' : 'Soft warning')) + '</span>';
+    // Result column: schedResultBadge() in includes/scheduling.php draws the same.
+    var result = function (check) {
+        if (!check) { return '<span class="sched-check-badge is-none">Not scheduled</span>'; }
+        var m = { hard: ['is-hard', 'circle-x', 'Critical'], soft: ['is-soft', 'alert-triangle', 'Warning'] }[check.status] || ['is-ok', 'circle-check', 'No Conflict'];
+        var html = '<span class="sched-check-badge ' + m[0] + '">' + icon(m[1]) + m[2] + '</span>';
+        if (check.status === 'hard' || check.status === 'soft') {
+            html += '<small class="d-block sched-check-msg is-' + check.status + '">' + esc(check.message) + (check.status === 'soft' && check.reason ? ' · reason given' : '') + '</small>';
         }
-        return '<span class="sched-check-badge is-ok">' + icon('circle-check') + (short ? 'OK' : 'No conflict') + '</span>';
+        return html;
+    };
+    // Teacher avatar: schedInitials() in includes/scheduling.php ('Engr. Ramon Dela Cruz' => 'RC').
+    var initials = function (name) {
+        var words = String(name).trim().replace(/^(?:(?:Prof|Dr|Engr|Mr|Mrs|Ms|Atty)\.?\s+)+/i, '').split(/\s+/).filter(Boolean);
+        if (!words.length) { return '?'; }
+        return (words[0].charAt(0) + (words.length > 1 ? words[words.length - 1].charAt(0) : '')).toUpperCase();
+    };
+    var person = function (name) {
+        return '<span class="sched-person"><span class="sched-avatar" aria-hidden="true">' + esc(initials(name)) + '</span>' + esc(name) + '</span>';
     };
 
     // ------------------------------------------------------------ the live check
@@ -133,36 +150,38 @@
         return { status: 'ok', message: 'No conflict' };
     };
 
-    // ------------------------------------------------------------ table, chips, submit button
-    function ticked(code) {
-        var box = document.querySelector('[data-subject-tick="' + code + '"]');
-        return !box || box.checked;
-    }
+    // ------------------------------------------------------------ counts, table, submit button
+    /** Rows of the section: clean (no conflict), soft (every warning), hard; needReason = soft rows without a reason. */
     function stats() {
-        var s = { subjects: 0, units: 0, filled: 0, clean: 0, soft: 0, hard: 0 };
+        var s = { subjects: 0, units: 0, filled: 0, clean: 0, soft: 0, hard: 0, needReason: 0 };
         section.subjects.forEach(function (sub) {
-            if (!ticked(sub.code)) { return; }
             s.subjects++;
             s.units += sub.units;
             if (!sub.row) { return; }
             s.filled++;
             var c = sub.row.check;
-            if (c.status === 'hard') { s.hard++; } else if (c.status === 'soft' && !c.reason) { s.soft++; } else { s.clean++; }
+            if (c.status === 'hard') {
+                s.hard++;
+            } else if (c.status === 'soft') {
+                s.soft++;
+                if (!c.reason) { s.needReason++; }
+            } else {
+                s.clean++;
+            }
         });
         return s;
     }
     function refreshSummary() {
         var s = stats();
-        var set = function (sel, v) { var el = document.querySelector(sel); if (el) { el.textContent = v; } };
-        set('[data-total-subjects]', s.subjects);
-        set('[data-total-units]', s.units);
-        set('[data-chip="clean"]', s.clean + ' clean');
-        set('[data-chip="soft"]', s.soft + ' soft');
-        set('[data-chip="hard"]', s.hard + ' hard');
+        var set = function (key, v) { document.querySelectorAll('[data-sum="' + key + '"]').forEach(function (el) { el.textContent = v; }); };
+        set('filled', s.filled);
+        set('ok', s.clean);
+        set('soft', s.soft);
+        set('hard', s.hard);
         var btn = document.querySelector('[data-submit-review]');
         if (btn) {
             btn.disabled = !(s.subjects > 0 && s.filled === s.subjects && s.hard === 0);
-            btn.title = btn.disabled ? 'Every subject needs a teacher, room and time, with no hard conflicts' : '';
+            btn.title = btn.disabled ? 'Every subject needs a teacher, room and time, with no critical conflict' : '';
         }
     }
     function renderRow(sub) {
@@ -173,31 +192,20 @@
         var b = r ? blockByLabel[r.block] : null;
         var cell = function (name, html) { var td = tr.querySelector('[data-cell="' + name + '"]'); if (td) { td.innerHTML = html; } };
         var dash = '<span class="text-muted">—</span>';
-        cell('teacher', r ? esc(teacherById[r.teacher_id].name) : dash);
+        cell('teacher', r ? person(teacherById[r.teacher_id].name) : dash);
         cell('room', r ? esc(r.room) : dash);
         cell('days', r ? esc(daysShort(b.days)) : dash);
         cell('time', r ? esc(range(b.start, b.end)) : dash);
-        cell('roomtime', r ? esc(r.room) + '<small class="d-block text-muted text-nowrap">' + esc(daysShort(b.days) + ' ' + range(b.start, b.end)) + '</small>' : dash);
-        if (mode === 'staff') {
-            cell('check', badge(c, false) + (c && c.status !== 'ok' ? '<small class="d-block sched-check-msg is-' + c.status + '">' + esc(c.message) + '</small>' : ''));
-        } else {
-            cell('check', badge(c, true));
-        }
+        cell('check', result(c));
         tr.classList.toggle('sched-row-hard', !!c && c.status === 'hard');
         tr.classList.toggle('sched-row-soft', !!c && c.status === 'soft' && !c.reason);
         var pen = tr.querySelector('[data-edit-subject]');
-        if (pen) { pen.innerHTML = icon(r ? 'edit' : 'plus'); pen.setAttribute('aria-label', (r ? 'Edit ' : 'Assign ') + sub.code); }
-        var box = document.querySelector('[data-subject-tick="' + sub.code + '"]');
-        if (box && section.canEdit) { box.disabled = !!r; }
+        if (pen) {
+            pen.innerHTML = icon(r ? 'pencil' : 'plus');
+            pen.setAttribute('aria-label', (r ? 'Edit ' : 'Assign ') + sub.code);
+            pen.title = r ? 'Edit assignment' : 'Assign teacher, room and time';
+        }
     }
-
-    document.querySelectorAll('[data-subject-tick]').forEach(function (box) {
-        box.addEventListener('change', function () {
-            var tr = document.querySelector('[data-subject-row="' + box.getAttribute('data-subject-tick') + '"]');
-            if (tr) { tr.hidden = !box.checked; }
-            refreshSummary();
-        });
-    });
 
     // ------------------------------------------------------------ edit modal
     var modalEl = document.getElementById('schedEditModal');
@@ -206,6 +214,7 @@
     var list = modalEl ? modalEl.querySelector('[data-live-check]') : null;
     var save = modalEl ? modalEl.querySelector('[data-edit-save]') : null;
     var reasonWrap = modalEl ? modalEl.querySelector('[data-soft-reason-wrap]') : null;
+    var subjectSel = modalEl ? modalEl.querySelector('[data-edit-subject-select]') : null;
     var iconFor = { ok: 'circle-check', soft: 'alert-triangle', hard: 'circle-x', info: 'info-circle' };
     // Database: the server's answer for the choice srv.key (null while it is asked); shown = what the list shows.
     var askServer = live.checkUrl && window.schedServerCheck ? window.schedServerCheck : null;
@@ -228,12 +237,24 @@
         sel.value = value == null ? '' : String(value);
     }
 
+    // Subject: the subjects of the section that can be edited; another one opens its row.
+    if (subjectSel) {
+        section.subjects.forEach(function (s) {
+            if (!s.editable) { return; }
+            var o = document.createElement('option');
+            o.value = s.code;
+            o.textContent = s.code + ' · ' + s.name + ' (' + s.units + ' units)';
+            subjectSel.appendChild(o);
+        });
+        subjectSel.addEventListener('change', function () { openEditor(subjectSel.value); });
+    }
+
     function openEditor(code) {
         current = byCode[code];
         if (!current || !form) { return; }
         var r = current.row;
         modalEl.querySelector('[data-edit-title]').textContent = r ? 'Edit Assignment' : 'Add Assignment';
-        modalEl.querySelector('[data-edit-subject-label]').value = current.code + ' · ' + current.name + ' (' + current.units + ' units)';
+        if (subjectSel) { subjectSel.value = current.code; }
         modalEl.querySelector('[data-edit-subject-code]').value = current.code;
 
         var teachers = live.teachers.filter(function (t) { return t.subjects.indexOf(current.code) !== -1; })
@@ -272,7 +293,12 @@
         var t = teacherById[tId];
         var tNote = modalEl.querySelector('[data-teacher-note]');
         tNote.className = 'form-text ' + (t ? (t.load > t.max ? 'text-danger' : 'text-success') : '');
-        tNote.textContent = t ? 'Load ' + t.load + ' / ' + t.max + ' units · ' + t.note : 'Only teachers qualified for ' + current.code + ' are listed.';
+        // A new teacher for a saved row: show who it was (Ms. Joy Aquino → Engr. Ramon Dela Cruz).
+        var was = t && current.row && current.row.teacher_id !== t.id ? teacherById[current.row.teacher_id] : null;
+        tNote.innerHTML = t
+            ? (was ? '<span class="d-block text-body">' + esc(was.name) + ' → <strong>' + esc(t.name) + '</strong></span>' : '')
+                + esc('Load ' + t.load + ' / ' + t.max + ' units · ' + t.note)
+            : esc('Only teachers qualified for ' + current.code + ' are listed.');
 
         var room = roomByCode[form.room.value];
         modalEl.querySelector('[data-room-note]').textContent = room ? (room.capacity >= section.max ? 'Fits ' + section.max + ' students' : room.capacity + ' seats for ' + section.max + ' students') + ' ·' : 'Rooms of type ' + current.roomType + ' with ' + section.max + '+ seats ·';
@@ -321,7 +347,7 @@
         }).join('');
         var w = worst(lines);
         save.disabled = w.status === 'hard';
-        save.title = w.status === 'hard' ? 'Fix the hard conflict first' : '';
+        save.title = w.status === 'hard' ? 'Fix the critical conflict first' : '';
         reasonWrap.hidden = w.status !== 'soft';
         form.reason.required = w.status === 'soft';
         shown = { key: key, status: w.status };
@@ -344,17 +370,19 @@
         }, 150);
     }
 
+    /** Under the form: the time and room of the saved row when they change, and what was wrong with it. */
     function changeNote(cand) {
         var el = modalEl.querySelector('[data-change-note]');
         var r = current.row;
         if (!r || !cand) { el.hidden = true; return; }
         var parts = [];
-        if (cand.teacher_id !== r.teacher_id) { parts.push('<s>' + esc(teacherById[r.teacher_id].name) + '</s>'); }
         if (cand.block !== r.block) { var ob = blockByLabel[r.block]; parts.push('<s>' + esc(daysShort(ob.days) + ' ' + range(ob.start, ob.end)) + '</s>'); }
         if (cand.room !== r.room) { parts.push('<s>' + esc(r.room) + '</s>'); }
-        if (!parts.length) { el.hidden = true; return; }
-        var why = r.check && r.check.status !== 'ok' ? ' — ' + (r.check.status === 'hard' ? 'hard conflict: ' : 'soft warning: ') + esc(r.check.message) : '';
-        el.innerHTML = 'Was: ' + parts.join(', ') + why + '.';
+        var changed = parts.length > 0 || cand.teacher_id !== r.teacher_id;
+        var why = r.check && (r.check.status === 'hard' || r.check.status === 'soft')
+            ? (r.check.status === 'hard' ? 'critical conflict: ' : 'warning: ') + esc(r.check.message) : '';
+        if (!changed || (!parts.length && !why)) { el.hidden = true; return; }
+        el.innerHTML = parts.length ? 'Was: ' + parts.join(', ') + (why ? ' — ' + why : '') + '.' : 'The saved row has a ' + why + '.';
         el.hidden = false;
     }
 
@@ -416,13 +444,16 @@
             var wrap = submitModal.querySelector('[data-submit-reasons]');
             wrap.innerHTML = '';
             section.subjects.forEach(function (sub) {
-                if (!ticked(sub.code) || !sub.row || sub.row.check.status !== 'soft' || sub.row.check.reason) { return; }
+                if (!sub.row || sub.row.check.status !== 'soft' || sub.row.check.reason) { return; }
                 var id = 'reason-' + sub.code;
                 wrap.insertAdjacentHTML('beforeend',
                     '<div class="mb-3"><label class="form-label" for="' + id + '">Reason for the soft warning on ' + esc(sub.code) + ' <span class="text-danger">*</span></label>' +
                     '<div class="form-text mt-0 mb-1">' + esc(sub.row.check.message) + '</div>' +
-                    '<textarea class="form-control" id="' + id + '" name="reason[' + esc(sub.code) + ']" rows="2" maxlength="300" required></textarea></div>');
+                    '<textarea class="form-control" id="' + id + '" name="reason[' + esc(sub.code) + ']" rows="3" maxlength="300" required></textarea></div>');
             });
+            if (s.soft > 0 && s.needReason === 0) {
+                wrap.insertAdjacentHTML('beforeend', '<p class="small text-muted">Every soft warning already has a reason, given when the row was saved.</p>');
+            }
             window.bootstrap.Modal.getOrCreateInstance(submitModal).show();
         });
         submitForm.addEventListener('submit', function (ev) {
@@ -434,7 +465,7 @@
         });
     }
 
-    // ------------------------------------------------------------ officer: lock, select, row links
+    // ------------------------------------------------------------ officer: lock toggles
     document.querySelectorAll('[data-lock-toggle]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var on = btn.getAttribute('aria-pressed') !== 'true';
@@ -461,52 +492,181 @@
             var last = tr.lastElementChild;
             if (!last.querySelector('[data-edit-subject]')) {
                 var code = tr.getAttribute('data-subject-row');
-                last.innerHTML = '<button type="button" class="sched-icon-btn" data-edit-subject="' + esc(code) + '" aria-label="Edit ' + esc(code) + '" title="Edit assignment" hidden>' + icon('edit') + '</button>';
+                last.innerHTML = '<button type="button" class="sched-icon-btn" data-edit-subject="' + esc(code) + '" aria-label="Edit ' + esc(code) + '" title="Edit assignment" hidden>' + icon('pencil') + '</button>';
                 last.querySelector('button').addEventListener('click', function () { openEditor(code); });
             }
         });
     }
 
-    var selCount = document.querySelector('[data-selected-count]');
-    var autoBtn = document.querySelector('[data-auto-assign]');
-    var picks = document.querySelectorAll('[data-select-section]');
-    var refreshPicks = function () {
-        var n = Array.prototype.filter.call(picks, function (c) { return c.checked; }).length;
-        if (selCount) { selCount.textContent = n + ' selected'; }
-        if (autoBtn) { autoBtn.disabled = n === 0; }
+    // ------------------------------------------------------------ tabs, and the pen of the list (&edit=1)
+    var setParam = function (name, value) {
+        if (!window.history || !window.history.replaceState || !window.URL) { return; }
+        var u = new URL(window.location.href);
+        if (value === null) { u.searchParams.delete(name); } else { u.searchParams.set(name, value); }
+        window.history.replaceState(null, '', u.toString());
     };
-    picks.forEach(function (c) {
-        c.addEventListener('change', refreshPicks);
-        c.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    document.querySelectorAll('[data-tab]').forEach(function (btn) {
+        btn.addEventListener('shown.bs.tab', function () {
+            setParam('tab', btn.getAttribute('data-tab') === 'students' ? 'students' : null);
+        });
     });
-    var autoForm = document.getElementById('schedAutoAssignForm');
-    if (autoBtn) {
-        autoBtn.addEventListener('click', function () {
-            var n = Array.prototype.filter.call(picks, function (c) { return c.checked; }).length;
-            if (autoForm) {
-                // Database: post the ticked sections (scheduling.js asks the form's confirm first).
-                autoForm.querySelectorAll('input[name="sections[]"]').forEach(function (i) { i.remove(); });
-                Array.prototype.forEach.call(picks, function (c) {
-                    if (!c.checked) { return; }
-                    var i = document.createElement('input');
-                    i.type = 'hidden';
-                    i.name = 'sections[]';
-                    i.value = c.getAttribute('data-select-section');
-                    autoForm.appendChild(i);
+    if (section.edit && modalEl) {
+        // Opened with the list's pen: start with the first row that needs work.
+        var editable = section.subjects.filter(function (s) { return s.editable; });
+        var todo = editable.filter(function (s) {
+            return !s.row || s.row.check.status === 'hard' || (s.row.check.status === 'soft' && !s.row.check.reason);
+        })[0] || editable[0];
+        setParam('edit', null);
+        if (todo) { openEditor(todo.code); }
+    }
+
+    // ------------------------------------------------------------ View Students: one student's classes and week
+    var roster = read('schedRosterData');
+    var stModal = document.getElementById('schedStudentModal');
+    if (roster && stModal) {
+        var hm = function (m) { return (m < 600 ? '0' : '') + Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + (m % 60); };
+        var classOf = function (k) {
+            var c = roster.classes[k];
+            return { key: k, section: c[0], subject: c[1], name: c[2], days: c[3], start: c[4], end: c[5], room: c[6], teacher: c[7] };
+        };
+        var when = function (c) { return c.days.length ? daysShort(c.days) + ' ' + range(c.start, c.end) : 'no time yet'; };
+        var paneOf = function (v) { return stModal.querySelector('[data-student-pane="' + v + '"]'); };
+        var setView = function (v) {
+            stModal.querySelectorAll('[data-student-switch]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-student-switch') === v ? 'true' : 'false'); });
+            paneOf('list').hidden = v !== 'list';
+            paneOf('week').hidden = v !== 'week';
+        };
+        var weekGrid = function (classes, clash, label) {
+            // Same drawing as schedRenderWeekGrid() in includes/scheduling.php (Mon–Sat, 7:00 AM to at least 6:00 PM).
+            var timed = classes.filter(function (c) { return c.days.length; });
+            var gs = 7 * 60, ge = 18 * 60;
+            timed.forEach(function (c) { ge = Math.max(ge, Math.ceil(mins(c.end) / 60) * 60); });
+            var span = ge - gs;
+            var pct = function (m) { return Math.round((m - gs) / span * 100000) / 1000; };
+            var html = '<div class="sched-week" style="--sched-hours: ' + (span / 60) + '" role="img" aria-label="' + esc(label) + '"><div class="sched-week-times">';
+            for (var m = gs; m < ge; m += 60) { html += '<span style="top: ' + pct(m) + '%">' + esc(fmt(hm(m))) + '</span>'; }
+            html += '</div>';
+            for (var d = 1; d <= 6; d++) {
+                var day = timed.filter(function (c) { return c.days.indexOf(d) !== -1; })
+                    .sort(function (a, b) { return mins(a.start) - mins(b.start); });
+                var lanes = [];
+                var placed = day.map(function (c) {
+                    var lane = 0;
+                    while (lanes[lane] !== undefined && mins(lanes[lane]) > mins(c.start)) { lane++; }
+                    lanes[lane] = c.end;
+                    return { c: c, lane: lane };
                 });
-                if (autoForm.requestSubmit) { autoForm.requestSubmit(); } else { autoForm.submit(); }
-                return;
+                var n = Math.max(1, lanes.length);
+                html += '<div class="sched-week-day"><div class="sched-week-head">' + DAY_SHORT[d] + '</div><div class="sched-week-body">';
+                placed.forEach(function (p) {
+                    var c = p.c;
+                    var top = pct(mins(c.start)), height = Math.round((pct(mins(c.end)) - top) * 1000) / 1000;
+                    html += '<span class="sched-week-class is-' + (clash[c.key] ? 'hard' : 'ok') + (n > 1 ? ' is-narrow' : '') + '" style="top: ' + top + '%; height: ' + height + '%; left: calc(' +
+                        (Math.round(p.lane / n * 100000) / 1000) + '% + 2px); width: calc(' + (Math.round(100 / n * 1000) / 1000) + '% - 4px)" title="' +
+                        esc(c.subject + ' · ' + c.section + ' · ' + (c.room || '') + ' · ' + range(c.start, c.end)) + '"><strong>' + esc(c.subject) + '</strong><span>' + esc(c.section + ' · ' + (c.room || '')) + '</span></span>';
+                });
+                html += '</div></div>';
             }
-            toast('Preview only: the Auto-Assign job for ' + n + ' section' + (n === 1 ? '' : 's') + ' is not started yet. It will run in the background and send a notice when done.');
+            return html + '</div>';
+        };
+        var showStudent = function (i, view) {
+            var st = roster.students[i];   // [student no, name, type, class keys, clashes]
+            if (!st) { return; }
+            var classes = st[3].map(classOf);
+            var clash = {};
+            st[4].forEach(function (p) { clash[classes[p[0]].key] = true; clash[classes[p[1]].key] = true; });
+            stModal.querySelector('[data-student-title]').textContent = st[1];
+            stModal.querySelector('[data-student-sub]').textContent = st[0] + ' · ' + (st[2] === 'irregular' ? 'Irregular' : 'Regular') + ' · ' + roster.code + ' · ' + classes.length + ' subjects';
+            var alerts = st[4].map(function (p) {
+                var a = classes[p[0]], b = classes[p[1]];
+                return '<div class="alert alert-danger sched-alert d-flex gap-2 py-2 mb-2" role="status">' + icon('circle-x') + '<span><strong>Conflict:</strong> ' +
+                    esc(a.subject + ' (' + a.section + ', ' + when(a) + ')') + ' and ' + esc(b.subject + ' (' + b.section + ', ' + when(b) + ')') + ' meet at the same time.</span></div>';
+            });
+            var waiting = classes.filter(function (c) { return !c.days.length; });
+            if (waiting.length) {
+                alerts.push('<div class="alert alert-secondary sched-alert d-flex gap-2 py-2 mb-2" role="status">' + icon('clock') + '<span>' + waiting.length + ' class' + (waiting.length === 1 ? ' has' : 'es have') +
+                    ' no time yet (' + esc(waiting.map(function (c) { return c.subject + ' ' + c.section; }).join(', ')) + '): the check covers the others.</span></div>');
+            }
+            stModal.querySelector('[data-student-alerts]').innerHTML = alerts.join('');
+            var rows = classes.slice().sort(function (a, b) {
+                return (a.days.length ? a.days[0] : 9) - (b.days.length ? b.days[0] : 9) || (a.start || '99').localeCompare(b.start || '99');
+            }).map(function (c) {
+                var dash = '<span class="text-muted">—</span>';
+                return '<tr class="' + (clash[c.key] ? 'sched-row-hard' : '') + '"><td><span class="d-block fw-semibold">' + esc(c.name) + '</span><small class="sched-code text-muted">' + esc(c.subject) + '</small></td>' +
+                    '<td class="sched-code">' + esc(c.section) + (c.section !== roster.code ? ' <span class="sched-type-badge is-irregular">other section</span>' : '') + '</td>' +
+                    '<td class="text-nowrap">' + (c.days.length ? esc(daysShort(c.days)) : dash) + '</td><td class="text-nowrap">' + (c.days.length ? esc(range(c.start, c.end)) : dash) + '</td>' +
+                    '<td>' + (c.room ? esc(c.room) : dash) + '</td><td>' + (c.teacher ? person(c.teacher) : dash) + '</td></tr>';
+            });
+            paneOf('list').innerHTML = '<div class="table-responsive"><table class="table sched-table submodule-table mb-0"><thead><tr><th scope="col">Subject</th><th scope="col">Section</th>' +
+                '<th scope="col">Day</th><th scope="col">Time</th><th scope="col">Room</th><th scope="col">Teacher</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+            paneOf('week').innerHTML = weekGrid(classes, clash, 'Week schedule of ' + st[1]) +
+                '<p class="small text-muted mt-2 mb-0"><span class="sched-avail-key is-class-hard" aria-hidden="true"></span>Red border = a class that meets at the same time as another. The Classes view lists the same classes.</p>';
+            setView(view === 'week' ? 'week' : 'list');
+            window.bootstrap.Modal.getOrCreateInstance(stModal).show();
+        };
+        document.querySelectorAll('[data-student]').forEach(function (btn) {
+            btn.addEventListener('click', function () { showStudent(parseInt(btn.getAttribute('data-student'), 10), btn.getAttribute('data-student-view')); });
+        });
+        stModal.querySelectorAll('[data-student-switch]').forEach(function (b) {
+            b.addEventListener('click', function () { setView(b.getAttribute('data-student-switch')); });
         });
     }
-    document.querySelectorAll('#schedSectionList tbody tr[data-row-filter]').forEach(function (tr) {
-        tr.addEventListener('click', function (ev) {
-            if (ev.target.closest('a, input, button, label')) { return; }
-            var a = tr.querySelector('[data-row-link]');
-            if (a) { window.location.href = a.href; }
+
+    // The conflict note above the class list: show only the students with a conflict.
+    document.querySelectorAll('[data-roster-show]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var sel = document.getElementById('rCheck');
+            if (!sel) { return; }
+            sel.value = btn.getAttribute('data-roster-show');
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            sel.focus();
         });
     });
 
     refreshSummary();
+
+    // ------------------------------------------------------------ the list: Auto-Assign picks (officer) and row links
+    function listFeatures() {
+        var selCount = document.querySelector('[data-selected-count]');
+        var autoBtn = document.querySelector('[data-auto-assign]');
+        var picks = document.querySelectorAll('[data-select-section]');
+        var count = function () { return Array.prototype.filter.call(picks, function (c) { return c.checked; }).length; };
+        var refreshPicks = function () {
+            var n = count();
+            if (selCount) { selCount.textContent = n + ' selected'; }
+            if (autoBtn) { autoBtn.disabled = n === 0; }
+        };
+        picks.forEach(function (c) {
+            c.addEventListener('change', refreshPicks);
+            c.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        });
+        var autoForm = document.getElementById('schedAutoAssignForm');
+        if (autoBtn) {
+            autoBtn.addEventListener('click', function () {
+                var n = count();
+                if (autoForm) {
+                    // Database: post the ticked sections (scheduling.js asks the form's confirm first).
+                    autoForm.querySelectorAll('input[name="sections[]"]').forEach(function (i) { i.remove(); });
+                    Array.prototype.forEach.call(picks, function (c) {
+                        if (!c.checked) { return; }
+                        var i = document.createElement('input');
+                        i.type = 'hidden';
+                        i.name = 'sections[]';
+                        i.value = c.getAttribute('data-select-section');
+                        autoForm.appendChild(i);
+                    });
+                    if (autoForm.requestSubmit) { autoForm.requestSubmit(); } else { autoForm.submit(); }
+                    return;
+                }
+                toast('Preview only: the Auto-Assign job for ' + n + ' section' + (n === 1 ? '' : 's') + ' is not started yet. It will run in the background and send a notice when done.');
+            });
+        }
+        document.querySelectorAll('#schedSectionList tbody tr[data-row-filter]').forEach(function (tr) {
+            tr.addEventListener('click', function (ev) {
+                if (ev.target.closest('a, input, button, label')) { return; }
+                var a = tr.querySelector('[data-row-link]');
+                if (a) { window.location.href = a.href; }
+            });
+        });
+    }
 })();
