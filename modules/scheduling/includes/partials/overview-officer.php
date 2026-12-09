@@ -310,7 +310,7 @@ $waitingSpecial = count(array_filter($items, static fn(array $i): bool => $i['st
                     <?php else: ?>
                         <?php if (!$riskOn): ?><p class="small text-muted">The return-risk model is switched off: items are listed in the order they were sent.</p><?php endif; ?>
                         <div class="table-responsive">
-                            <table class="table table-sm sched-table mb-2">
+                            <table class="table table-sm sched-table sched-ai-first-table mb-2">
                                 <thead><tr><th scope="col">#</th><th scope="col">Waiting item</th><th scope="col">Return risk</th><th scope="col">Main reason</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
                                 <tbody>
                                     <?php foreach ($top as $k => $w): ?>

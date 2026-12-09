@@ -273,7 +273,7 @@ $minRows = SCHED_AI_MIN_ROWS;
                                                 <?php if ($v['status'] === 'active'): ?>
                                                     <?= $statusChip('Active') ?>
                                                 <?php elseif ($v['status'] === 'candidate'): ?>
-                                                    <a class="sched-link text-nowrap" href="#sched-ai-result">Waiting for a decision</a>
+                                                    <a class="sched-link" href="#sched-ai-result">Waiting for a decision</a>
                                                 <?php elseif ($v['status'] === 'previous' && $canEdit): ?>
                                                     <form method="post" novalidate data-no-loader class="d-inline"
                                                           <?= schedFormMode('Preview only: rolling back is saved in the back-end phase and written to the audit log.') ?>>

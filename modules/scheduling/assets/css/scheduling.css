@@ -642,6 +642,9 @@ a.sched-barlist-row:hover .sched-barlist-track > span { background: var(--sms-pr
 
 /* P07 Staff: return-risk reasons keep a readable width (the table scrolls on phones) */
 .sched-risk-why { min-width: 15rem; }
+/* P07 Academic Officer, AI insights: long special class titles wrap, so the Review link stays inside the card */
+.sched-ai-first-table .sched-code { white-space: normal; }
+.sched-ai-first-table .sched-risk-why { min-width: 11rem; }
 
 /* P07 Staff: teacher suggestions */
 .sched-suggest { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
