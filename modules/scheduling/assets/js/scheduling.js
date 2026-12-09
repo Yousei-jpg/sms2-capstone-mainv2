@@ -362,7 +362,8 @@
                 set('danger', 'alert-triangle', 'Block code <strong>' + escapeHtml(dup.label) + '</strong> is already used this term.');
                 return;
             }
-            var dayText = days.length === 1 ? dayNames[days[0]] : 'the chosen days';
+            var dayShort = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            var dayText = days.length === 1 ? dayNames[days[0]] : days.slice().sort().map(function (d) { return dayShort[d]; }).join('/');
             var hours = (e - s) / 60;
             var hoursText = (Math.round(hours * 100) / 100) + ' h';
             if (clash.length) {

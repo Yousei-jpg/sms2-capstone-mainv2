@@ -918,3 +918,12 @@ a.sched-tab { text-decoration: none; }
     .sched-pick-table td:nth-child(3) { white-space: normal !important; }
     .sched-pick-table .badge-sms { white-space: normal; }
 }
+
+/* Time Block Customizer (P08, layout of 10 Dec 2026): days in a box, green chip counts */
+.sched-days-box { display: inline-flex; padding: 0.55rem 0.7rem; border: 1px solid var(--sms-border); border-radius: 10px; background: var(--sms-surface-solid); }
+.sched-pattern-chips .sched-chip-count { color: var(--sms-success); font-weight: 600; }
+.sched-pattern-chips .sched-chip[aria-pressed="true"] .sched-chip-count { color: inherit; }
+#schedBlocks td:nth-child(2), #schedBlocks td:nth-child(3) { white-space: nowrap; }
+@media (max-width: 991.98px) {
+    #schedBlocks { min-width: 40rem; }
+}

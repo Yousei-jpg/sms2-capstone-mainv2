@@ -228,8 +228,8 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=25" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=13" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=26" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=14" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */

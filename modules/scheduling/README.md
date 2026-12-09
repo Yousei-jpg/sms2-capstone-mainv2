@@ -1067,3 +1067,18 @@ Management), and each class gets a substitute or a make-up class (P13).
 with the right hours; each modal list holds every other active teacher once, free or not exactly as
 `schedTeacherFreeOn()` says, free ones first, with the right "qualified"; the suggestions are its first free
 teachers and a covering substitute is free.
+
+## P08 layout (10 Dec 2026)
+
+P08 was rearranged after the user's mockup; the data, the checks and the handlers did not change, and who can
+open it did not change (Super Admin and Admin full, Academic Officer view).
+
+- **Add Time Block** is on top, across the page (Super Admin, Admin): Block Code, Start, End and Use on one
+  line, then Days (in a box) with *Clear* and *Add Time Block* on the right; the live overlap check shows
+  below. Use is now marked required (it always has a value). Start and End stay lists of times (every 30
+  minutes) instead of the mockup's text boxes, so a time cannot be typed wrong.
+- The day-pattern chips (All, Mon/Wed/Fri, Tue/Thu, Sat, Other, counts in green) sit between the form and the
+  table; the table (Code, Days, Time, Length, Use, Status, edit / deactivate, reactivate / delete) takes
+  the full width. The mockup's "Owner" column heading is read as Days; its counts (All 38 …) were
+  examples: the page counts the term's blocks.
+- The overlap message names the days ("No overlap with other Tue/Thu blocks") instead of "the chosen days".
