@@ -11,6 +11,8 @@
  *   3. writes the row (scheduling_schedule_entries + one meeting per day of the block),
  *      adds 1 to the version's data_revision;
  *   4. runs the full conflict check and updates scheduling_conflicts (schedSyncConflicts()).
+ * The Edit Assignment modal asks the server for the same check while the user picks
+ * (live-check.php → schedLiveRowCheck()): steps 1 and 2 without the locks, nothing written.
  */
 declare(strict_types=1);
 
@@ -19,13 +21,13 @@ declare(strict_types=1);
 /**
  * Locks the working version (the open term's newest) and returns its id and status. Every
  * handler of the schedule takes this lock first (then the section's), so two saves cannot
- * deadlock and run one after the other.
+ * deadlock and run one after the other. $lock = false only reads it (the live check).
  */
-function schedLockVersion(): array
+function schedLockVersion(bool $lock = true): array
 {
     schedNeedTerm();
     $id = schedDbScheduleId();
-    $v = $id ? schedDbRow('SELECT id, status, version_no FROM scheduling_schedules WHERE id = ? FOR UPDATE', [$id]) : null;
+    $v = $id ? schedDbRow('SELECT id, status, version_no FROM scheduling_schedules WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''), [$id]) : null;
     if ($v === null) {
         throw new SchedInputError('The open term has no schedule version yet.');
     }
@@ -33,9 +35,9 @@ function schedLockVersion(): array
 }
 
 /** The id of the working version, which must still be a draft (locked by schedLockVersion()). */
-function schedNeedDraftVersion(): int
+function schedNeedDraftVersion(bool $lock = true): int
 {
-    $v = schedLockVersion();
+    $v = schedLockVersion($lock);
     $id = $v['id'];
     if ($v['status'] !== 'draft') {
         throw new SchedInputError('The schedule is published, so it cannot be changed here.');
@@ -43,16 +45,15 @@ function schedNeedDraftVersion(): int
     return $id;
 }
 
-/** A section of the open term with the state of its submission, locked for the change. */
-function schedSectionLocked(string $code): array
+/** A section of the open term with the state of its submission, locked for the change ($lock = false: only read). */
+function schedSectionLocked(string $code, bool $lock = true): array
 {
     $s = schedDbRow(
         'SELECT sec.id, sec.code, sec.assigned_staff_id, sec.expected_students,
                 sub.id AS submission_id, sub.status, sub.submitted_at
            FROM scheduling_sections sec
            LEFT JOIN scheduling_section_submissions sub ON sub.section_id = sec.id AND sub.schedule_id = ?
-          WHERE sec.term_id = ? AND sec.code = ?
-            FOR UPDATE',
+          WHERE sec.term_id = ? AND sec.code = ?' . ($lock ? ' FOR UPDATE' : ''),
         [schedDbScheduleId(), schedDbTermId(), $code]
     );
     if ($s === null) {
@@ -85,6 +86,12 @@ function schedSectionStateWord(string $state): string
     return ['not_started' => 'not started', 'draft' => 'a draft', 'submitted' => 'submitted', 'returned' => 'returned', 'approved' => 'approved'][$state] ?? $state;
 }
 
+/** "Engr. Ramon Dela Cruz is on leave" / "… is inactive" (a teacher of the check data who cannot be assigned). */
+function schedTeacherAwayText(array $t): string
+{
+    return $t['name'] . ' is ' . (($t['status'] ?? '') === 'on_leave' ? 'on leave' : 'inactive');
+}
+
 /** One subject of a section (its first component), with what the check needs. */
 function schedSectionSubjectOf(array $sec, string $subject): array
 {
@@ -109,11 +116,11 @@ function schedSectionSubjectOf(array $sec, string $subject): array
             'section' => (string) $sec['code'], 'students' => (int) $sec['expected_students']];
 }
 
-/** The row of a section-subject in the working version, or null. */
-function schedEntryOf(int $sectionSubjectId): ?array
+/** The row of a section-subject in the working version, or null (locked unless $lock = false). */
+function schedEntryOf(int $sectionSubjectId, bool $lock = true): ?array
 {
     return schedDbRow(
-        'SELECT id, faculty_id, room_id, is_locked FROM scheduling_schedule_entries WHERE schedule_id = ? AND section_subject_id = ? FOR UPDATE',
+        'SELECT id, faculty_id, room_id, is_locked FROM scheduling_schedule_entries WHERE schedule_id = ? AND section_subject_id = ?' . ($lock ? ' FOR UPDATE' : ''),
         [schedDbScheduleId(), $sectionSubjectId]
     );
 }
@@ -126,8 +133,11 @@ function schedEntryOf(int $sectionSubjectId): ?array
 function schedCandidateOf(array $data, array $ss, ?int $teacherId, string $block, string $room, ?array $current): array
 {
     $t = $teacherId !== null ? ($data['teachers'][$teacherId] ?? null) : null;
-    if ($t === null || !$t['active']) {
+    if ($t === null) {
         throw new SchedInputError('Choose a teacher from the list.');
+    }
+    if (!$t['active']) {
+        throw new SchedInputError(schedTeacherAwayText($t) . ': choose another teacher.');
     }
     if (!in_array($ss['subject'], $t['subjects'], true)) {
         throw new SchedInputError($t['name'] . ' is not qualified for ' . $ss['subject'] . '.');
@@ -326,20 +336,46 @@ function schedSentence(string $text): string
 
 // ================================================================ P11 Section Assignment Tool
 
-/** P11 Save row (Edit / Add Assignment): Staff on their own Draft or Returned section, the Academic Officer on any section not approved. */
-function schedActSaveRow(array $in): array
+/**
+ * The posted row checked the way the Edit Assignment modal lists it: the version is a draft,
+ * the user may change the section, the row is not locked, the fields are from the lists.
+ * $lock: the save locks what it reads; the live check (schedLiveRowCheck()) only reads.
+ * Returns [check data, section, section subject, the row now or null, the candidate row].
+ */
+function schedRowCandidate(array $in, bool $lock): array
 {
-    schedNeedDraftVersion();
-    $data = schedCheckDataDb(true);
-    $sec = schedSectionLocked(schedIn($in, 'section'));
+    schedNeedDraftVersion($lock);
+    $data = schedCheckDataDb($lock);
+    $sec = schedSectionLocked(schedIn($in, 'section'), $lock);
     schedMayChangeSection($sec);
     $ss = schedSectionSubjectOf($sec, schedIn($in, 'subject'));
-    $entry = schedEntryOf($ss['id']);
+    $entry = schedEntryOf($ss['id'], $lock);
     $current = $entry !== null ? ($data['rows'][(int) $entry['id']] ?? null) : null;
     if ($entry !== null && (int) $entry['is_locked'] === 1) {
         throw new SchedInputError($sec['code'] . ' ' . $ss['subject'] . ' is locked by the Academic Officer: it cannot be changed until it is unlocked.');
     }
     $cand = schedCandidateOf($data, $ss, schedInInt($in, 'teacher_id'), schedIn($in, 'block'), schedIn($in, 'room'), $current);
+    return [$data, $sec, $ss, $current, $cand];
+}
+
+/**
+ * P11 live check asked of the server (API phase, slice 3: live-check.php): the lines of
+ * schedCheckCandidate() for the row the Edit Assignment modal shows, on the schedule as
+ * saved now, so a row another user saved after the page opened is seen. Nothing is locked
+ * or written: Save row locks the version and checks again. A row that cannot be saved at
+ * all (another Staff member's section, a locked row, a published schedule, a teacher no
+ * longer in the list, …) throws SchedInputError with the same message as Save row.
+ */
+function schedLiveRowCheck(array $in): array
+{
+    [$data, , , $current, $cand] = schedRowCandidate($in, false);
+    return schedCheckCandidate($data, $cand, $current['id'] ?? null, $current['teacher_id'] ?? null);
+}
+
+/** P11 Save row (Edit / Add Assignment): Staff on their own Draft or Returned section, the Academic Officer on any section not approved. */
+function schedActSaveRow(array $in): array
+{
+    [$data, $sec, $ss, $current, $cand] = schedRowCandidate($in, true);
     $worst = schedCheckWorst(schedCheckCandidate($data, $cand, $current['id'] ?? null, $current['teacher_id'] ?? null));
     if ($worst['status'] === 'hard') {
         throw new SchedInputError('Not saved: ' . schedSentence($worst['message']));

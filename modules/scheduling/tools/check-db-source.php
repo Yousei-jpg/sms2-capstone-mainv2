@@ -1672,11 +1672,16 @@ $_SESSION = [];
 
 // The special class check reads the same from the database as from the sample, for every
 // request and every teacher, time block, room and date tried. Stated adjustments: the loads
-// and availability of the slice 2 comparison, and the section
+// of the slice 2 comparison (each teacher's availability stays their own submitted hours: the
+// check reads the duties on their own), and the section
 // named only by a special class (outside the sample's slice) exists in the database.
 $dbCtx = schedSpecialCheckContextDb();
 $adjCtx = schedSpecialCheckContext();
 $adjCtx['teachers'] = $checkSample['teachers'];
+foreach ($adjCtx['teachers'] as $tid => &$t) {
+    $t['availability'] = schedTeacherRows()[$tid]['availability'] ?? [];
+}
+unset($t);
 $adjCtx['sections'] = $dbCtx['sections'];
 $specialDiff = '';
 $specialCases = 0;
@@ -2742,6 +2747,186 @@ $act('duty.updated for a teacher with no submitted hours (teacher 10, Sunday off
         && $r[4] === ['duty 1: day must be 1 (Monday) to 7 (Sunday).', 'duty 1: end must be after start.', 'duty 1: start is missing or not a time (HH:MM).',
                       'duty 1: type is missing or longer than 60 characters.', 'Term 4242 is not in Class Scheduling.']
         && $r[5] === [[[7], '08:00', '09:00', 'Office hours']]);
+
+// ---------------------------------------------------------------- API phase, slice 3: the live checks as server calls
+// (live-check.php: schedLiveRowCheck() for P11's Edit Assignment, schedLiveSpecialCheck() for P13)
+
+// P11: the server's lines equal the page's own check (schedCheckCandidate() on the sample, with
+// the loads of the slice 2 comparison) for every subject of every section the Academic Officer
+// can change, with each teacher, time block and room the Edit modal offers, one at a time.
+$as('academic_officer', $officer);
+$rowDiff = '';
+$rowCases = 0;
+$sampleRowOf = [];
+foreach ($checkSample['rows'] as $r) {
+    $sampleRowOf[$r['section'] . '|' . $r['subject']] = $r;
+}
+foreach (schedSectionRows() as $code => $secRow) {
+    if ($secRow['status'] === 'approved') {
+        continue;
+    }
+    $sec = schedSectionLocked($code, false);
+    $codes = array_column(schedDbRows(
+        'SELECT DISTINCT s.code FROM scheduling_section_subjects ss JOIN scheduling_subjects s ON s.id = ss.subject_id WHERE ss.section_id = ? ORDER BY s.code',
+        [(int) $sec['id']]), 'code');
+    foreach ($codes as $subject) {
+        $ss = schedSectionSubjectOf($sec, $subject);
+        $row = $sampleRowOf["$code|$subject"] ?? null;
+        if ($row !== null && $row['is_locked']) {
+            continue;
+        }
+        $tIds = array_keys(array_filter($checkSample['teachers'], static fn(array $t): bool => $t['active'] && in_array($subject, $t['subjects'], true)));
+        $bLabels = array_keys(array_filter($checkSample['blocks'], static fn(array $b): bool => $b['is_active'] && schedBlockFits($b, $ss)));
+        $rCodes = array_keys(array_filter($checkSample['rooms'], static fn(array $x): bool => $x['room_type'] === $ss['room_type']));
+        if ($row !== null && !in_array($row['room'], $rCodes, true)) {
+            $rCodes[] = $row['room'];
+        }
+        if ($tIds === [] || $bLabels === [] || $rCodes === []) {
+            continue;
+        }
+        $base = $row !== null ? [$row['teacher_id'], $row['block'], $row['room']] : [$tIds[0], $bLabels[0], $rCodes[0]];
+        $tries = [$base];
+        foreach ($tIds as $t) { $tries[] = [$t, $base[1], $base[2]]; }
+        foreach ($bLabels as $b) { $tries[] = [$base[0], $b, $base[2]]; }
+        foreach ($rCodes as $x) { $tries[] = [$base[0], $base[1], $x]; }
+        foreach (array_unique($tries, SORT_REGULAR) as [$t, $b, $x]) {
+            $rowCases++;
+            try {
+                $server = schedLiveRowCheck(['section' => $code, 'subject' => $subject, 'teacher_id' => (string) $t, 'block' => $b, 'room' => $x]);
+            } catch (SchedInputError $e) {
+                $server = 'refused: ' . $e->getMessage();
+            }
+            $page = schedCheckCandidate($checkSample, ['section' => $code, 'subject' => $subject,
+                'units' => $row['units'] ?? (float) schedSubjects()[$subject]['units'], 'students' => (int) $secRow['max_students'],
+                'teacher_id' => $t, 'room' => $x, 'block' => $b], $row['id'] ?? null, $row['teacher_id'] ?? null);
+            if ($server !== $page && $rowDiff === '') {
+                $rowDiff = "$code $subject with teacher $t, $b, $x: page " . json_encode($page, JSON_UNESCAPED_UNICODE)
+                    . ' vs server ' . json_encode($server, JSON_UNESCAPED_UNICODE);
+            }
+        }
+    }
+}
+$_SESSION = [];
+$say($rowDiff === '' && $rowCases > 0, "schedLiveRowCheck() (P11 live check on the server) gives the page's lines ($rowCases cases)", $rowDiff);
+
+$act('P11 live check on the server: a class another user saved after the page opened is seen; the check writes nothing',
+    static function () use ($as, $ana, $pick, $clashRow, $revision): array {
+        $as('staff', $ana);
+        $in = $pick($clashRow['section'], $clashRow['subject']);
+        $entry = static fn(): ?array => schedDbRow('SELECT faculty_id, room_id FROM scheduling_schedule_entries WHERE id = ?', [$clashRow['id']]);
+        $was = [$revision(), $entry()];
+        $before = schedLiveRowCheck($in);
+        $written = [$revision(), $entry()] !== $was;
+        // Another user moves a class of another section into the same room at the same time.
+        $data = schedCheckDataDb();
+        $moved = array_values(array_filter($data['rows'], static fn(array $r): bool => $r['section'] !== $in['section']))[0];
+        $block = $data['blocks'][$in['block']];
+        schedDbExec('UPDATE scheduling_schedule_entries SET room_id = ? WHERE id = ?', [$data['rooms'][$in['room']]['id'], $moved['id']]);
+        schedDbExec('DELETE FROM scheduling_schedule_entry_meetings WHERE entry_id = ?', [$moved['id']]);
+        foreach ($block['days'] as $d) {
+            schedDbInsert('scheduling_schedule_entry_meetings', ['entry_id' => $moved['id'], 'time_block_id' => $block['id'], 'day_of_week' => $d]);
+        }
+        schedDbForget();
+        return [schedCheckWorst($before)['status'], $written, schedLiveRowCheck($in),
+                ['Room', 'hard', $in['room'] . ' is used by ' . $moved['section'] . ' (' . $moved['subject'] . ') at that time']];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 'ok' && $r[1] === false && in_array($r[3], $r[2], true));
+$act('P11 live check on the server: a section of another Staff member is refused, as Save refuses it',
+    static function () use ($as, $ana, $other) {
+        $as('staff', $ana);
+        $row = array_values(array_filter(schedScheduleRows(), static fn(array $r): bool => $r['section'] === $other))[0];
+        return schedLiveRowCheck(['section' => $other, 'subject' => $row['subject'], 'teacher_id' => (string) $row['teacher_id'], 'block' => $row['block'], 'room' => $row['room']]);
+    },
+    $refused($other . ' is assigned to another Staff member'));
+$act('P11 live check on the server: a locked row is refused',
+    static function () use ($as, $officer, $lockedRow) {
+        $as('academic_officer', $officer);
+        return schedLiveRowCheck(['section' => $lockedRow['section'], 'subject' => $lockedRow['subject'], 'teacher_id' => (string) $lockedRow['teacher_id'],
+                                  'block' => $lockedRow['block'], 'room' => $lockedRow['room']]);
+    },
+    $refused($lockedRow['section'] . ' ' . $lockedRow['subject'] . ' is locked'));
+$act('P11 live check on the server: a teacher on leave is refused with the reason',
+    static function () use ($as, $ana, $pick, $clashRow) {
+        $as('staff', $ana);
+        $in = $pick($clashRow['section'], $clashRow['subject']);
+        schedDbExec("UPDATE scheduling_faculty SET status = 'on_leave' WHERE id = ?", [(int) $in['teacher_id']]);
+        return schedLiveRowCheck($in);
+    },
+    static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: ') && str_ends_with($r, ' is on leave: choose another teacher.'));
+$act('P11 live check on the server: a published schedule is refused',
+    static function () use ($as, $officer, $clashRow) {
+        $as('academic_officer', $officer);
+        schedDbExec("UPDATE scheduling_schedules SET status = 'published', published_at = NOW() WHERE id = ?", [schedDbScheduleId()]);
+        return schedLiveRowCheck(['section' => $clashRow['section'], 'subject' => $clashRow['subject'], 'teacher_id' => (string) $clashRow['teacher_id'],
+                                  'block' => $clashRow['block'], 'room' => $clashRow['room']]);
+    },
+    $refused('The schedule is published'));
+$_SESSION = [];
+
+// P13: the server's lines equal the page's check (schedSpecialClassCheck() on the sample, with the
+// adjustments of the step 3 comparison) for every request with each teacher, time block, room and
+// date in turn, the form's fields posted as the page posts them.
+$specialLiveDiff = '';
+$specialLiveCases = 0;
+foreach ($adjCtx['specials'] as $sc) {
+    $tries = [[$sc['teacher_id'], $sc['block'], $sc['room'], $sc['date']]];
+    foreach ($adjCtx['teachers'] as $tid => $t) {
+        if ($t['active']) { $tries[] = [$tid, $sc['block'], $sc['room'], $sc['date']]; }
+    }
+    foreach ($adjCtx['blocks'] as $label => $b) {
+        if ((int) $b['is_active'] === 1) { $tries[] = [$sc['teacher_id'], (string) $label, $sc['room'], $sc['date']]; }
+    }
+    foreach (array_keys($adjCtx['rooms']) as $code) { $tries[] = [$sc['teacher_id'], $sc['block'], (string) $code, $sc['date']]; }
+    foreach ([null, '2026-08-27'] as $date) { $tries[] = [$sc['teacher_id'], $sc['block'], $sc['room'], $date]; }
+    foreach (array_unique($tries, SORT_REGULAR) as [$tid, $b, $room, $date]) {
+        $specialLiveCases++;
+        $in = ['kind' => $sc['kind'], 'subject' => $sc['subject'], 'group' => $sc['group'], 'students' => (string) $sc['students'], 'teacher' => (string) $tid,
+               'room' => $room, 'block' => $b, 'meets' => $date === null ? 'weekly' : 'once', 'date' => $date ?? '', 'request' => (string) $sc['id']];
+        try {
+            $server = schedLiveSpecialCheck($in);
+        } catch (SchedInputError $e) {
+            $server = 'refused: ' . $e->getMessage();
+        }
+        $page = schedSpecialClassCheck(['teacher_id' => $tid, 'block' => $b, 'room' => $room, 'date' => $date] + $sc, $sc['id'], $adjCtx);
+        if ($server !== $page && $specialLiveDiff === '') {
+            $specialLiveDiff = "request {$sc['id']} with teacher $tid, $b, $room, " . ($date ?? 'weekly') . ': page '
+                . json_encode($page, JSON_UNESCAPED_UNICODE) . ' vs server ' . json_encode($server, JSON_UNESCAPED_UNICODE);
+        }
+    }
+}
+$say($specialLiveDiff === '' && $specialLiveCases > 0, "schedLiveSpecialCheck() (P13 live check on the server) gives the page's lines ($specialLiveCases cases)", $specialLiveDiff);
+
+$act('P13 live check on the server: the Date line until a date is chosen, the Check line until the form is complete, refusals for an unknown teacher, room or block',
+    static function () use ($specialIn): array {
+        $out = [];
+        foreach ([['meets' => 'once', 'date' => ''], ['teacher' => ''], ['teacher' => '9999'], ['room' => 'NOPE-1'], ['block' => 'NOPE']] as $over) {
+            try {
+                $out[] = array_column(schedLiveSpecialCheck($specialIn($over))['lines'], 'text', 'label');
+            } catch (SchedInputError $e) {
+                $out[] = $e->getMessage();
+            }
+        }
+        return $out;
+    },
+    static fn($r): bool => $r === [['Date' => 'Choose the date of the class.'], ['Check' => 'Choose a subject, teacher, time block and room to run the check.'],
+                                   'Choose a teacher.', 'Choose a room.', 'Choose a time block.']);
+$act('P13 live check on the server: a teacher on leave is refused with the reason',
+    static function () use ($specialIn) {
+        schedDbExec("UPDATE scheduling_faculty SET status = 'on_leave' WHERE id = 3");
+        return schedLiveSpecialCheck($specialIn());
+    },
+    static fn($r): bool => is_string($r) && str_starts_with($r, 'refused: ') && str_ends_with($r, ' is on leave: choose another teacher.'));
+$act('P13 live check on the server: a special class the Academic Officer added after the page opened is seen',
+    static function () use ($as, $officer, $cleanSpecial): array {
+        $as('academic_officer', $officer);
+        $in = $cleanSpecial();
+        $before = schedLiveSpecialCheck($in)['hard'];
+        schedActSpecialSubmit($in);   // approved and added at once
+        $after = schedLiveSpecialCheck($in);
+        return [$before, $after['hard'], array_values(array_filter($after['lines'], static fn(array $l): bool => $l['label'] === 'Teacher'))[0] ?? null];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === 0 && $r[1] > 0 && $r[2]['status'] === 'hard' && str_contains($r[2]['text'], 'already teaches IT311'));
+$_SESSION = [];
 
 // The derived deadline status agrees with the sample's statuses.
 $statusDiff = '';

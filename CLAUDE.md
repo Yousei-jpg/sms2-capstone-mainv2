@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=16`, `scheduling.js?v=10`, page scripts `?v=9`).
+  (now `scheduling.css?v=17`, `scheduling.js?v=11`, page scripts `?v=10`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -188,6 +188,12 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
    needs `database/2026-12-09-scheduling-faculty-events.sql` (README changes 24–26: duties table, no-show
    meeting, last_error), applied to the local `sms2_db` on 9 Dec 2026 (backup in `storage/backups/`).
    Faculty Management itself does not send these events yet (its module is front end only).
+   Slice 3 done (9 Dec 2026): `live-check.php` (POST, JSON, read only, no locks): the P11 Edit Assignment and
+   P13 checks answer at once in the browser, then in database mode ask the server (`schedLiveRowCheck()`,
+   `schedLiveSpecialCheck()`) and show its lines, so a class saved by another user after the page opened is
+   seen; a refused choice shows Save's message as one hard line; if the server cannot answer, the page's lines
+   stay with a note. Shared JS: `schedServerCheck()` / `schedCheckNote()` in `scheduling.js`. Next: slice 4,
+   the job worker (also runs `tools/fm-events.php`, since HostForge has no cron), then slice 5, e-mail notices.
 
 ## Then: back-end phase
 

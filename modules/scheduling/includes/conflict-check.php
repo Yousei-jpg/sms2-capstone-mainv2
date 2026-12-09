@@ -624,9 +624,11 @@ function schedRoomFits(array $room, array $row): bool
 // ================================================================ fresh database data for saves (Group 3)
 
 /**
- * schedSpecialCheckContext() read fresh from the database, for a save: the rows, teachers,
- * rooms and blocks of schedCheckDataDb(), the requests, leave and Faculty Management duties
- * (duty.updated) read again.
+ * schedSpecialCheckContext() read fresh from the database, for a save and the live check:
+ * the rows, teachers, rooms and blocks of schedCheckDataDb(), the requests, leave and
+ * Faculty Management duties (duty.updated) read again. The special class check reads the
+ * duties on their own, so each teacher's availability is their own submitted hours (as
+ * on the page), not the hours with the duties added.
  */
 function schedSpecialCheckContextDb(): array
 {
@@ -646,8 +648,14 @@ function schedSpecialCheckContextDb(): array
     foreach (schedDbAbsenceRows() as $a) {
         $leave[$a['teacher_id']][] = [$a['date'], $a['date_to']];
     }
+    $teachers = $data['teachers'];
+    $own = schedDbTeacherRows();
+    foreach ($teachers as $id => &$t) {
+        $t['availability'] = $own[$id]['availability'] ?? [];
+    }
+    unset($t);
     return [
-        'teachers' => $data['teachers'],
+        'teachers' => $teachers,
         'blocks' => $data['blocks'],
         'rooms' => $data['rooms'],
         'subjects' => schedDbSubjects(),

@@ -2,7 +2,9 @@
  * The live conflict check runs here on the rows the page prints. With the sample
  * data the forms are previews; with the database (forms marked data-sched-post) they
  * post, and the server runs the same check again with the version locked
- * (schedCheckCandidate() in includes/conflict-check.php: keep the two the same). */
+ * (schedCheckCandidate() in includes/conflict-check.php: keep the two the same).
+ * With the database the Edit Assignment check also asks the server (live-check.php,
+ * schedLiveRowCheck()): its lines, on the schedule as saved now, replace the page's own. */
 (function () {
     'use strict';
 
@@ -201,6 +203,15 @@
     var modalEl = document.getElementById('schedEditModal');
     var form = modalEl ? modalEl.querySelector('[data-edit-form]') : null;
     var current = null;   // subject being edited
+    var list = modalEl ? modalEl.querySelector('[data-live-check]') : null;
+    var save = modalEl ? modalEl.querySelector('[data-edit-save]') : null;
+    var reasonWrap = modalEl ? modalEl.querySelector('[data-soft-reason-wrap]') : null;
+    var iconFor = { ok: 'circle-check', soft: 'alert-triangle', hard: 'circle-x', info: 'info-circle' };
+    // Database: the server's answer for the choice srv.key (null while it is asked); shown = what the list shows.
+    var askServer = live.checkUrl && window.schedServerCheck ? window.schedServerCheck : null;
+    var srv = { key: null, lines: null, seq: 0, timer: 0 };
+    var shown = { key: null, status: null };
+    var keyOf = function (cand) { return [current.code, cand.teacher_id, cand.block, cand.room].join('|'); };
 
     function fillSelect(sel, items, value) {
         sel.innerHTML = '';
@@ -250,6 +261,7 @@
 
         form.reason.value = r && r.check && r.check.reason ? r.check.reason : '';
         modalEl.querySelector('[data-block-note]').textContent = current.hours + ' h a week' + (isPe ? ' · PE / NSTP blocks only' : '');
+        srv.key = null;   // ask the server again each time the editor opens
         update();
         window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
@@ -277,19 +289,33 @@
             }
         }
 
-        var list = modalEl.querySelector('[data-live-check]');
-        var save = modalEl.querySelector('[data-edit-save]');
-        var reasonWrap = modalEl.querySelector('[data-soft-reason-wrap]');
         if (!t || !b || !room) {
             list.innerHTML = '<li class="is-info">' + icon('info-circle') + '<span class="sched-lc-label">Waiting</span><span>Choose a teacher, time block and room to run the check.</span></li>';
             save.disabled = true;
             reasonWrap.hidden = true;
             form.reason.required = false;
             changeNote(null);
+            srv.key = null;
+            srv.seq++;   // an answer still on its way is for another choice
+            shown.key = null;
+            if (askServer) { window.schedCheckNote(list, ''); }
             return;
         }
-        var lines = check({ teacher_id: tId, block: b.label, room: room.code }, current, current.row ? current.row.id : null, current.row ? current.row.teacher_id : null);
-        var iconFor = { ok: 'circle-check', soft: 'alert-triangle', hard: 'circle-x', info: 'info-circle' };
+        var cand = { teacher_id: tId, block: b.label, room: room.code };
+        changeNote(cand);
+        var key = keyOf(cand);
+        if (askServer && key === srv.key && srv.lines) { show(srv.lines, key); return; }
+        // At once: the page's own check; then the server's lines replace it.
+        show(check(cand, current, current.row ? current.row.id : null, current.row ? current.row.teacher_id : null), key);
+        if (askServer && key !== srv.key) {
+            srv.key = key;
+            srv.lines = null;
+            window.schedCheckNote(list, 'Checking against the schedule as saved now…');
+            ask({ check: 'row', section: form.section.value, subject: current.code, teacher_id: tId, block: b.label, room: room.code });
+        }
+    }
+
+    function show(lines, key) {
         list.innerHTML = lines.map(function (l) {
             return '<li class="is-' + l.status + '">' + icon(iconFor[l.status]) + '<span class="sched-lc-label">' + esc(l.label) + '</span><span>' + esc(l.text) + '</span></li>';
         }).join('');
@@ -298,7 +324,24 @@
         save.title = w.status === 'hard' ? 'Fix the hard conflict first' : '';
         reasonWrap.hidden = w.status !== 'soft';
         form.reason.required = w.status === 'soft';
-        changeNote({ teacher_id: tId, block: b.label, room: room.code });
+        shown = { key: key, status: w.status };
+    }
+
+    function ask(fields) {
+        var seq = ++srv.seq;
+        clearTimeout(srv.timer);
+        srv.timer = setTimeout(function () {
+            askServer(live.checkUrl, fields, function (res) {
+                if (seq !== srv.seq) { return; }   // the choice changed meanwhile
+                if (res.lines) {
+                    srv.lines = res.lines;
+                    show(res.lines, srv.key);
+                } else {
+                    srv.key = null;   // the page's lines stay; the next change asks again
+                }
+                window.schedCheckNote(list, res.note);
+            });
+        }, 150);
     }
 
     function changeNote(cand) {
@@ -319,11 +362,13 @@
         ['teacher_id', 'block', 'room'].forEach(function (n) { form[n].addEventListener('change', update); });
         form.addEventListener('submit', function (ev) {
             if (form.hasAttribute('data-sched-post')) {
-                // Database: the row is posted (scheduling.js checked the fields); a hard conflict stops it here too.
+                // Database: the row is posted (scheduling.js checked the fields); a hard conflict stops it here too
+                // (the lines shown, the server's when it has answered for this choice).
                 if (ev.defaultPrevented) { return; }
-                var hard = worst(check({ teacher_id: parseInt(form.teacher_id.value, 10), block: form.block.value, room: form.room.value },
-                    current, current.row ? current.row.id : null, current.row ? current.row.teacher_id : null)).status === 'hard';
-                if (hard) { ev.preventDefault(); delete form.dataset.posting; }
+                var cand = { teacher_id: parseInt(form.teacher_id.value, 10), block: form.block.value, room: form.room.value };
+                var status = shown.key === keyOf(cand) ? shown.status
+                    : worst(check(cand, current, current.row ? current.row.id : null, current.row ? current.row.teacher_id : null)).status;
+                if (status === 'hard') { ev.preventDefault(); delete form.dataset.posting; }
                 return;
             }
             ev.preventDefault();

@@ -228,14 +228,14 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=16" rel="stylesheet">' . "\n";
-    echo '<script src="' . $base . '/js/scheduling.js?v=10" defer></script>' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=17" rel="stylesheet">' . "\n";
+    echo '<script src="' . $base . '/js/scheduling.js?v=11" defer></script>' . "\n";
 }
 
 /** A page's own script (assets/js/<name>.js), loaded after scheduling.js. */
 function schedPageScript(string $name): void
 {
-    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=9" defer></script>' . "\n";
+    echo '<script src="' . e(BASE_URL) . '/modules/scheduling/assets/js/' . e($name) . '.js?v=10" defer></script>' . "\n";
 }
 
 /** Data for a page script, printed as a JSON script tag the page script reads by id. */
@@ -271,8 +271,10 @@ function schedLiveCheckData(): array
         $rooms[] = ['code' => $r['code'], 'type' => $r['room_type'], 'capacity' => $r['capacity'], 'status' => $r['status'],
                     'where' => $r['building'] . ' ' . schedFloor((int) $r['floor'])];
     }
+    // checkUrl: with the database the Edit Assignment check also asks the server (live-check.php).
     return ['bookings' => $bookings, 'teachers' => $teachers, 'blocks' => $blocks, 'rooms' => $rooms,
-            'freeRoomUrl' => schedPageUrl('room-availability-checker')];
+            'freeRoomUrl' => schedPageUrl('room-availability-checker'),
+            'checkUrl' => schedUsesDatabase() ? schedModuleUrl('live-check.php') : null];
 }
 
 /** Badge for a live-check result: ok, soft, hard or empty (not scheduled). */

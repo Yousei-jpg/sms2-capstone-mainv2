@@ -53,8 +53,11 @@ function schedSpecialInput(array $in, bool $full, array $ctx): array
 
     $teacherId = schedInInt($in, 'teacher');
     $teacher = $teacherId !== null ? ($ctx['teachers'][$teacherId] ?? null) : null;
-    if (($teacherId !== null && ($teacher === null || !$teacher['active'])) || ($full && $teacher === null)) {
+    if (($teacherId !== null && $teacher === null) || ($full && $teacher === null)) {
         throw new SchedInputError('Choose a teacher.');
+    }
+    if ($teacher !== null && !$teacher['active']) {
+        throw new SchedInputError(schedTeacherAwayText($teacher) . ': choose another teacher.');
     }
     $roomCode = schedIn($in, 'room');
     $room = $roomCode !== '' ? ($ctx['rooms'][$roomCode] ?? null) : null;
@@ -206,6 +209,49 @@ function schedSaveSpecial(array $in, bool $full): array
         $message = $title . ' is saved as a draft.';
     }
     return ['message' => $message, 'to' => $link];
+}
+
+/**
+ * P13 live check asked of the server (API phase, slice 3: live-check.php): the request as
+ * the form has it now, checked by schedSpecialClassCheck() on the schedule as saved now
+ * (the same rules and lines as special-class.js). Nothing is written. A form still missing
+ * its date gets the page's "Choose the date" line; a teacher, room or time block that is no
+ * longer in the lists throws SchedInputError with the same message as Save.
+ * $in: kind, subject, group, students, teacher, room, block, meets, date, request.
+ */
+function schedLiveSpecialCheck(array $in): array
+{
+    schedNeedTerm();
+    $ctx = schedSpecialCheckContextDb();
+    $date = null;
+    if (schedIn($in, 'meets') === 'once') {
+        $date = schedInDate($in, 'date');
+        if ($date === null) {
+            return ['lines' => [['label' => 'Date', 'status' => 'info', 'text' => 'Choose the date of the class.']], 'hard' => 0, 'soft' => 0];
+        }
+    }
+    $teacherId = schedInInt($in, 'teacher');
+    $teacher = $teacherId !== null ? ($ctx['teachers'][$teacherId] ?? null) : null;
+    if ($teacherId !== null && $teacher === null) {
+        throw new SchedInputError('Choose a teacher.');
+    }
+    if ($teacher !== null && !$teacher['active']) {
+        throw new SchedInputError(schedTeacherAwayText($teacher) . ': choose another teacher.');
+    }
+    $room = schedIn($in, 'room');
+    if ($room !== '' && !isset($ctx['rooms'][$room])) {
+        throw new SchedInputError('Choose a room.');
+    }
+    $block = schedIn($in, 'block');
+    if ($block !== '' && !($ctx['blocks'][$block]['is_active'] ?? false)) {
+        throw new SchedInputError('Choose a time block.');
+    }
+    $group = schedIn($in, 'group');
+    $students = isset($ctx['sections'][$group]) ? (int) $ctx['sections'][$group]['max_students'] : max(0, schedInInt($in, 'students') ?? 0);
+    // No teacher yet: 0 (no such teacher) gives the "Choose a subject, teacher …" line.
+    return schedSpecialClassCheck(['subject' => schedIn($in, 'subject'), 'group' => $group, 'students' => $students,
+                                   'teacher_id' => $teacherId ?? 0, 'room' => $room, 'block' => $block, 'date' => $date],
+        schedInInt($in, 'request'), $ctx);
 }
 
 /** P13 Save Draft. */

@@ -23,6 +23,7 @@ Next: the back end (below), then the API connections.
 |---|---|
 | `index.php` | P07 Class Schedule Overview. One view per role. |
 | `ics.php` | The private calendar feed (`?t=<token>`, no sign-in; `includes/feed.php`) |
+| `live-check.php` | The live checks of P11 (Edit Assignment) and P13 asked of the server (POST, JSON; database mode) |
 | `pages/academic-term-setup.php` | P03 Academic Term Setup |
 | `pages/time-block-customizer.php` | P08 Time Block Customizer |
 | `pages/room-management.php` | P09 Room Management |
@@ -333,8 +334,8 @@ replaced by SQL where that is faster.
 
 The P11 live check (`section-assignment.js`, function `check`) also runs on the server when a row is
 saved (`schedCheckCandidate()` in `includes/conflict-check.php`, step 3), with the working version locked
-(`SELECT … FOR UPDATE`) so two people cannot book one slot. Keep the two the same. In the API phase the
-modal can ask the server instead of checking in the browser.
+(`SELECT … FOR UPDATE`) so two people cannot book one slot. Keep the two the same. With the database the
+modal also asks the server while the user chooses (`live-check.php`, API phase slice 3).
 
 ### Database changes the mockups need (migration `database/2026-12-08-scheduling-mockup-ai-changes.sql`)
 
@@ -702,3 +703,31 @@ and P17 server checks now read the duties too. `tools/check-db-source.php` loads
 event, the repeats, the refusals with their reasons, the retries, and the no-show of one class.
 Not done here: a leave covering the whole term does not set the teacher to on leave by itself (Faculty
 Management sends `faculty.updated` for that).
+
+Slice 3 (9 Dec 2026): **the live checks asked of the server.** The P11 Edit Assignment check and the P13
+form check still answer at once in the browser, from the data printed with the page (and they are the
+only check with the sample data). In database mode they then post the same choice to `live-check.php`,
+which runs the same rules on the schedule **as saved now** (`schedLiveRowCheck()` in
+`includes/actions-assign.php`, `schedLiveSpecialCheck()` in `includes/actions-special.php`), and its lines
+replace the page's own, so a class another user saved after the page opened is seen before Save. A note
+under the lines says where they come from ("Checked against the schedule as saved at 4:14 PM."). The Save
+and Submit buttons follow the lines shown.
+
+| Check | Posted fields | Same rules as |
+|---|---|---|
+| `check=row` | `section`, `subject`, `teacher_id`, `block`, `room` | `schedCheckCandidate()` = `section-assignment.js` `check()` |
+| `check=special` | `subject`, `group`, `students`, `teacher`, `room`, `block`, `meets`, `date`, `request` | `schedSpecialClassCheck()` = `special-class.js` `check()` |
+
+The answer is `{"ok": true, "lines": [{label, status, text}]}`. A choice that Save would refuse (another
+Staff member's section, a locked row, a published schedule, a teacher on leave, …) gives
+`{"ok": false, "refused": true, "error"}` with Save's own message, shown as one hard line. Errors: 405 (not
+POST), 401 (signed out), 403 (expired page, or a role without full / draft access to the page), 400
+(unknown check), 404 (sample data), 500. When the server cannot answer, the page keeps its own lines and
+the note says so; Save checks again either way. The check is read only: it runs in one transaction
+that is rolled back and takes **no locks** (only Save locks), so users choosing at the same time never
+wait for each other. The browser waits 150 ms (P11) / 200 ms (P13) after a change and ignores an answer
+for a choice that has changed since. The special check's database context now keeps each teacher's own
+submitted hours (the duties are read on their own, as on the page). `tools/check-db-source.php` adds 10
+checks: the server's lines equal the page's for every subject of every section the Academic Officer can
+change, with each teacher, block and room in turn (1,514 cases), and for every special class request
+(158 cases); a class saved by another user is seen and the check writes nothing; the refusals.

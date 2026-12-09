@@ -95,13 +95,15 @@ $meets = static fn(array $r): string => $r['date'] !== null
     ? 'Once · ' . date('D j M', strtotime($r['date'])) . ' · ' . schedTimeRange($r['start'], $r['end'])
     : 'Every ' . schedDaysShort($r['days']) . ' · ' . schedTimeRange($r['start'], $r['end']) . ' · until ' . date('j M', strtotime($term['classes_end'] ?? schedToday()));
 
-// Data for the form's live check (special-class.js runs the same rules as schedSpecialClassCheck()).
+// Data for the form's live check (special-class.js runs the same rules as schedSpecialClassCheck();
+// with the database it also asks the server: checkUrl, live-check.php).
 $liveData = null;
 if ($showForm) {
     $absences = [];
     foreach (schedAbsences() as $a) { $absences[$a['teacher_id']][] = [$a['date'], $a['date_to']]; }
     $liveData = [
         'ownId' => $form['id'],
+        'checkUrl' => schedUsesDatabase() ? schedModuleUrl('live-check.php') : null,
         'term' => ['start' => $term['classes_start'] ?? '', 'end' => $term['classes_end'] ?? ''],
         'bookings' => array_values(array_map(static fn(array $r): array => ['section' => $r['section'], 'subject' => $r['subject'], 'teacher_id' => $r['teacher_id'],
             'room' => $r['room'], 'days' => $r['days'], 'start' => $r['start'], 'end' => $r['end'], 'date' => null], schedScheduleRows())),

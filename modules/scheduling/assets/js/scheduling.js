@@ -28,6 +28,51 @@
     }
     window.schedToast = toast;
 
+    // Database mode: the live checks of P11 and P13 also ask the server (live-check.php), which
+    // runs the same rules on the schedule as saved now. done({lines, note}) with the server's lines
+    // (a save the server would refuse becomes one hard line), or done({error, note}) when it cannot answer.
+    window.schedServerCheck = function (url, fields, done) {
+        var token = document.querySelector('input[name="csrf_token"]');
+        var body = new URLSearchParams();
+        Object.keys(fields).forEach(function (k) {
+            if (fields[k] !== null && fields[k] !== undefined) { body.append(k, String(fields[k])); }
+        });
+        body.append('csrf_token', token ? token.value : '');
+        var at = function () { return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+        var failed = function (why) {
+            done({ error: why, note: why + ' These lines use the schedule as the page loaded it; saving checks again.' });
+        };
+        fetch(url, { method: 'POST', body: body, credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            .then(function (res) { return res.json(); })
+            .then(function (r) {
+                var note = 'Checked against the schedule as saved at ' + at() + '.';
+                if (r && r.ok === true && Array.isArray(r.lines)) {
+                    done({ lines: r.lines.map(function (l) {
+                        return { label: String(l.label), status: ['ok', 'soft', 'hard', 'info'].indexOf(l.status) !== -1 ? l.status : 'info', text: String(l.text) };
+                    }), note: note });
+                } else if (r && r.refused) {
+                    done({ lines: [{ label: 'Cannot save', status: 'hard', text: String(r.error) }], note: note });
+                } else {
+                    failed(r && r.error ? String(r.error) : 'The server could not run the check.');
+                }
+            })
+            .catch(function () { failed('The server could not be reached.'); });
+    };
+
+    // The line under a live check that says where its lines come from (hidden when text is empty).
+    window.schedCheckNote = function (list, text) {
+        var box = list.parentNode;
+        var el = box.querySelector('[data-live-source]');
+        if (!el) {
+            el = document.createElement('p');
+            el.className = 'sched-livecheck-source';
+            el.setAttribute('data-live-source', '');
+            box.appendChild(el);
+        }
+        el.textContent = text || '';
+        el.hidden = !text;
+    };
+
     // Preview forms: nothing is saved yet.
     document.querySelectorAll('form[data-sched-preview]').forEach(function (form) {
         form.addEventListener('submit', function (ev) {

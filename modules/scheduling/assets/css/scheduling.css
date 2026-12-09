@@ -272,6 +272,8 @@ button.sched-lock-btn:hover { color: var(--sms-primary); }
 .sched-livecheck li.is-hard .ti { color: var(--sms-danger); }
 .sched-livecheck li.is-hard { background: rgba(220, 38, 38, 0.05); }
 .sched-livecheck li.is-info .ti { color: var(--sms-info); }
+.sched-livecheck-source { margin: 0; padding: 0.4rem 0.85rem; font-size: 0.75rem; color: var(--sms-text-muted);
+    border-top: 1px solid var(--sms-border-soft, var(--sms-border)); }
 
 /* Small stat boxes in modals */
 .sched-mini-stat {

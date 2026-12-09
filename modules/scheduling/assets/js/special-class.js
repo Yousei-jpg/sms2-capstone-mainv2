@@ -1,7 +1,8 @@
-/* SMS 2 - Special Class Scheduling (front-end phase).
+/* SMS 2 - Special Class Scheduling.
  * The live check runs here with the same rules as schedSpecialClassCheck()
- * in includes/page-data.php. In the API phase, check() becomes a call to the
- * server. With the sample, saving is a preview; with the database the form posts
+ * in includes/page-data.php. With the database it also asks the server (live-check.php,
+ * schedLiveSpecialCheck()), whose lines, on the schedule as saved now, replace the page's own.
+ * With the sample, saving is a preview; with the database the form posts
  * (includes/actions-special.php checks it again). */
 (function () {
     'use strict';
@@ -169,6 +170,9 @@
     var submitBtn = form.querySelector('[data-submit-btn]');
     var iconFor = { ok: 'circle-check', soft: 'alert-triangle', hard: 'circle-x', info: 'info-circle' };
     var hardNow = false;
+    // Database: the server's answer for the choice srv.key (null while it is asked).
+    var askServer = data.checkUrl && window.schedServerCheck ? window.schedServerCheck : null;
+    var srv = { key: null, lines: null, seq: 0, timer: 0 };
 
     function render() {
         var v = values();
@@ -197,14 +201,54 @@
             tNote.textContent = '';
         }
 
-        var lines = check(values());
+        v = values();   // the section's size is filled in above
+        var lines = check(v);
+        var waiting = lines.length === 1 && lines[0].status === 'info' && (lines[0].label === 'Check' || lines[0].label === 'Date');
+        if (!askServer || waiting) {
+            srv.key = null;
+            srv.seq++;   // an answer still on its way is for another choice
+            if (askServer) { window.schedCheckNote(list, ''); }
+            show(lines, waiting);
+            return;
+        }
+        var fields = { check: 'special', subject: v.subject, group: v.group, students: v.students, teacher: v.teacher.id,
+            room: v.room.code, block: v.block.label, meets: $('#scMeets').value, date: v.date, request: data.ownId };
+        var key = JSON.stringify(fields);
+        if (key === srv.key && srv.lines) { show(srv.lines, false); return; }
+        // At once: the page's own check; then the server's lines replace it.
+        show(lines, false);
+        if (key !== srv.key) {
+            srv.key = key;
+            srv.lines = null;
+            window.schedCheckNote(list, 'Checking against the schedule as saved now…');
+            ask(fields);
+        }
+    }
+
+    function show(lines, waiting) {
         list.innerHTML = lines.map(function (l) {
             return '<li class="is-' + l.status + '">' + icon(iconFor[l.status]) + '<span class="sched-lc-label">' + esc(l.label) + '</span><span>' + esc(l.text) + '</span></li>';
         }).join('');
         hardNow = lines.some(function (l) { return l.status === 'hard'; });
-        var waiting = lines.length === 1 && lines[0].status === 'info' && (lines[0].label === 'Check' || lines[0].label === 'Date');
         submitBtn.disabled = hardNow || waiting;
         submitBtn.title = hardNow ? 'Fix the hard conflict first' : (waiting ? 'Complete the form first' : '');
+    }
+
+    function ask(fields) {
+        var seq = ++srv.seq;
+        clearTimeout(srv.timer);
+        srv.timer = setTimeout(function () {
+            askServer(data.checkUrl, fields, function (res) {
+                if (seq !== srv.seq) { return; }   // the form changed meanwhile
+                if (res.lines) {
+                    srv.lines = res.lines;
+                    show(res.lines, false);
+                } else {
+                    srv.key = null;   // the page's lines stay; the next change asks again
+                }
+                window.schedCheckNote(list, res.note);
+            });
+        }, 200);
     }
 
     form.addEventListener('change', render);
