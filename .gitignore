@@ -1,6 +1,8 @@
 # Machine-specific config (copy from config/local.example.php)
 config/local.php
 config/local.infinityfree.php
+# Class Schedule demo switch (modules/scheduling/tools/demo.php on)
+config/demo.php
 
 # Secrets and generated keys
 storage/keys/*

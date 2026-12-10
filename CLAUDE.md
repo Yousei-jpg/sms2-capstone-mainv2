@@ -175,6 +175,11 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   P03 deadline or class dates changed → the roles concerned, P03 close term → all, P15 accept warning → the encoder,
   P19 publish → also Admin and Registrar, P14 publish exams → also Super Admin. `schedNotifyRoles(..., $notMe)` leaves out
   the actor. Full table: README "Notices between roles".
+- Demo database (decided 10 Dec 2026, for showing the data passing to the panel): `tools/demo.php reset|on|off|leave|worker|events|status`
+  builds `sms2_demo` (copy of sms2_db for the accounts + a small term made with the handlers: 3 BSIT sections, 4 teachers,
+  5 rooms, 4 subjects); `on` writes `config/demo.php` (gitignored, loaded by `config/config.php`; a value already in the
+  environment wins, so the checkers keep their own database). The real sms2_db stays free of demo rows; the PHP sample
+  stays for the checkers. Demo script: README "Demo database".
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 

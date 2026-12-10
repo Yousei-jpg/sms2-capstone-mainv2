@@ -1207,3 +1207,39 @@ nothing, so it sends none.
 | P26 a model version switched on | Academic Officer | AI Model Training |
 
 Tests: `check-db-source.php` "Notices: …" (each new notice reaches every user of the role, and nobody else).
+
+## Demo database: data passing between the roles (10 Dec 2026)
+
+`tools/demo.php` builds **`sms2_demo`**, a small term in which every hand-off really saves and really reaches the
+next role's bell, to show the module to the panel. The real `sms2_db` is only read (to copy the accounts); the PHP
+sample (`page-data.php`) and every checker stay as they are. The demo never sends e-mail (its SMTP settings are
+blank, so e-mails wait in the queue).
+
+| Command (from the project folder) | What it does |
+|---|---|
+| `php modules/scheduling/tools/demo.php reset` | Builds `sms2_demo` again: a copy of `sms2_db` (all accounts sign in as usual) + the small term below. Dates follow the day it runs: run it before presenting. |
+| `php modules/scheduling/tools/demo.php on` | This copy of the site uses `sms2_demo` and saves for real (writes `config/demo.php`, not committed; `config/config.php` loads it). |
+| `php modules/scheduling/tools/demo.php off` | Back to `sms2_db`. |
+| `php modules/scheduling/tools/demo.php leave` | Faculty Management approves Ms. Rina Flores's sick leave on her next Monday of classes (a `leave.approved` event). |
+| `php modules/scheduling/tools/demo.php worker` | One pass of the job worker (runs the exam timetable job). |
+| `php modules/scheduling/tools/demo.php events` | The events the module sent to the other departments. |
+| `php modules/scheduling/tools/demo.php status` | Sections, conflicts and unread notices per role. |
+
+If `config/local.php` sets `DB_NAME`, `on` refuses: set `DB_NAME` to `sms2_demo` and `SCHED_DATA_SOURCE` to
+`database` there instead for the demo.
+
+**The small term** (made with the module's own handlers, so the notices are real): opened by the Super Admin
+(deadline notices to Admin, Faculty, Staff, Academic Officer); BSIT only, 4 subjects (IT101, IT102 in the computer
+labs; GE101, GE102), 5 rooms (MB-101–103, CL-201–202), 8 time blocks, 4 teachers (the Faculty account is Prof. Mark
+Villanueva; Ms. Rina Flores, Mr. Paolo Garcia, Engr. Leo Ramirez have no login), 3 sections encoded by the Staff
+account: BSIT-1101 in progress (GE102 left empty), BSIT-1102 submitted, BSIT-1103 approved. Prelim and Midterm dates.
+No conflict.
+
+**Demo script** (each step's notice is in the next role's bell):
+1. Faculty: Availability & Preferences → Submit → Academic Officer: "Prof. Mark Villanueva submitted their availability" (opens P12).
+2. Staff: Section Assignment Tool → BSIT-1101 → GE102: Mr. Paolo Garcia, MB-102, TTh-B → Submit for Review → Academic Officer: "BSIT-1101 submitted for review".
+3. Admin: Room Management → MB-102 → Under repair → Academic Officer and Staff: "Room MB-102 is closed"; set it Available again → officer: "is open again".
+4. Academic Officer: Approval Queue → approve BSIT-1101 and BSIT-1102 → Staff: "… was approved".
+5. Academic Officer: Publish Schedule → Faculty, Staff, Super Admin, Admin, Registrar: "… schedule is published"; `demo.php events` shows `schedule.published` (for the Registrar / Student Portal, Faculty Management, LMS).
+6. `demo.php leave` → Academic Officer: "Ms. Rina Flores is on leave …"; Substitute Assignment Tracker → assign Prof. Mark Villanueva to the 9:30 class → Faculty: "You cover …" (also in My Schedule); event `substitution.assigned`.
+7. Academic Officer: Exam Timetable Generator → Generate Timetable; `demo.php worker` → officer: "Exam job #1 finished"; Proceed to Publish → Faculty: "Your Prelim proctor duties" (My Schedule, Faculty Home), Super Admin: "The Prelim exams are published"; event `exams.published`.

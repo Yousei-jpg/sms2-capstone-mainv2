@@ -23,6 +23,10 @@ if (!defined('ROOT_PATH')) {
 
 // Optional machine-specific overrides. Copy config/local.example.php to
 // config/local.php on another computer if its MySQL settings are different.
+// Class Schedule demo switch (modules/scheduling/tools/demo.php on / off): points this copy at sms2_demo.
+if (is_readable(__DIR__ . '/demo.php')) {
+    require_once __DIR__ . '/demo.php';
+}
 $sms2LocalConfig = __DIR__ . '/local.php';
 if (is_readable($sms2LocalConfig)) {
     require_once $sms2LocalConfig;
