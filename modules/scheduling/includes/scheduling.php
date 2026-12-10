@@ -228,7 +228,7 @@ function schedAssets(): void
     }
     $done = true;
     $base = e(BASE_URL) . '/modules/scheduling/assets';
-    echo '<link href="' . $base . '/css/scheduling.css?v=28" rel="stylesheet">' . "\n";
+    echo '<link href="' . $base . '/css/scheduling.css?v=29" rel="stylesheet">' . "\n";
     echo '<script src="' . $base . '/js/scheduling.js?v=14" defer></script>' . "\n";
 }
 
@@ -371,15 +371,18 @@ function schedViewOnlyNotice(string $slug): void
  */
 function schedDashTile(string $icon, string $kind, string $value, string $label, string $note, ?string $spark = null, ?array $go = null, string $after = '', string $col = 'col-12 col-sm-6 col-xl-3'): string
 {
+    // Layout of 10 Dec 2026 (the user's reference dashboards): label and icon box on top, the number,
+    // a note, then the link in a footer under a line.
     return '<div class="' . e($col) . '"><section class="card sched-card sched-kpi ' . e($kind) . ' h-100">'
-        . '<div class="card-body d-flex align-items-start gap-3">'
-        . '<span class="stat-icon flex-shrink-0" style="width:2.6rem;height:2.6rem">' . smsIcon($icon, ['aria-hidden' => 'true']) . '</span>'
-        . '<div class="flex-grow-1"><div class="small text-muted">' . e($label) . '</div>'
-        . '<div class="d-flex align-items-end justify-content-between gap-2">'
+        . '<div class="card-body sched-kpi-body">'
+        . '<div class="sched-kpi-top"><span class="sched-kpi-label">' . e($label) . '</span>'
+        . '<span class="stat-icon">' . smsIcon($icon, ['aria-hidden' => 'true']) . '</span></div>'
+        . '<div class="sched-kpi-row">'
         . '<div class="sched-dash-value ' . ($kind === 'danger' && $value !== '0' ? 'text-danger' : '') . '">' . e($value) . '</div>' . ($spark ?? '')
         . '</div><div class="sched-kpi-note">' . e($note) . '</div>' . $after
-        . ($go ? '<a class="small fw-semibold" href="' . e($go[0]) . '">' . e($go[1]) . '</a>' : '')
-        . '</div></div></section></div>';
+        . '</div>'
+        . ($go ? '<div class="sched-kpi-foot"><a href="' . e($go[0]) . '">' . e($go[1]) . ' ' . smsIcon('ti-arrow-right', ['aria-hidden' => 'true']) . '</a></div>' : '')
+        . '</section></div>';
 }
 
 /**

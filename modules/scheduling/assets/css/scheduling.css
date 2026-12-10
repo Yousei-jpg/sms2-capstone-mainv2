@@ -981,3 +981,185 @@ a.sched-tab { text-decoration: none; }
 .sched-week-class.is-off { border-color: var(--sms-border); border-style: dashed; background: var(--sms-surface-muted); color: var(--sms-text-muted); opacity: 0.8; }
 .sched-subj-key.is-off { border: 1px dashed var(--sms-text-muted); background: var(--sms-surface-muted); }
 .sched-table tr.sched-row-off > td { color: var(--sms-text-muted); }
+
+/* =====================================================================
+   UI refresh (10 Dec 2026, the user's two reference dashboards): clean cards, KPI tiles with a small
+   icon box, light table heads, status pills with a dot, tidy buttons, inputs and calendars.
+   Only the page content (.sms-main) of the Class Schedule pages: the sidebar and header keep their look.
+   ===================================================================== */
+.sms-main { --sched-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); --sched-btn-shadow: 0 1px 2px rgba(16, 24, 40, 0.06); }
+[data-theme="dark"] .sms-main { --sched-shadow: none; --sched-btn-shadow: none; }
+
+/* Cards */
+.sms-main .sched-card { border-color: var(--sms-border); border-radius: 14px; box-shadow: var(--sched-shadow); }
+.sms-main .sched-card > .card-body { padding: 1.25rem 1.4rem; }
+.sms-main .sched-card-head { margin-bottom: 1rem; }
+.sms-main .sched-card-head h2 { font-size: 1rem; font-weight: 600; letter-spacing: -0.005em; gap: 0.6rem; }
+.sms-main .sched-card-head h2 > .ti {
+    width: 2rem; height: 2rem; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 9px; background: var(--sms-primary-xlight); color: var(--sms-primary); font-size: 1.05rem;
+}
+.sms-main .sched-card-head .sched-sub { font-size: 0.8rem; }
+
+/* KPI tiles (schedDashTile): label and icon box on top, the number, a note, an optional footer link */
+.sms-main .sched-kpi { display: flex; flex-direction: column; }
+.sms-main .sched-kpi-body { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 auto; }
+.sms-main .sched-kpi-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.45rem; }
+.sms-main .sched-kpi-label { font-size: 0.84rem; font-weight: 500; color: var(--sms-text-muted); line-height: 1.35; }
+.sms-main .sched-kpi .stat-icon {
+    width: 2.3rem; height: 2.3rem; flex-shrink: 0; border-radius: 10px; font-size: 1.15rem;
+    border: 1px solid var(--sms-border); background: var(--sms-surface-solid); color: var(--sms-primary);
+}
+.sms-main .sched-kpi.info .stat-icon { color: var(--sms-info); background: rgba(2, 132, 199, 0.08); border-color: transparent; }
+.sms-main .sched-kpi.warning .stat-icon { color: var(--sms-warning); background: rgba(217, 119, 6, 0.09); border-color: transparent; }
+.sms-main .sched-kpi.danger .stat-icon { color: var(--sms-danger); background: rgba(220, 38, 38, 0.08); border-color: transparent; }
+.sms-main .sched-kpi.success .stat-icon { color: var(--sms-success); background: rgba(22, 163, 74, 0.08); border-color: transparent; }
+.sms-main .sched-kpi.primary .stat-icon { background: var(--sms-primary-xlight); border-color: transparent; }
+.sms-main .sched-kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5rem; }
+.sms-main .sched-dash-value { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: var(--sms-text-strong); }
+.sms-main .sched-kpi .sched-kpi-note { font-size: 0.78rem; margin-top: 0.15rem; }
+.sms-main .sched-kpi-foot { border-top: 1px solid var(--sms-border); padding: 0.65rem 1.4rem; }
+.sms-main .sched-kpi-foot a { font-size: 0.82rem; font-weight: 600; text-decoration: none; color: var(--sms-primary); display: inline-flex; align-items: center; gap: 0.3rem; }
+.sms-main .sched-kpi-foot a:hover { text-decoration: underline; }
+
+/* Small number cards (P15, P16, P17): label on top, the number below, the icon box on the right */
+.sms-main .sched-mini-stat {
+    display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 0.75rem;
+    padding: 1rem 1.15rem; border: 1px solid var(--sms-border); border-radius: 14px; background: var(--sms-surface-solid); box-shadow: var(--sched-shadow);
+}
+.sms-main .sched-mini-stat > .ti { grid-column: 2; grid-row: 1 / span 2; width: 2.4rem; height: 2.4rem; border-radius: 10px; font-size: 1.2rem; }
+.sms-main .sched-mini-stat > span { grid-column: 1; grid-row: 1; font-size: 0.82rem; font-weight: 500; color: var(--sms-text-muted); }
+.sms-main .sched-mini-stat > strong { grid-column: 1; grid-row: 2; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; color: var(--sms-text-strong); }
+
+/* Tables: light head, roomy rows, soft hover */
+.sms-main .sched-table { font-size: 0.875rem; }
+.sms-main .sched-table thead th {
+    text-transform: none; letter-spacing: 0; font-size: 0.78rem; font-weight: 600; color: var(--sms-text-muted);
+    background: var(--sms-table-head-bg, var(--sms-surface-muted)); border-bottom: 1px solid var(--sms-border); border-top: 0;
+}
+.sms-main .sched-table:not(.table-sm) > :not(caption) > * > * { padding: 0.8rem 0.9rem; }
+.sms-main .sched-table:not(.table-sm) thead th { padding-top: 0.7rem; padding-bottom: 0.7rem; }
+.sms-main .sched-table thead tr > th:first-child { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+.sms-main .sched-table thead tr > th:last-child { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+.sms-main .sched-table thead th { border-bottom-color: transparent; }
+.sms-main .sched-table tbody tr:first-child > * { border-top: 0; }
+.sms-main .sched-table tbody tr:hover > td { background-color: color-mix(in srgb, var(--sms-primary) 3%, transparent); }
+.sms-main .sched-table-foot { padding-top: 0.9rem; font-size: 0.8rem; }
+
+/* Status pills: rounded, a dot, a thin tinted edge */
+.sms-main .badge-sms {
+    display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; padding: 0.22rem 0.6rem;
+    font-size: 0.74rem; font-weight: 600; line-height: 1.3; border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.sms-main .badge-sms:not(:has(.ti))::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.sms-main .badge.rounded-pill.text-bg-light { background: var(--sms-surface-solid) !important; color: var(--sms-text-strong) !important;
+    border: 1px solid var(--sms-border) !important; font-weight: 600; }
+
+/* Buttons */
+.sms-main .btn { border-radius: 9px; font-weight: 600; font-size: 0.875rem; line-height: 1.25; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.55rem 1rem; }
+.sms-main .btn .ti { font-size: 1.05em; }
+.sms-main .btn-sm { border-radius: 8px; font-size: 0.8rem; padding: 0.38rem 0.75rem; }
+.sms-main .btn-lg { border-radius: 10px; font-size: 0.95rem; padding: 0.7rem 1.3rem; }
+.sms-main .btn-primary {
+    --bs-btn-bg: var(--sms-primary); --bs-btn-border-color: var(--sms-primary); --bs-btn-color: #fff;
+    --bs-btn-hover-bg: var(--sms-primary-dark); --bs-btn-hover-border-color: var(--sms-primary-dark); --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: var(--sms-primary-dark); --bs-btn-active-border-color: var(--sms-primary-dark);
+    --bs-btn-disabled-bg: var(--sms-primary); --bs-btn-disabled-border-color: var(--sms-primary); box-shadow: var(--sched-btn-shadow);
+}
+[data-theme="dark"] .sms-main .btn-primary {
+    --bs-btn-bg: #2563eb; --bs-btn-border-color: #2563eb; --bs-btn-hover-bg: #1d4ed8; --bs-btn-hover-border-color: #1d4ed8;
+    --bs-btn-active-bg: #1d4ed8; --bs-btn-active-border-color: #1d4ed8; --bs-btn-disabled-bg: #2563eb; --bs-btn-disabled-border-color: #2563eb;
+}
+.sms-main .btn-light, .sms-main .btn-outline-secondary {
+    --bs-btn-bg: var(--sms-surface-solid); --bs-btn-color: var(--sms-text-strong); --bs-btn-border-color: var(--sms-border);
+    --bs-btn-hover-bg: var(--sms-surface-muted); --bs-btn-hover-color: var(--sms-text-strong); --bs-btn-hover-border-color: var(--sms-border);
+    --bs-btn-active-bg: var(--sms-surface-muted); --bs-btn-active-color: var(--sms-text-strong); --bs-btn-active-border-color: var(--sms-border);
+    --bs-btn-disabled-bg: var(--sms-surface-solid); --bs-btn-disabled-color: var(--sms-text-muted); --bs-btn-disabled-border-color: var(--sms-border);
+    box-shadow: var(--sched-btn-shadow);
+}
+.sms-main .btn-light.border { border-color: var(--sms-border) !important; }
+.sms-main .btn-outline-primary {
+    --bs-btn-bg: var(--sms-surface-solid); --bs-btn-color: var(--sms-primary); --bs-btn-border-color: var(--sms-border);
+    --bs-btn-hover-bg: var(--sms-primary-xlight); --bs-btn-hover-color: var(--sms-primary); --bs-btn-hover-border-color: var(--sms-primary-light);
+    --bs-btn-active-bg: var(--sms-primary-xlight); --bs-btn-active-color: var(--sms-primary); --bs-btn-active-border-color: var(--sms-primary-light);
+    box-shadow: var(--sched-btn-shadow);
+}
+.sms-main .btn-success { box-shadow: var(--sched-btn-shadow); }
+/* Row actions in tables: soft, so the table does not shout */
+.sms-main .sched-table .btn-primary {
+    --bs-btn-bg: var(--sms-primary-xlight); --bs-btn-color: var(--sms-primary); --bs-btn-border-color: transparent;
+    --bs-btn-hover-bg: var(--sms-primary); --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: var(--sms-primary); box-shadow: none;
+}
+[data-theme="dark"] .sms-main .sched-table .btn-primary { --bs-btn-bg: rgba(59, 130, 246, 0.18); --bs-btn-color: #93c5fd; --bs-btn-hover-bg: #2563eb; }
+
+/* Icon buttons */
+.sms-main .sched-icon-btn {
+    width: 2rem; height: 2rem; border-radius: 9px; background: var(--sms-surface-solid); border: 1px solid var(--sms-border);
+    color: var(--sms-text-muted); box-shadow: var(--sched-btn-shadow); transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.sms-main .sched-icon-btn:hover { background: var(--sms-primary-xlight); color: var(--sms-primary); border-color: transparent; }
+.sms-main .sched-icon-btn.sched-danger:hover { background: rgba(220, 38, 38, 0.08); color: var(--sms-danger); border-color: transparent; }
+.sms-main .sched-icon-btn .ti { font-size: 1rem; }
+
+/* Forms */
+.sms-main .form-label { font-size: 0.82rem; font-weight: 600; color: var(--sms-text-strong); margin-bottom: 0.35rem; }
+.sms-main .form-control, .sms-main .form-select {
+    border-radius: 9px; border-color: var(--sms-border); font-size: 0.875rem; min-height: 2.5rem;
+    padding-top: 0.5rem; padding-bottom: 0.5rem; padding-left: 0.85rem; box-shadow: var(--sched-btn-shadow);
+}
+.sms-main .form-control { padding-right: 0.85rem; }
+.sms-main textarea.form-control { min-height: 5rem; }
+.sms-main .form-control-sm, .sms-main .form-select-sm { min-height: 2.15rem; font-size: 0.82rem; border-radius: 8px; padding-top: 0.3rem; padding-bottom: 0.3rem; }
+.sms-main .form-control:focus, .sms-main .form-select:focus { border-color: var(--sms-primary-light); box-shadow: 0 0 0 3px var(--sms-primary-xlight); }
+.sms-main .form-control[readonly], .sms-main .form-control:disabled, .sms-main .form-select:disabled { background-color: var(--sms-surface-muted); box-shadow: none; }
+.sms-main .form-text { font-size: 0.76rem; color: var(--sms-text-muted); }
+.sms-main .form-check-input { border-color: var(--sms-border); }
+.sms-main .form-check-input:checked { background-color: var(--sms-primary); border-color: var(--sms-primary); }
+.sms-main .form-check-input:focus { box-shadow: 0 0 0 3px var(--sms-primary-xlight); border-color: var(--sms-primary-light); }
+.sms-main .sched-search > .form-control { padding-left: 2.3rem; }
+
+/* Filter chips: soft when on */
+.sms-main .sched-chip { background: var(--sms-surface-solid); border-color: var(--sms-border); padding: 0.32rem 0.8rem; font-size: 0.8rem; }
+.sms-main .sched-chip:hover { background: var(--sms-surface-muted); }
+.sms-main .sched-chip[aria-pressed="true"], .sms-main .sched-chip.is-on { background: var(--sms-primary-xlight); border-color: transparent; color: var(--sms-primary); font-weight: 600; }
+
+/* Segmented views (Table / Calendar, Week / List …): a light track with a white thumb */
+.sms-main .sched-seg { border: 0; padding: 3px; gap: 2px; border-radius: 10px; background: var(--sms-surface-muted); box-shadow: inset 0 0 0 1px var(--sms-border); }
+.sms-main .sched-seg-btn { border-radius: 8px; border: 0 !important; color: var(--sms-text-muted); font-weight: 600; background: transparent; }
+.sms-main .sched-seg-btn:hover { background: transparent; color: var(--sms-text-strong); }
+.sms-main .sched-seg-btn.active, .sms-main .sched-seg-btn[aria-pressed="true"] {
+    background: var(--sms-surface-solid); color: var(--sms-primary); box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1);
+}
+[data-theme="dark"] .sms-main .sched-seg-btn.active, [data-theme="dark"] .sms-main .sched-seg-btn[aria-pressed="true"] { background: rgba(148, 163, 184, 0.16); color: #fff; }
+
+/* Alerts: light tint, thin edge */
+.sms-main .sched-alert { border-radius: 12px; padding: 0.85rem 1.05rem; --bs-alert-color: var(--sms-text-strong); }
+.sms-main .sched-alert.alert-info { --bs-alert-bg: rgba(2, 132, 199, 0.06); --bs-alert-border-color: rgba(2, 132, 199, 0.22); }
+.sms-main .sched-alert.alert-info > .ti { color: var(--sms-info); }
+.sms-main .sched-alert.alert-warning { --bs-alert-bg: rgba(217, 119, 6, 0.07); --bs-alert-border-color: rgba(217, 119, 6, 0.25); }
+.sms-main .sched-alert.alert-warning > .ti { color: var(--sms-warning); }
+.sms-main .sched-alert.alert-danger { --bs-alert-bg: rgba(220, 38, 38, 0.06); --bs-alert-border-color: rgba(220, 38, 38, 0.22); }
+.sms-main .sched-alert.alert-danger > .ti { color: var(--sms-danger); }
+.sms-main .sched-alert.alert-success { --bs-alert-bg: rgba(22, 163, 74, 0.07); --bs-alert-border-color: rgba(22, 163, 74, 0.24); }
+.sms-main .sched-alert.alert-success > .ti { color: var(--sms-success); }
+.sms-main .sched-alert.alert-secondary { --bs-alert-bg: var(--sms-surface-muted); --bs-alert-border-color: var(--sms-border); }
+
+/* Week calendars: rounded frame, light day heads, calm class boxes */
+.sms-main .sched-week { border-radius: 12px; border-color: var(--sms-border); }
+.sms-main .sched-week-head { height: 2.4rem; font-size: 0.74rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em;
+    color: var(--sms-text-muted); background: var(--sms-surface-muted); border-bottom-color: var(--sms-border); }
+.sms-main .sched-week-head.is-today { color: var(--sms-primary); background: var(--sms-primary-xlight); }
+.sms-main .sched-week-times { margin-top: 2.4rem; font-size: 0.66rem; }
+.sms-main .sched-week-class { border-radius: 8px; padding: 0.25rem 0.4rem; box-shadow: none; }
+.sms-main .sched-exam-cal-item { border-radius: 8px; }
+.sms-main .sched-exam-cal thead th { text-transform: uppercase; letter-spacing: 0.03em; font-size: 0.72rem; }
+
+/* Modals */
+.sms-main .modal-content { border-radius: 16px; border: 1px solid var(--sms-border); box-shadow: 0 20px 40px -12px rgba(16, 24, 40, 0.25); }
+.sms-main .modal-header { border-bottom-color: var(--sms-border); padding: 1rem 1.4rem; }
+.sms-main .modal-body { padding: 1.2rem 1.4rem; }
+.sms-main .modal-footer { border-top-color: var(--sms-border); padding: 0.85rem 1.4rem; gap: 0.5rem; }
+.sms-main .modal-title { font-weight: 600; }
+
+/* Links inside number cards: no underline */
+.sms-main .sched-kpi a, .sms-main .sched-queue a { text-decoration: none; }

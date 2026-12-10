@@ -1243,3 +1243,19 @@ No conflict.
 5. Academic Officer: Publish Schedule → Faculty, Staff, Super Admin, Admin, Registrar: "… schedule is published"; `demo.php events` shows `schedule.published` (for the Registrar / Student Portal, Faculty Management, LMS).
 6. `demo.php leave` → Academic Officer: "Ms. Rina Flores is on leave …"; Substitute Assignment Tracker → assign Prof. Mark Villanueva to the 9:30 class → Faculty: "You cover …" (also in My Schedule); event `substitution.assigned`.
 7. Academic Officer: Exam Timetable Generator → Generate Timetable; `demo.php worker` → officer: "Exam job #1 finished"; Proceed to Publish → Faculty: "Your Prelim proctor duties" (My Schedule, Faculty Home), Super Admin: "The Prelim exams are published"; event `exams.published`.
+
+## UI style (10 Dec 2026)
+
+The page content follows the user's two reference dashboards; the sidebar and header did not change. All of it is
+the last section of `assets/css/scheduling.css` ("UI refresh"), scoped to `.sms-main` so it loads only with the
+Class Schedule pages:
+- Cards: 14px corners, thin border, a faint shadow; each card title has its icon in a small tinted box.
+- KPI tiles (`schedDashTile()`): the label with the icon box on the right, the big number, a note, and the link in a
+  footer under a line. The small number cards (`sched-mini-stat`, P09 / P15 / P16 / P17) follow the same layout.
+- Tables: a light rounded head row in normal case, roomier rows, a soft hover; row buttons in a table are soft
+  (tinted), not solid. Status pills (`badge-sms`) are rounded with a dot.
+- Buttons: 9px corners, the theme's primary blue (dark mode: #2563eb for contrast), white secondary buttons with a
+  border; icon buttons are white squares that tint on hover.
+- Inputs and selects: 40px high, 9px corners, a light focus ring; read-only fields are grey.
+- Chips are soft when on; segmented views (Table / Calendar …) are a light track with a white thumb.
+- Alerts: a light tint with a thin edge. Week calendars: rounded frame, light upper-case day heads, calm class boxes.

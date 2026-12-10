@@ -43,21 +43,13 @@ $statusLabel = static fn(string $s): string => SCHED_ROOM_STATUSES[$s] ?? ucfirs
 
 <div class="row g-3">
     <?php foreach ([
-        ['primary', 'ti-building', count($rooms), 'Rooms'],
-        ['info', 'ti-presentation', $lectureCount, 'Lecture'],
-        ['success', 'ti-device-desktop', $labCount, 'Labs'],
-        ['warning', 'ti-tool', $closedCount, 'Maintenance'],
+        ['is-info', 'ti-building', count($rooms), 'Rooms'],
+        ['is-primary', 'ti-presentation', $lectureCount, 'Lecture'],
+        ['is-ok', 'ti-device-desktop', $labCount, 'Labs'],
+        ['is-soft', 'ti-tool', $closedCount, 'Maintenance'],
     ] as [$tone, $icon, $value, $label]): ?>
         <div class="col-6 col-xl-3">
-            <section class="card stat-card sched-kpi <?= $tone ?> h-100">
-                <div class="card-body d-flex align-items-center">
-                    <div class="stat-icon me-3"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?></div>
-                    <div>
-                        <h4 class="mb-0 fw-bold"><?= (int) $value ?></h4>
-                        <h6 class="text-muted mb-0 small"><?= e($label) ?></h6>
-                    </div>
-                </div>
-            </section>
+            <div class="sched-mini-stat <?= $tone ?>"><?= smsIcon($icon, ['aria-hidden' => 'true']) ?><strong><?= (int) $value ?></strong><span><?= e($label) ?></span></div>
         </div>
     <?php endforeach; ?>
 </div>

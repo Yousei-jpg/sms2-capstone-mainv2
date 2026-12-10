@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=28`, `scheduling.js?v=14`, page scripts `?v=14`).
+  (now `scheduling.css?v=29`, `scheduling.js?v=14`, page scripts `?v=14`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -180,6 +180,9 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   5 rooms, 4 subjects); `on` writes `config/demo.php` (gitignored, loaded by `config/config.php`; a value already in the
   environment wins, so the checkers keep their own database). The real sms2_db stays free of demo rows; the PHP sample
   stays for the checkers. Demo script: README "Demo database".
+- UI style (decided 10 Dec 2026, from the user's two reference dashboards): page content only (sidebar and header kept):
+  cards, KPI tiles (label + icon box, number, footer link), light table heads, dot pills, tidy buttons / inputs / calendars.
+  The "UI refresh" section at the end of scheduling.css, scoped to `.sms-main`. See the README section "UI style".
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 
