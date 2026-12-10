@@ -435,6 +435,9 @@ function schedActPublishExams(array $in): array
                 'You proctor ' . $n . ' exam sitting' . ($n === 1 ? '' : 's') . ' of the ' . $name . ' exams. They are in My Schedule and your calendar feed.', $link, true);
         }
     }
+    schedNotifyRoles(['superadmin'], 'exam', 'The ' . $name . ' exams are published',
+        count($tt['exams']) . ' exams, ' . (int) $tt['sittings'] . ' section sittings, ' . count($duties) . ' proctor' . (count($duties) === 1 ? '' : 's') . ' told their duties.',
+        schedModuleUrl('pages/exam-timetable-generator.php'));
     schedDbInsert('sys_integration_events', [
         'event_type' => 'exams.published', 'source_module' => 'scheduling', 'aggregate_type' => 'exam_period', 'aggregate_id' => (int) $period['id'],
         'payload' => json_encode(['exam_period_id' => (int) $period['id'], 'period' => (string) $job['period'], 'job_id' => (int) $job['id'],

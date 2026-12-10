@@ -963,3 +963,21 @@ a.sched-tab { text-decoration: none; }
     .sched-run-icon .ti { animation: none; }
     .sched-run-bar .progress-bar { transition: none; }
 }
+
+/* Proctor duties from published exams (P22 My Schedule, P21 Faculty Home): slate with stripes, so they never read as a subject colour */
+.sched-week-class.is-proctor { border-color: #475569;
+    background: repeating-linear-gradient(135deg, rgba(71, 85, 105, 0.16) 0 6px, rgba(71, 85, 105, 0.06) 6px 12px); }
+.sched-subj-key.is-proctor { background: repeating-linear-gradient(135deg, #475569 0 2px, #94a3b8 2px 4px); }
+.sched-table tr.sched-row-proctor > td { background: rgba(71, 85, 105, 0.07); }
+.sched-proctor-note { color: #475569; margin-top: 0.15rem; }
+[data-theme="dark"] .sched-proctor-note { color: #cbd5e1; }
+[data-theme="dark"] .sched-week-class.is-proctor { border-color: #94a3b8;
+    background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.2) 0 6px, rgba(148, 163, 184, 0.07) 6px 12px); }
+.sched-duty-list { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; }
+.sched-duty-list li { display: flex; gap: 0.75rem; align-items: baseline; padding: 0.5rem 0; border-bottom: 1px solid var(--sms-border-soft, var(--sms-border)); font-size: 0.86rem; }
+.sched-duty-list li:last-child { border-bottom: 0; }
+.sched-duty-date { flex: 0 0 5.5rem; font-weight: 600; text-decoration: none; }
+/* No regular class on an exam day (decided 10 Dec 2026) */
+.sched-week-class.is-off { border-color: var(--sms-border); border-style: dashed; background: var(--sms-surface-muted); color: var(--sms-text-muted); opacity: 0.8; }
+.sched-subj-key.is-off { border: 1px dashed var(--sms-text-muted); background: var(--sms-surface-muted); }
+.sched-table tr.sched-row-off > td { color: var(--sms-text-muted); }

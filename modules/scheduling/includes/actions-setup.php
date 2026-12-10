@@ -110,8 +110,26 @@ function schedActSaveTerm(array $in): string
         [$t['academic_year'], $t['semester'], $t['campus'], $t['classes_start'], $t['classes_end'],
          $t['max_units_full_time'], $t['max_units_part_time'], $term['id']]
     );
+    $before = array_column(schedDbTermDeadlines(), 'due_date', 'deadline_type');
     schedSaveDeadlines($term['id'], $t['deadlines']);
-    return 'Saved ' . schedTermLabel($t) . ': term details and deadlines.';
+
+    // Tell each role whose deadline moved, and everyone who teaches or encodes when the class dates moved.
+    $label = schedTermLabel($t);
+    $told = 0;
+    foreach (SCHED_TERM_NOTICE_ROLES as $role => [$types, $page]) {
+        $moved = array_values(array_filter($types, static fn(string $type): bool => (string) ($before[$type] ?? '') !== $t['deadlines'][$type]));
+        if ($moved) {
+            $told += schedNotifyRoles([$role], 'deadline', 'Deadline changed: ' . $label,
+                'New deadline: ' . implode('; ', array_map(static fn(string $type): string => SCHED_DEADLINE_STEPS[$type][0] . ' by '
+                    . date('D, j M Y', strtotime($t['deadlines'][$type])), $moved)) . '.', schedModuleUrl($page), true, true);
+        }
+    }
+    if ($t['classes_start'] !== (string) $term['classes_start'] || $t['classes_end'] !== (string) $term['classes_end']) {
+        $told += schedNotifyRoles(['academic_officer', 'staff', 'faculty'], 'system', 'Class dates changed: ' . $label,
+            'Classes now run from ' . date('D, j M Y', strtotime($t['classes_start'])) . ' to ' . date('D, j M Y', strtotime($t['classes_end'])) . '.',
+            schedModuleUrl('index.php'), true, true);
+    }
+    return 'Saved ' . $label . ': term details and deadlines.' . ($told ? ' ' . $told . ' user' . ($told === 1 ? ' was' : 's were') . ' told what changed.' : '');
 }
 
 /**
@@ -183,6 +201,9 @@ function schedActCloseTerm(array $in): array
         );
     }
     schedDbExec("UPDATE scheduling_academic_terms SET status = 'closed' WHERE id = ?", [$term['id']]);
+    schedNotifyRoles(array_merge(array_keys(SCHED_TERM_NOTICE_ROLES), ['superadmin', 'registrar']), 'system', schedTermLabel($term) . ' is closed',
+        'The ' . schedTermLabel($term) . ' term is closed: its schedule is read-only now. The next term opens in Academic Term Setup.',
+        schedModuleUrl('index.php'), false, true);
     return ['message' => 'Closed ' . schedTermLabel($term) . '. Its schedule is now read-only; open the next term when it is ready.',
             'to' => schedModuleUrl('pages/academic-term-setup.php')];
 }
@@ -427,10 +448,47 @@ function schedActSaveRoom(array $in): array
             [$id, schedDbScheduleId()]
         )['n'] ?? 0);
         $message .= $open ? ' ' . $open . ' draft row' . ($open === 1 ? ' is' : 's are') . ' flagged "Unavailable room" for the Academic Officer.' : ' No draft row uses it.';
+        if ($flagged > 0) {
+            schedNotifyRoomClosed($id, $code, schedRoomClosedText($code, $status, $until), $open);
+        }
     } elseif ($freed) {
         $message .= ' ' . $freed . ' "Unavailable room" flag' . ($freed === 1 ? ' was' : 's were') . ' cleared.';
+        schedNotifyRoles(['academic_officer'], 'system', 'Room ' . $code . ' is open again',
+            'Room ' . $code . ' is available again: ' . $freed . ' "Unavailable room" flag' . ($freed === 1 ? ' was' : 's were') . ' cleared.',
+            schedModuleUrl('pages/conflict-checker.php'), false, true);
     }
     return ['message' => $message, 'log' => $old === null ? 'create' : 'update'];
+}
+
+/**
+ * P09 closing a room that draft rows use: the Academic Officer (Conflict Checker) and the
+ * Staff member of each section with a flagged row (Section Assignment Tool) are told.
+ */
+function schedNotifyRoomClosed(int $roomId, string $code, string $why, int $open): void
+{
+    schedNotifyRoles(['academic_officer'], 'system', 'Room ' . $code . ' is closed',
+        schedSentence($why) . ' ' . $open . ' draft row' . ($open === 1 ? ' is' : 's are') . ' flagged "Unavailable room" in the Conflict Checker.',
+        schedModuleUrl('pages/conflict-checker.php'), false, true);
+    $bySection = [];
+    foreach (schedDbRows(
+        "SELECT sec.code, sec.assigned_staff_id
+           FROM scheduling_conflicts c
+           JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+           JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+           JOIN scheduling_sections sec ON sec.id = ss.section_id
+          WHERE c.room_id = ? AND c.conflict_type_code = 'room_unavailable' AND c.status = 'open' AND e.schedule_id = ?
+            AND sec.assigned_staff_id IS NOT NULL",
+        [$roomId, schedDbScheduleId()]
+    ) as $r) {
+        $bySection[(int) $r['assigned_staff_id']][$r['code']] = true;
+    }
+    foreach ($bySection as $staff => $sections) {
+        $codes = array_keys($sections);
+        sort($codes);
+        schedNotifyUsers([$staff], 'system', 'Room ' . $code . ' is closed',
+            schedSentence($why) . ' Your rows in ' . implode(', ', $codes) . ' need another room.',
+            schedModuleUrl('pages/section-assignment-tool.php?section=' . rawurlencode($codes[0])));
+    }
 }
 
 /**

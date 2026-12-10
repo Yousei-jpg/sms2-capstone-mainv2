@@ -295,15 +295,19 @@ function schedNotifyUsers(array $userIds, string $category, string $title, strin
     return count($users);
 }
 
-/** In-app notices (scheduling_notifications) for every active user with one of the roles. */
-function schedNotifyRoles(array $roles, string $category, string $title, string $message, ?string $link = null, bool $email = false): int
+/**
+ * In-app notices (scheduling_notifications) for every active user with one of the roles.
+ * $notMe leaves out the signed-in user (they did it, so they already know).
+ */
+function schedNotifyRoles(array $roles, string $category, string $title, string $message, ?string $link = null, bool $email = false, bool $notMe = false): int
 {
     if ($roles === []) {
         return 0;
     }
     $users = schedDbRows(
-        "SELECT id FROM users WHERE status = 'active' AND role_key IN (" . implode(', ', array_fill(0, count($roles), '?')) . ')',
-        array_values($roles)
+        "SELECT id FROM users WHERE status = 'active' AND role_key IN (" . implode(', ', array_fill(0, count($roles), '?')) . ')'
+        . ($notMe ? ' AND id <> ?' : ''),
+        [...array_values($roles), ...($notMe ? [(int) schedUserId()] : [])]
     );
     foreach ($users as $u) {
         schedDbInsert('scheduling_notifications', [

@@ -964,6 +964,34 @@ if ($examJob) {
     if (!$made) { $err('Exam validation test: no two exams share a section'); }
 }
 
+// 26. Exam days have no regular classes (decided 10 Dec 2026): every Mon–Sat of an exam period is a break
+//     day; My Schedule / Faculty Home show the classes of those days as "No class", other days as usual;
+//     a leave on exam days has no class to cover. Proctor duties come only from published exams.
+$breaks = schedExamBreakDates();
+foreach (schedExamPeriods() as $p) {
+    foreach (schedDateRange($p['from'], $p['to']) as $date) {
+        $want = date('N', strtotime($date)) === '7' ? null : $p['name'] . ' exams';
+        if (($breaks[$date] ?? null) !== $want) { $err("Exam days: $date should be " . ($want ?? 'a normal day')); }
+    }
+}
+$prelim = schedExamPeriods()['prelim'] ?? null;
+if ($prelim) {
+    $examMonday = date('Y-m-d', strtotime($prelim['from'] . ' -' . ((int) date('N', strtotime($prelim['from'])) - 1) . ' days'));
+    $before = date('Y-m-d', strtotime($examMonday . ' -7 days'));
+    foreach (array_keys($teachers) as $tid) {
+        foreach (schedTeacherWeek($tid, $examMonday) as $it) {
+            if ((isset($breaks[$it['date']]) ? 'no_class' : 'class') !== ($it['kind'] === 'leave' ? 'class' : $it['kind'])) { $err("Exam days: teacher $tid {$it['date']} {$it['subject']} is '{$it['kind']}'"); }
+        }
+        foreach (schedTeacherWeek($tid, $before) as $it) {
+            if ($it['kind'] === 'no_class') { $err("Exam days: teacher $tid has 'no class' on {$it['date']}, before the exams"); }
+        }
+        if (schedProctorWeek($tid, $examMonday)) { $err("Exam days: teacher $tid has proctor duties from exams that are not published"); }
+    }
+    $onExamDays = schedAbsencesFrom([1 => ['teacher_id' => 1, 'date' => $prelim['from'], 'date_to' => $prelim['to'], 'half_day' => null, 'source' => 'leave',
+        'entry_id' => null, 'category' => 'Sick leave', 'received_at' => '', 'approved_at' => '', 'substitutes' => []]], $rows, schedTeacherRows())[1];
+    if ($onExamDays['classes'] !== [] || $onExamDays['status'] !== 'covered') { $err('Exam days: a leave on exam days still asks for substitutes'); }
+}
+
 if ($errors) {
     echo "Sample data has problems:\n - " . implode("\n - ", $errors) . "\n";
     exit(1);

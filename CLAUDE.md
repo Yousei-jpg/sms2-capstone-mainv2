@@ -57,7 +57,7 @@ code, then read `modules/scheduling/README.md` (the module's own guide) and the 
 - `components.css` caps `.modal-dialog` at 480px: widen specific modals by id in `scheduling.css`.
 - Bootstrap `.d-flex` beats `hidden`; `scheduling.css` forces `.sched-page [hidden]{display:none!important}`.
 - Bump asset versions in `schedAssets()` / `schedPageScript()` when CSS/JS changes
-  (now `scheduling.css?v=27`, `scheduling.js?v=14`, page scripts `?v=14`).
+  (now `scheduling.css?v=28`, `scheduling.js?v=14`, page scripts `?v=14`).
 - Charts: `includes/charts.php` (`schedLineChart()`, `schedSparkline()`, `schedBarList()`, `schedHeatmap()`, `schedRangePlot()`, `schedColumnChart()`, `schedChartToggle()`; the line graph takes a dashed second line, e.g. the pace needed); dashboard tiles via `schedDashTile()` in `includes/scheduling.php`;
   every chart has a table view; hover / arrow keys in `scheduling.js`; colours are theme variables (dark mode).
 
@@ -118,8 +118,8 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   1 class covered; 403 Ramos Sat 29 Aug, covered), 6 hard + 4 soft open conflicts, 1 accepted.
   Every count on every page is computed from this, so pages always agree.
 - **Always run** `php modules/scheduling/tools/check-sample-data.php` after changing sample data
-  (CLI only; 25 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
-  the section students, the P12 suggested teachers, the P16 room states, the P17 substitute lists, the P14 settings and validation).
+  (CLI only; 26 checks incl. no clashes, substitutes free, exam timetable clash-free, AI scores backed by their tests,
+  the section students, the P12 suggested teachers, the P16 room states, the P17 substitute lists, the P14 settings and validation, no classes on exam days).
 - Live checks exist twice and must stay identical: P11 (`section-assignment.js` `check()` =
   `schedCheckCandidate()` in `includes/conflict-check.php`, same lines word for word; a one-off parity
   run compared 9,568 candidates), P13 (`schedSpecialClassCheck()` in PHP = `special-class.js`),
@@ -166,6 +166,15 @@ P06 Account Requests has no page (P01 lists requests and links to User Accounts)
   daily time window + exam length = the slots, exam days, rooms, rules), "Optimization Engine Running" while a job is queued
   or running (`schedExamJobPending()`, real state, page re-checks every 5 s), filters + Table View (one row per sitting,
   Status from `schedExamIssues()`) / Calendar View, Run Validation, Proceed to Publish. Settings via `schedExamSettings()`.
+- P14 data per role (decided 10 Dec 2026): after Publish Exams, Faculty see their proctor duties in P22 My Schedule (card, grid,
+  list) and the P21 "Today" list (`schedProctorWeek()`), plus the notice and feed; Registrar stays without P14 (Sitemap).
+  **No regular classes on exam days**: every Mon–Sat of an exam period (`schedExamBreakDates()`) shows classes as
+  "No class" (P22, P21), the feed skips them, a leave there needs no substitute. See the README section of the same name.
+- Notices between roles (decided 10 Dec 2026, the user wants every submit / change to reach the role that acts next):
+  new notices for P23 availability → Academic Officer, P09 room closed / reopened → officer + Staff of flagged sections,
+  P03 deadline or class dates changed → the roles concerned, P03 close term → all, P15 accept warning → the encoder,
+  P19 publish → also Admin and Registrar, P14 publish exams → also Super Admin. `schedNotifyRoles(..., $notMe)` leaves out
+  the actor. Full table: README "Notices between roles".
 - Calendar tokens are **hash only** (decided 8 Dec 2026): P25 shows the full link once, right after
   Make link / Reset link, then masked (last 4 characters, `token_hint`); a lost link is reset.
 

@@ -192,7 +192,8 @@ function schedActPublish(array $in): array
         'SELECT DISTINCT assigned_staff_id FROM scheduling_sections WHERE term_id = ? AND assigned_staff_id IS NOT NULL', [$termId]), 'assigned_staff_id');
     $sent = schedNotifyUsers($faculty, 'publish', $title, $body . ' Your classes are in My Schedule.', schedModuleUrl('pages/my-teaching-schedule.php'), true)
           + schedNotifyUsers($staff, 'publish', $title, $body, schedModuleUrl('index.php'), true)
-          + schedNotifyRoles(['superadmin'], 'publish', $title, $body, schedModuleUrl('pages/publish-schedule.php'), true);
+          + schedNotifyRoles(['superadmin'], 'publish', $title, $body, schedModuleUrl('pages/publish-schedule.php'), true)
+          + schedNotifyRoles(['sms_admin', 'registrar'], 'publish', $title, $body, schedModuleUrl('index.php'), true);
 
     $count = static fn(string $sql): int => (int) (schedDbRow($sql, [$id])['n'] ?? 0);
     schedDbInsert('sys_integration_events', [

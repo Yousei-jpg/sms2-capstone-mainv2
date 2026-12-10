@@ -166,6 +166,7 @@ function schedActSaveAvailability(array $in): array
         schedDbInsert('scheduling_subject_preferences', ['submission_id' => $subId, 'subject_id' => $subjectId, 'preference_rank' => $rank]);
     }
 
+    $isUpdate = $sub !== null && $sub['status'] !== 'draft';   // a draft form being sent is a first submission
     $message = 'Your availability for ' . schedTermLabel($term) . ' is saved: ' . schedUnitsText($teach / 2) . ' teaching hour' . ($teach === 2 ? '' : 's')
         . ', ' . count($subjects) . ' preferred subject' . (count($subjects) === 1 ? '' : 's') . '.';
     if ($version !== null && $version['status'] === 'draft') {
@@ -175,6 +176,13 @@ function schedActSaveAvailability(array $in): array
                 . ' with it; the Academic Officer sees ' . ($sync['new'] === 1 ? 'it' : 'them') . ' in the Conflict Checker.';
         }
     }
+    // Hand-off (Sitemap): the Academic Officer sees it on the teacher in Teacher Schedule Mapping.
+    $name = (string) (schedDbTeacherRows()[$teacherId]['name'] ?? 'A teacher');
+    schedNotifyRoles(['academic_officer'], 'submission', $name . ($isUpdate ? ' updated' : ' submitted') . ' their availability',
+        schedUnitsText($teach / 2) . ' teaching hour' . ($teach === 2 ? '' : 's') . ', ' . count($subjects) . ' preferred subject' . (count($subjects) === 1 ? '' : 's')
+        . ', ' . strtolower(explode(' (', SCHED_LOAD_PREFERENCES[$load])[0]) . '.'
+        . (isset($sync) && $sync['new'] > 0 ? ' ' . $sync['new'] . ' assigned class' . ($sync['new'] === 1 ? ' now clashes' : 'es now clash') . ' with it.' : ''),
+        schedModuleUrl('pages/teacher-schedule-mapping.php?teacher=' . $teacherId));
     return ['message' => $message];
 }
 

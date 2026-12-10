@@ -45,6 +45,7 @@ $isCurrentWeek = in_array($thisMonday, $weeks, true);
 $monday = $isCurrentWeek ? $thisMonday : ($weeks[0] ?? $thisMonday);
 $items = $teacher ? schedTeacherWeek($teacherId, $monday) : [];
 $onLeave = count(array_filter($items, static fn(array $it): bool => $it['kind'] === 'leave'));
+$examOff = count(array_filter($items, static fn(array $it): bool => $it['kind'] === 'no_class'));   // exam days: no class
 
 // The day to show: today while classes run, the first day of classes before they start.
 $dayDate = null;
@@ -58,7 +59,9 @@ if ($term) {
 $dayItems = [];
 if ($teacher && $dayDate !== null) {
     $dayMonday = date('Y-m-d', strtotime($dayDate . ' -' . ((int) date('N', strtotime($dayDate)) - 1) . ' days'));
-    $dayItems = array_values(array_filter(schedTeacherWeek($teacherId, $dayMonday), static fn(array $it): bool => $it['date'] === $dayDate));
+    $dayItems = array_values(array_filter(array_merge(schedTeacherWeek($teacherId, $dayMonday), schedProctorWeek($teacherId, $dayMonday)),
+        static fn(array $it): bool => $it['date'] === $dayDate));
+    usort($dayItems, static fn(array $x, array $y): int => strcmp($x['start'], $y['start']));
 }
 
 $notices = schedTeacherNoticeRows()[$teacherId] ?? [];
@@ -122,8 +125,8 @@ $tentative = !$published && SCHED_FACULTY_SEES_TENTATIVE;
         'units · ' . count($rows) . ' class' . (count($rows) === 1 ? '' : 'es'), null, null,
         '<div class="progress mt-1" style="height:6px" role="progressbar" aria-label="Units of the limit" aria-valuenow="' . $loadPct . '" aria-valuemin="0" aria-valuemax="100">'
         . '<div class="progress-bar ' . ($over ? 'bg-danger' : '') . '" style="width:' . $loadPct . '%"></div></div>');
-    echo schedDashTile('ti-calendar-event', 'info', (string) count($items), $isCurrentWeek ? 'Class meetings this week' : 'Class meetings, first week',
-        date('D j', strtotime($monday)) . ' – ' . date('D j M', strtotime($weekEnd)) . ($onLeave ? ' · ' . $onLeave . ' on leave' : ''));
+    echo schedDashTile('ti-calendar-event', 'info', (string) (count($items) - $examOff), $isCurrentWeek ? 'Class meetings this week' : 'Class meetings, first week',
+        date('D j', strtotime($monday)) . ' – ' . date('D j M', strtotime($weekEnd)) . ($onLeave ? ' · ' . $onLeave . ' on leave' : '') . ($examOff ? ' · ' . $examOff . ' off for exams' : ''));
     echo schedDashTile('ti-clock-hour-4', 'success', schedNum($contactHours) . ' h', 'Contact hours per week', 'same every week this term');
     echo schedDashTile('ti-user-plus', 'warning', (string) $duties, 'Substitute duties', $duties ? 'classes you cover this term' : 'none this term so far',
         null, $duties && ($u = schedPageUrl('my-absences-coverage')) ? [$u, 'My Absences & Coverage'] : null);
@@ -160,7 +163,7 @@ $tentative = !$published && SCHED_FACULTY_SEES_TENTATIVE;
                 <?php if ($dayDate === null): ?>
                     <p class="small text-muted mb-0">Classes for this term have ended.</p>
                 <?php elseif (!$dayItems): ?>
-                    <p class="small text-muted mb-0">No classes on this day.</p>
+                    <p class="small text-muted mb-0">No classes or duties on this day.</p>
                 <?php else: ?>
                     <ul class="sched-daylist">
                         <?php foreach ($dayItems as $it): ?>
@@ -168,7 +171,11 @@ $tentative = !$published && SCHED_FACULTY_SEES_TENTATIVE;
                                 <span class="sched-daylist-time"><?= e(schedTimeRange($it['start'], $it['end'])) ?></span>
                                 <span class="flex-grow-1"><?= e($it['subject'] . ' ' . $it['subject_name']) ?>
                                     <small class="d-block text-muted"><?= e($it['section']) ?> · <?= e($it['room']) ?></small>
-                                    <?php if ($it['kind'] === 'leave'): ?>
+                                    <?php if ($it['kind'] === 'no_class'): ?>
+                                        <small class="d-block text-muted"><?= smsIcon('ti-calendar-off', ['aria-hidden' => 'true']) ?> No class · <?= e($it['reason']) ?></small>
+                                    <?php elseif ($it['kind'] === 'proctor'): ?>
+                                        <small class="d-block sched-proctor-note"><?= smsIcon('ti-clipboard-check', ['aria-hidden' => 'true']) ?> Proctor duty · <?= e($it['exam']) ?> exam</small>
+                                    <?php elseif ($it['kind'] === 'leave'): ?>
                                         <small class="d-block sched-leave-note"><?= smsIcon('ti-plane-departure', ['aria-hidden' => 'true']) ?> On leave · <?= $it['substitute'] ? 'covered by ' . e($it['substitute']) : 'substitute not yet assigned' ?></small>
                                     <?php endif; ?></span>
                             </li>

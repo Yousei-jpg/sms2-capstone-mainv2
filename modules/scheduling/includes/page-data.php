@@ -2389,6 +2389,7 @@ function schedAbsences(?int $teacherId = null): array
 /** schedAbsences() from given absence rows, schedule rows and teachers (a save passes the database's). */
 function schedAbsencesFrom(array $absenceRows, array $scheduleRows, array $teachers, ?int $teacherId = null): array
 {
+    $examDays = schedExamBreakDates();
     $out = [];
     foreach ($absenceRows as $id => $a) {
         if ($teacherId !== null && $a['teacher_id'] !== $teacherId) {
@@ -2396,6 +2397,9 @@ function schedAbsencesFrom(array $absenceRows, array $scheduleRows, array $teach
         }
         $classes = [];
         foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
+            if (isset($examDays[$date])) {
+                continue;   // no regular classes on exam days
+            }
             $day = (int) date('N', strtotime($date));
             foreach ($scheduleRows as $r) {
                 if ($r['teacher_id'] !== $a['teacher_id'] || !in_array($day, $r['days'], true)
@@ -2412,7 +2416,27 @@ function schedAbsencesFrom(array $absenceRows, array $scheduleRows, array $teach
         $coveredCount = count(array_filter($classes, static fn(array $c): bool => $c['substitute_id'] !== null));
         $out[$id] = $a + ['id' => $id, 'teacher' => $teachers[$a['teacher_id']]['name'] ?? '', 'classes' => $classes,
                           'covered_count' => $coveredCount, 'dates_label' => schedDateSpan($a['date'], $a['date_to']),
-                          'status' => $classes && $coveredCount === count($classes) ? 'covered' : 'pending'];
+                          // Nothing to cover (only exam days or days without classes) counts as covered.
+                          'status' => $coveredCount === count($classes) ? 'covered' : 'pending'];
+    }
+    return $out;
+}
+
+/**
+ * Days with no regular classes: every day (Mon–Sat) of the term's exam periods, set in
+ * Academic Term Setup (decided 10 Dec 2026: no classes on exam days). date => 'Prelim exams'.
+ * My Schedule and Faculty Home show the classes of those days as "No class", the calendar
+ * feed skips them, and a leave on those days needs no substitute.
+ */
+function schedExamBreakDates(): array
+{
+    $out = [];
+    foreach (schedExamPeriods() as $p) {
+        foreach (schedDateRange($p['from'], $p['to']) as $date) {
+            if (date('N', strtotime($date)) !== '7') {
+                $out[$date] = $p['name'] . ' exams';
+            }
+        }
     }
     return $out;
 }
@@ -2425,11 +2449,13 @@ function schedOpenAbsenceRequests(): int
 
 /**
  * The teacher's meetings in the week starting $monday: one item per class per
- * day, with the date. kind = class | leave (an absence on that date).
+ * day, with the date. kind = class | leave (an absence on that date) | no_class
+ * (an exam day, schedExamBreakDates(): 'reason' = 'Prelim exams').
  */
 function schedTeacherWeek(int $teacherId, string $monday): array
 {
     $term = schedCurrentTerm();
+    $examDays = schedExamBreakDates();
     $absenceByDate = [];
     foreach (schedAbsences($teacherId) as $a) {
         foreach (schedDateRange($a['date'], $a['date_to']) as $date) {
@@ -2445,7 +2471,10 @@ function schedTeacherWeek(int $teacherId, string $monday): array
             }
             $item = $r + ['date' => $date, 'day' => $d, 'kind' => 'class', 'absence' => null, 'substitute' => null];
             $item['days'] = [$d];
-            if (isset($absenceByDate[$date]) && (($absenceByDate[$date]['entry_id'] ?? null) === null || $absenceByDate[$date]['entry_id'] === $r['id'])) {
+            if (isset($examDays[$date])) {
+                $item['kind'] = 'no_class';
+                $item['reason'] = $examDays[$date];
+            } elseif (isset($absenceByDate[$date]) && (($absenceByDate[$date]['entry_id'] ?? null) === null || $absenceByDate[$date]['entry_id'] === $r['id'])) {
                 $a = $absenceByDate[$date];
                 $item['kind'] = 'leave';
                 $item['absence'] = $a;
@@ -2460,6 +2489,25 @@ function schedTeacherWeek(int $teacherId, string $monday): array
     }
     usort($items, static fn(array $x, array $y): int => [$x['date'], $x['start']] <=> [$y['date'], $y['start']]);
     return $items;
+}
+
+/**
+ * P22 / P21: the teacher's proctor duties in the week of $monday (Mon–Sat), as week items
+ * (kind 'proctor'; subject, subject_name, section, room, start, end, exam). Only exams the
+ * Academic Officer published (P14 Publish Exams) are duties; a trial timetable is not.
+ */
+function schedProctorWeek(int $teacherId, string $monday): array
+{
+    $saturday = date('Y-m-d', strtotime($monday . ' +5 days'));
+    $out = [];
+    foreach (schedProctorDuties($teacherId) as $x) {
+        if ($x['date'] < $monday || $x['date'] > $saturday) {
+            continue;
+        }
+        $day = (int) date('N', strtotime($x['date']));
+        $out[] = $x + ['day' => $day, 'days' => [$day], 'kind' => 'proctor', 'absence' => null, 'substitute' => null];
+    }
+    return $out;
 }
 
 // ---------------------------------------------------------------- special class check (P13)
@@ -4053,7 +4101,15 @@ function schedTeacherIcs(int $teacherId, array $include = ['classes' => true, 's
                 $lines[] = 'DTEND;TZID=Asia/Manila:' . $local($first, $r['end']);
                 $lines[] = 'RRULE:FREQ=WEEKLY;BYDAY=' . implode(',', array_map(static fn(int $d): string => $byDay[$d], $r['days']))
                     . ';UNTIL=' . str_replace('-', '', $term['classes_end']) . 'T155959Z';
-                foreach ($leaveDates[$r['id']] ?? [] as $d) {
+                $skip = $leaveDates[$r['id']] ?? [];
+                foreach (array_keys(schedExamBreakDates()) as $d) {   // no classes on exam days
+                    if ($d >= $term['classes_start'] && $d <= $term['classes_end'] && in_array((int) date('N', strtotime($d)), $r['days'], true)) {
+                        $skip[] = $d;
+                    }
+                }
+                $skip = array_values(array_unique($skip));
+                sort($skip);
+                foreach ($skip as $d) {
                     $lines[] = 'EXDATE;TZID=Asia/Manila:' . $local($d, $r['start']);
                 }
                 $lines[] = 'SUMMARY:' . $esc($r['subject'] . ' ' . $r['subject_name'] . (!empty($include['room_section']) ? ' · ' . $r['section'] : ''));

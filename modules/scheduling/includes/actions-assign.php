@@ -862,5 +862,18 @@ function schedActAcceptWarning(array $in): string
         "UPDATE scheduling_conflicts SET status = 'accepted', resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE id = ?",
         [schedUserId(), schedStamp(), $reason, $c['id']]
     );
+    $sec = schedDbRow(
+        'SELECT sec.code, sec.assigned_staff_id, s.code AS subject
+           FROM scheduling_schedule_entries e
+           JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+           JOIN scheduling_sections sec ON sec.id = ss.section_id
+           JOIN scheduling_subjects s ON s.id = ss.subject_id
+          WHERE e.id = ?',
+        [$c['entry_id']]
+    );
+    if ($sec !== null) {
+        schedNotifyEncoder($sec, $sec['code'] . ' ' . $sec['subject'] . ': warning accepted',
+            'The Academic Officer accepted the ' . strtolower($c['name']) . ' warning: ' . schedSentence($reason));
+    }
     return $c['name'] . ' warning #' . $c['id'] . ' is accepted with your reason.';
 }

@@ -1152,3 +1152,58 @@ the Registrar's sidebar, as on P16.
 - Checker: sample check 25 (settings round trip, a scoped job on Mon / Wed / Fri 7:00 AM to 6:00 PM with
   2 h 30 min exams, validation of a clash made by hand); `check-db-source.php` checks the new refusals, the
   stored settings and the pending job.
+
+## P14 data per role, and no classes on exam days (10 Dec 2026)
+
+Who gets what from the exam timetable (as the Sitemap's hand-offs say):
+
+| Role | What they get |
+|---|---|
+| Academic Officer | P14 in full; a notice (bell + e-mail) when an exam job finishes |
+| Super Admin | P14 view only; a line while a job is queued or running |
+| Faculty | After **Publish Exams**: a notice "Your Prelim proctor duties", the duties in **P22 My Schedule** (Proctor duties card, the week grid as striped "Proctor" boxes, the list), in the **P21 Faculty Home** "Today" list, and in the calendar feed (P25). A trial timetable gives no duties. |
+| Staff, Admin, Registrar | Nothing (no P14 access, as in the Sitemap; the user kept the Registrar out on 10 Dec 2026). Students see their exams in the SMS 2 student portal (`exams.published` event). |
+
+New: `schedProctorWeek($teacherId, $monday)` (DERIVED, week items of kind `proctor` from `schedProctorDuties()`).
+
+**No regular classes on exam days** (decided by the user on 10 Dec 2026): every Monday to Saturday of the term's
+exam periods (`schedExamBreakDates()`, from Academic Term Setup, published exams or not) has no regular class.
+`schedTeacherWeek()` marks those meetings `no_class` (with the reason, e.g. "Prelim exams"): P22 shows them as
+dashed "No class" boxes with a note on top of the week, P21 does not count them as class meetings ("12 off for
+exams"); the calendar feed adds them to the classes' EXDATE; `schedAbsencesFrom()` asks no substitute for those
+days (an absence with nothing to cover now counts as covered). The exam solver already treats those days as
+exam-only (it checks rooms, sections and proctors against the other exams, not against classes).
+Checker: sample check 26; `check-db-source.php` checks that publishing the exams gives every proctor exactly
+their sittings.
+
+## Notices between roles (10 Dec 2026)
+
+With the database, every hand-off sends a notice to the bell of the role that must act next (`scheduling_notifications`;
+✉ = also by e-mail through the worker). The signed-in user is never told about their own action. Sample mode saves
+nothing, so it sends none.
+
+| When | Who is told | Opens |
+|---|---|---|
+| P03 Open Term (Super Admin) | Admin, Faculty, Staff, Academic Officer: their deadline ✉ | their first page |
+| P03 Save changes: a deadline moved **(new)** | only the role whose deadline moved ✉ | their first page |
+| P03 Save changes: class dates moved **(new)** | Academic Officer, Staff, Faculty ✉ | Overview |
+| P03 Close term **(new)** | every role of the module | Overview |
+| Deadline reminders (worker) | whoever still has work left ✉ | their page |
+| P09 a room in use is closed **(new)** | Academic Officer; the Staff of each section with a flagged row | Conflict Checker; the section |
+| P09 the room is open again **(new)** | Academic Officer | Conflict Checker |
+| P10 Clone as Draft (Admin) | Staff | Section Assignment Tool |
+| P23 Submit Availability (Faculty) **(new)** | Academic Officer ("submitted" / "updated", hours, subjects, load, new clashes) | the teacher in P12 |
+| P11 Submit for Review (Staff) | Academic Officer | Approval Queue |
+| P11 / P12 / P15 the officer changes or assigns a Staff row | that Staff member | the section |
+| P15 Accept warning **(new)** | the Staff member of the section, with the reason | the section |
+| P18 Approve / Return | the Staff member (return with the reason) | Submitted Drafts |
+| P13 Submit special class (Staff) | Academic Officer | Approval Queue |
+| P13 approved and added | the requester, the teacher, Staff | the class |
+| P19 Publish | Faculty ✉, Staff ✉, Super Admin ✉, **Admin ✉ and Registrar ✉ (new)** | My Schedule / Overview / Publish |
+| Leave approved / cancelled, missed class (Faculty Management) | Academic Officer; the substitutes of a cancelled leave | Substitute Tracker |
+| P17 Assign substitute | the substitute, the one replaced, the absent teacher when all covered | My Schedule |
+| P11 Auto-Assign / P14 exam job finished (worker) | whoever started it | the page |
+| P14 Publish Exams | each proctor ✉, **Super Admin (new)** | My Schedule; P14 |
+| P26 a model version switched on | Academic Officer | AI Model Training |
+
+Tests: `check-db-source.php` "Notices: …" (each new notice reaches every user of the role, and nobody else).

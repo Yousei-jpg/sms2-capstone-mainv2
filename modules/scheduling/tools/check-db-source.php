@@ -1963,6 +1963,100 @@ foreach ([
         },
         $refused($start));
 }
+// Notices between roles (10 Dec 2026): who is told when something is submitted or changed.
+$toldRole = static fn(string $role, string $title): int => $count(
+    'SELECT COUNT(*) AS n FROM scheduling_notifications n JOIN users u ON u.id = n.recipient_user_id WHERE u.role_key = ? AND n.title = ?', [$role, $title]);
+$roleCount = static fn(string $role): int => $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key = ?", [$role]);
+$act('Notices: P23 Submit Availability tells every Academic Officer, with a link to the teacher (first time: "submitted", again: "updated")',
+    static function () use ($asTeacher, $availIn, $toldRole, $roleCount): array {
+        $asTeacher(9);
+        schedActSaveAvailability(['availability' => json_encode([[2, '13:00', 'available'], [2, '13:30', 'available']]),
+                                  'preferred_subjects' => '[]', 'load_preference' => 'regular', 'note' => '']);
+        $first = $toldRole('academic_officer', schedTeacherRows()[9]['name'] . ' submitted their availability');
+        $asTeacher(1);
+        schedActSaveAvailability($availIn(1));
+        $name = schedTeacherRows()[1]['name'];
+        $link = schedDbRow('SELECT link_url, message FROM scheduling_notifications WHERE title = ? ORDER BY id DESC LIMIT 1', [$name . ' updated their availability']);
+        return [$first, $toldRole('academic_officer', $name . ' updated their availability'), $roleCount('academic_officer'), $link];
+    },
+    static fn($r): bool => $r[2] > 0 && $r[0] === $r[2] && $r[1] === $r[2]
+        && str_ends_with((string) $r[3]['link_url'], 'pages/teacher-schedule-mapping.php?teacher=1') && str_contains((string) $r[3]['message'], ' preferred subject'));
+$act('Notices: P09 closing a room in use tells the Academic Officers and the Staff of each flagged section; opening it again tells the officers',
+    static function () use ($roomIn, $flagRoom, $toldRole, $roleCount, $count): array {
+        $_SESSION = [];
+        schedActSaveRoom($roomIn($flagRoom, ['status' => 'under_repair', 'unavailable_until' => '2026-09-15']));
+        $title = 'Room ' . $flagRoom['code'] . ' is closed';
+        $staffWant = $count(
+            "SELECT COUNT(DISTINCT sec.assigned_staff_id) AS n FROM scheduling_conflicts c
+               JOIN scheduling_schedule_entries e ON e.id = c.entry_id
+               JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+               JOIN scheduling_sections sec ON sec.id = ss.section_id
+              WHERE c.room_id = ? AND c.conflict_type_code = 'room_unavailable' AND c.status = 'open' AND sec.assigned_staff_id IS NOT NULL",
+            [$flagRoom['id']]);
+        $staffTold = $count('SELECT COUNT(DISTINCT n.recipient_user_id) AS n FROM scheduling_notifications n JOIN users u ON u.id = n.recipient_user_id
+                              WHERE u.role_key = \'staff\' AND n.title = ?', [$title]);
+        schedActSaveRoom($roomIn($flagRoom, ['status' => 'available']));
+        return [$toldRole('academic_officer', $title), $staffTold, $staffWant, $toldRole('academic_officer', 'Room ' . $flagRoom['code'] . ' is open again'), $roleCount('academic_officer')];
+    },
+    static fn($r): bool => $r[4] > 0 && $r[0] === $r[4] && $r[2] > 0 && $r[1] === $r[2] && $r[3] === $r[4]);
+$act('Notices: P03 Save changes tells only the role whose deadline moved, and the officers, Staff and Faculty when the class dates move',
+    static function () use ($termIn, $toldRole, $roleCount, $current): array {
+        $_SESSION = [];
+        $label = schedTermLabel($current);
+        $deadlines = ['publishing' => '2026-08-09'] + $termIn()['deadlines'];
+        schedActSaveTerm($termIn(['deadlines' => $deadlines]));
+        $out = [$toldRole('academic_officer', 'Deadline changed: ' . $label), $toldRole('staff', 'Deadline changed: ' . $label),
+                $toldRole('faculty', 'Deadline changed: ' . $label), $toldRole('sms_admin', 'Deadline changed: ' . $label)];
+        schedDbForget();
+        schedActSaveTerm($termIn(['deadlines' => $deadlines, 'classes_end' => date('Y-m-d', strtotime($current['classes_end'] . ' +7 days'))]));
+        foreach (['academic_officer', 'staff', 'faculty', 'sms_admin'] as $role) {
+            $out[] = [$toldRole($role, 'Class dates changed: ' . $label), $roleCount($role)];
+        }
+        $out[] = $toldRole('academic_officer', 'Deadline changed: ' . $label);   // unchanged deadlines: no second notice
+        return $out;
+    },
+    static fn($r): bool => $r[4][1] > 0 && $r[0] === $r[4][1] && $r[1] === 0 && $r[2] === 0 && $r[3] === 0
+        && $r[4][0] === $r[4][1] && $r[5][0] === $r[5][1] && $r[6][0] === $r[6][1] && $r[7][0] === 0 && $r[8] === $r[0]);
+$act('Notices: P03 Close term tells every role of the module',
+    static function () use ($current, $toldRole, $roleCount): array {
+        $_SESSION = [];
+        schedActCloseTerm(['term_id' => (string) $current['id']]);
+        $out = [];
+        foreach (['superadmin', 'sms_admin', 'academic_officer', 'staff', 'faculty', 'registrar'] as $role) {
+            $out[$role] = [$toldRole($role, schedTermLabel($current) . ' is closed'), $roleCount($role)];
+        }
+        return $out;
+    },
+    static fn($r): bool => $r['faculty'][1] > 0 && array_filter($r, static fn(array $x): bool => $x[0] !== $x[1]) === []);
+$act('Notices: P15 Accept warning tells the Staff member who encodes the section',
+    static function () use ($as, $officer, $softOpen, $count): array {
+        $as('academic_officer', $officer);
+        $c = schedDbRow('SELECT entry_id FROM scheduling_conflicts WHERE id = ?', [$softOpen['id']]);
+        schedActAcceptWarning(['conflict_id' => (string) $softOpen['id'], 'reason' => 'The teacher agreed to it.']);
+        $sec = schedDbRow('SELECT sec.code, sec.assigned_staff_id, s.code AS subject FROM scheduling_schedule_entries e
+                             JOIN scheduling_section_subjects ss ON ss.id = e.section_subject_id
+                             JOIN scheduling_sections sec ON sec.id = ss.section_id JOIN scheduling_subjects s ON s.id = ss.subject_id WHERE e.id = ?', [$c['entry_id']]);
+        return [$sec['assigned_staff_id'], $count('SELECT COUNT(*) AS n FROM scheduling_notifications WHERE recipient_user_id = ? AND title = ?',
+            [(int) $sec['assigned_staff_id'], $sec['code'] . ' ' . $sec['subject'] . ': warning accepted'])];
+    },
+    static fn($r): bool => $r[0] !== null && $r[1] === 1);
+$act('Notices: P19 Publish also tells every Admin and Registrar',
+    static function () use ($as, $officer, $hardEntries, $toldRole, $roleCount): array {
+        $as('academic_officer', $officer);
+        $id = schedDbScheduleId();
+        $in = implode(', ', array_map('intval', $hardEntries));
+        schedDbExec("DELETE sub FROM scheduling_substitutions sub JOIN scheduling_schedule_entry_meetings m ON m.id = sub.meeting_id WHERE m.entry_id IN ($in)");
+        schedDbExec("DELETE FROM scheduling_schedule_entries WHERE id IN ($in)");
+        schedDbExec("INSERT INTO scheduling_section_submissions (schedule_id, section_id, status)
+                     SELECT ?, id, 'approved' FROM scheduling_sections WHERE term_id = ?
+                     ON DUPLICATE KEY UPDATE status = 'approved'", [$id, schedDbTermId()]);
+        schedActPublish(['confirm' => 'PUBLISH']);
+        $title = schedTermLabel(schedDbCurrentTerm()) . ' schedule is published';
+        return [[$toldRole('sms_admin', $title), $roleCount('sms_admin')], [$toldRole('registrar', $title), $roleCount('registrar')],
+                [$toldRole('superadmin', $title), $roleCount('superadmin')]];
+    },
+    static fn($r): bool => $r[0][0] === $r[0][1] && $r[1][0] === $r[1][1] && $r[2][1] > 0 && $r[2][0] === $r[2][1]);
+$_SESSION = [];
 $act('P23 Submit Availability: refused after the deadline',
     static function () use ($asTeacher, $availIn) {
         $asTeacher(1);
@@ -2404,6 +2498,39 @@ $act('P14 Publish Exams: the timetable is stored, the exam is published, proctor
     static fn($r): bool => is_array($r) && str_starts_with($r[0], 'The Prelim exams are published: ' . count($examTt['exams']) . ' exams, ' . $examTt['sittings'] . ' section sittings.')
         && $r[1] === count($examTt['exams']) && $r[2] === $examTt['sittings'] && $r[3] === 'published' && $r[4] && $r[5] === 1
         && $r[6] > 0 && $r[7] === $r[6]);
+$act('P14 Publish Exams hands each proctor their duties (P22 My Schedule, P21 Faculty Home): every sitting they proctor, nothing else',
+    static function () use ($as, $officer, $publishedWithJob, $examTt): array {
+        $as('academic_officer', $officer);
+        $publishedWithJob(true);
+        schedActPublishExams([]);
+        schedDbForget();
+        $want = [];
+        foreach ($examTt['exams'] as $x) {
+            foreach ($x['sittings'] as $st) {
+                $want[(int) $st['proctor_id']][] = implode('|', [$x['date'], $x['start'], $x['end'], $x['subject'], $st['section'], $st['room']]);
+            }
+        }
+        $bad = [];
+        foreach (array_keys(schedTeachers()) as $tid) {
+            $have = array_map(static fn(array $d): string => implode('|', [$d['date'], $d['start'], $d['end'], $d['subject'], $d['section'], $d['room']]), schedDbProctorDuties($tid));
+            $exp = $want[$tid] ?? [];
+            sort($have);
+            sort($exp);
+            if ($have !== $exp) { $bad[] = $tid; }
+        }
+        return [$bad, count($want)];
+    },
+    static fn($r): bool => is_array($r) && $r[0] === [] && $r[1] > 1);
+$act('Notices: P14 Publish Exams also tells every Super Admin',
+    static function () use ($as, $officer, $publishedWithJob, $count): array {
+        $as('academic_officer', $officer);
+        $publishedWithJob(true);
+        schedActPublishExams([]);
+        return [$count("SELECT COUNT(*) AS n FROM scheduling_notifications n JOIN users u ON u.id = n.recipient_user_id
+                         WHERE u.role_key = 'superadmin' AND n.title = 'The Prelim exams are published'"),
+                $count("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role_key = 'superadmin'")];
+    },
+    static fn($r): bool => $r[1] > 0 && $r[0] === $r[1]);
 $act('P14 after publishing the exams, Publish and Generate of the same exam are refused',
     static function () use ($as, $officer, $publishedWithJob, $examIn) {
         $as('academic_officer', $officer);
