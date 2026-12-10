@@ -15,6 +15,9 @@
  * The demo never sends e-mail: its SMTP settings are blanked, so e-mails wait in the queue.
  * The demo dates follow the day "reset" runs: run it again before presenting.
  * "on" writes config/demo.php (not committed); config/config.php loads it when present.
+ * The database names can be changed (a borrowed laptop keeps its own sms2_db untouched):
+ * config/local.php may set the environment values SMS2_DEMO_SOURCE_DB (default sms2_db) and
+ * SMS2_DEMO_DB (default sms2_demo); the USB setup does that.
  */
 declare(strict_types=1);
 
@@ -23,8 +26,11 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-const DEMO_DB = 'sms2_demo';
-const DEMO_SOURCE_DB = 'sms2_db';
+ob_start();   // config/session.php starts a session: nothing may be printed before
+require __DIR__ . '/cli-base.php';   // config/config.php: the demo switch, then config/local.php (which may name the databases)
+define('DEMO_DB', getenv('SMS2_DEMO_DB') ?: 'sms2_demo');
+define('DEMO_SOURCE_DB', getenv('SMS2_DEMO_SOURCE_DB') ?: 'sms2_db');
+ob_end_flush();
 $root = dirname(__DIR__, 3);
 $switchFile = $root . '/config/demo.php';
 $command = $argv[1] ?? 'status';
@@ -56,18 +62,17 @@ if ($command === 'off') {
     exit(0);
 }
 
-// ---------------------------------------------------------------- everything else works on sms2_demo
-ob_start();   // config/session.php starts a session: nothing may be printed before
+// ---------------------------------------------------------------- everything else works on the demo database
+ob_start();
 putenv('SMS2_DB_NAME=' . DEMO_DB);
 putenv('SMS2_SCHED_DATA=database');
 
 if ($command === 'worker') {
-    $argv = [$argv[0]];
-    require __DIR__ . '/worker.php';
-    exit(0);
+    ob_end_flush();
+    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/worker.php'), $code);   // inherits the demo database
+    exit($code);
 }
 
-require __DIR__ . '/cli-base.php';
 require_once $root . '/config/database.php';
 if (DB_NAME !== DEMO_DB) {
     fwrite(STDERR, 'DB_NAME is "' . DB_NAME . "\" (config/local.php defines it?): refusing to continue.\n");

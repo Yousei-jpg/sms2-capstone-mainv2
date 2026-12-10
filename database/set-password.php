@@ -6,7 +6,8 @@
  *     php database/set-password.php <username>
  *
  * Changes sms2_db, and sms2_demo too when it exists (the Class Schedule demo copies its
- * accounts from sms2_db, so both keep the same password). The account is unlocked, its
+ * accounts from sms2_db, so both keep the same password). A copy that names its own databases
+ * in config/local.php (SMS2_DEMO_SOURCE_DB / SMS2_DEMO_DB, as the USB setup does) changes those. The account is unlocked, its
  * failed sign-ins cleared, and the sign-in throttle of this computer (login_throttles) is
  * cleared too; it does not have to change the password at the next sign-in.
  */
@@ -27,7 +28,8 @@ require_once __DIR__ . '/../config/database.php';
 
 $server = new PDO('mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';charset=' . DB_CHARSET, DB_USER, DB_PASS,
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-$databases = array_values(array_filter(['sms2_db', 'sms2_demo'],
+$source = getenv('SMS2_DEMO_SOURCE_DB') ?: 'sms2_db';
+$databases = array_values(array_filter([$source, getenv('SMS2_DEMO_DB') ?: 'sms2_demo'],
     static fn(string $db): bool => $server->query("SHOW DATABASES LIKE '" . $db . "'")->fetchColumn() !== false));
 
 $found = [];
@@ -47,7 +49,7 @@ echo "Account \"$username\" (" . $first['role_key'] . ', ' . $first['status'] . 
 
 $min = 8;
 try {
-    $v = $server->query("SELECT setting_value FROM `sms2_db`.system_settings WHERE setting_key = 'min_password_length'")->fetchColumn();
+    $v = $server->query('SELECT setting_value FROM `' . $source . "`.system_settings WHERE setting_key = 'min_password_length'")->fetchColumn();
     if ($v !== false && (int) $v > 0) {
         $min = (int) $v;
     }
